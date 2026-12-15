@@ -1,0 +1,3 @@
+# The pinned admin helper (docs/ELEVATED_APPS.md): never let git touch its bytes.
+*.exe binary
+*.sha256 text eol=lf

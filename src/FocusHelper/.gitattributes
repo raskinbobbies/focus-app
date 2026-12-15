@@ -1,0 +1,3 @@
+# The helper's hash is pinned in Focus (step 2), and line endings change the compiled exe:
+# every checkout gets CRLF, whatever core.autocrlf says.
+* text eol=crlf

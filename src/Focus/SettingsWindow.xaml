@@ -1,0 +1,641 @@
+<!-- The settings page (build plan item 6, PR 6a; settings revamp PR 1, owner 2026-12-03): a left list of 7 pages,
+     each a panel on the right that the list shows. One window; opening it again brings it forward.
+     Every change is saved at once (Settings.Current), so there's no OK or Cancel.
+     SettingsLayoutTests pins which page each control sits on. -->
+<Window x:Class="FocusApp.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:FocusApp"
+        Title="Focus settings" Icon="/Assets/Focus.ico" Width="760" Height="560" MinWidth="640" MinHeight="440"
+        ResizeMode="CanResize" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Content}" Foreground="{DynamicResource Fg}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" UseLayoutRounding="True">
+    <Window.Resources>
+        <!-- A section heading: 11 semibold Muted, like the sidebar's group headers. -->
+        <Style x:Key="Heading" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="Margin" Value="0,20,0,8"/>
+        </Style>
+        <Style x:Key="Caption" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <!-- One choice of a segmented control: a Btn that stays Accent while checked. -->
+        <Style x:Key="Segment" TargetType="RadioButton">
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="MinWidth" Value="72"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="Margin" Value="0,0,4,0"/>
+            <Setter Property="Background" Value="{DynamicResource Subtle}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource SubtleDeep}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+            <Setter Property="local:Ui.Animate" Value="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template" Value="{StaticResource BtnTemplate}"/>
+            <Style.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Accent}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource AccentFg}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <!-- An on/off switch: the label on the left, a round track on the right (Accent when on). -->
+        <Style x:Key="Switch" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid x:Name="Root" Background="Transparent" MinHeight="36">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                            <Border x:Name="Track" Grid.Column="1" Width="40" Height="20" CornerRadius="10" Margin="16,0,0,0"
+                                    BorderThickness="1" BorderBrush="{DynamicResource Muted}" Background="Transparent">
+                                <Ellipse x:Name="Knob" Width="12" Height="12" Margin="3,0" HorizontalAlignment="Left"
+                                         Fill="{DynamicResource Muted}"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource Subtle}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource AccentFg}"/>
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- A page in the left list: 34 px, radius 8, Subtle on hover; the shown page is Subtle and semibold with a
+             short round Accent bar on its left (no square buttons, Decision 13). Its name is what Narrator reads. -->
+        <Style x:Key="NavItem" TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+            <Setter Property="Margin" Value="0,0,0,2"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInset}"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding Content, RelativeSource={RelativeSource Self}}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Height="34" CornerRadius="8" Padding="12,0" Background="Transparent">
+                            <Grid>
+                                <Border x:Name="Bar" Width="3" Height="16" CornerRadius="1.5" Margin="-12,0,0,0"
+                                        HorizontalAlignment="Left" Background="{DynamicResource Accent}" Visibility="Hidden"/>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Subtle}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Subtle}"/>
+                                <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- A page's title, at the top of its panel. -->
+        <Style x:Key="PageTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="20"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,20,0,0"/>
+        </Style>
+        <!-- The one plain line under a setting's title (settings revamp PR 2). The long text sits in its ⓘ tip. -->
+        <Style x:Key="Line" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+            <Setter Property="Margin" Value="0,0,0,8"/>
+        </Style>
+        <!-- The head of a disclosure: a chevron and a name in a rounded 8 box that turns the chevron over when open. -->
+        <Style x:Key="DisclosureHead" TargetType="ToggleButton">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="6,3"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInset}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd" CornerRadius="8" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="Chevron" Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="10"
+                                           Margin="0,1,8,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                    <TextBlock.RenderTransform><RotateTransform Angle="0"/></TextBlock.RenderTransform>
+                                </TextBlock>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleDeep}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Chevron" Property="RenderTransform">
+                                    <Setter.Value><RotateTransform Angle="180"/></Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- The small ⓘ beside a setting's title. Its long text is its AutomationProperties.HelpText, shown as the
+             tooltip (InfoToolTip reads it) on hover, and on Tab focus (SettingsWindow.Info.cs). Name: "About: <title>". -->
+        <Style x:Key="InfoTip" TargetType="Button">
+            <Setter Property="Width" Value="20"/>
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="Focusable" Value="True"/>
+            <Setter Property="Cursor" Value="Help"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingRound}"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="150"/>
+            <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
+            <EventSetter Event="GotKeyboardFocus" Handler="InfoTip_GotKeyboardFocus"/>
+            <EventSetter Event="LostKeyboardFocus" Handler="InfoTip_LostKeyboardFocus"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="10" Background="Transparent">
+                            <TextBlock Text="&#xE946;" FontFamily="{StaticResource Glyphs}" FontSize="13" Foreground="{TemplateBinding Foreground}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Subtle}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- The tooltip of an ⓘ: its long text (the button's HelpText), wrapped at 360, under the button. -->
+        <Style x:Key="InfoToolTip" TargetType="ToolTip">
+            <Setter Property="Placement" Value="Bottom"/>
+            <Setter Property="MaxWidth" Value="360"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="Content" Value="{Binding PlacementTarget.(AutomationProperties.HelpText), RelativeSource={RelativeSource Self}}"/>
+            <Setter Property="ContentTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- "More" at the bottom of a page: a round Subtle bar, closed until opened (the admin one opens itself). -->
+        <Style x:Key="More" TargetType="Expander">
+            <Setter Property="Header" Value="More"/>
+            <Setter Property="Margin" Value="0,24,0,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <StackPanel>
+                            <ToggleButton Style="{StaticResource DisclosureHead}" Content="{TemplateBinding Header}"
+                                          AutomationProperties.Name="{Binding (AutomationProperties.Name), RelativeSource={RelativeSource TemplatedParent}}"
+                                          Background="{DynamicResource Subtle}" Foreground="{DynamicResource Fg}" FontWeight="SemiBold"
+                                          Padding="12,8" HorizontalContentAlignment="Stretch"
+                                          IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"/>
+                            <ContentPresenter x:Name="Body" Margin="0,8,0,0" Visibility="Collapsed"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="Body" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="208"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <!-- The pages. Tab reaches the list once; Up and Down (or Home and End) pick a page, and the page shows at
+             once. Hands off is set apart at the bottom, never folded away. -->
+        <Border Background="{DynamicResource Surface}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <!-- The search (settings revamp PR 3): typing filters the settings of every page (SettingsIndex); Esc or the
+                 round ✕ clears it and brings back the page shown before. -->
+            <Grid Height="32" Margin="8,16,8,0">
+                <TextBox x:Name="SearchBox" Style="{StaticResource Field}" Padding="28,0,28,0" TextChanged="Search_TextChanged"
+                         AutomationProperties.Name="Search settings"
+                         AutomationProperties.HelpText="Type a word, such as dark or shortcut. Escape clears it."/>
+                <TextBlock Text="&#xE721;" FontFamily="{StaticResource Glyphs}" FontSize="12" Margin="10,0,0,0" HorizontalAlignment="Left"
+                           VerticalAlignment="Center" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
+                <TextBlock x:Name="SearchPlaceholder" Text="Search settings" Margin="30,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
+                <Button x:Name="SearchClear" Style="{StaticResource TabCloseBtn}" Width="24" Height="24" Margin="0,0,4,0" HorizontalAlignment="Right"
+                        Focusable="True" FocusVisualStyle="{StaticResource FocusRing}" Visibility="Collapsed" Click="SearchClear_Click"
+                        ToolTip="Clear search" AutomationProperties.Name="Clear search"/>
+            </Grid>
+            <ListBox x:Name="Nav" Grid.Row="1" Margin="8,12,8,8" Background="Transparent" BorderThickness="0" Padding="0"
+                     ItemContainerStyle="{StaticResource NavItem}" SelectionMode="Single"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" KeyboardNavigation.TabNavigation="Once"
+                     AutomationProperties.Name="Settings pages" SelectionChanged="Nav_SelectionChanged"
+                     PreviewMouseLeftButtonDown="Nav_PreviewMouseLeftButtonDown">
+                <ListBoxItem Content="General"/>
+                <ListBoxItem Content="Views &amp; tabs"/>
+                <ListBoxItem Content="Split panes &amp; overview"/>
+                <ListBoxItem Content="Rules"/>
+                <ListBoxItem Content="Apps &amp; windows"/>
+                <ListBoxItem Content="Email &amp; Outlook"/>
+                <ListBoxItem Margin="0,17,0,0" AutomationProperties.Name="Hands off">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xEA18;" FontFamily="{StaticResource Glyphs}" FontSize="14" Margin="0,1,8,0"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="Hands off" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </ListBoxItem>
+            </ListBox>
+        </Grid>
+        </Border>
+
+    <!-- Never taller than its monitor's work area (SettingsWindow.FitHeight): the page scrolls, and a control
+         Tab moves to scrolls into view. One page shows at a time (SettingsWindow.Nav_SelectionChanged). -->
+    <DockPanel Grid.Column="1">
+    <!-- Why something didn't happen (a duplicate app, a failed save): above the scrolling page, so it shows however
+         far the page is scrolled, and read out by screen readers. -->
+    <TextBlock x:Name="Problem" DockPanel.Dock="Top" Style="{StaticResource Caption}" Foreground="{DynamicResource Danger}"
+               Margin="24,12,24,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive"/>
+    <ScrollViewer x:Name="Page" VerticalScrollBarVisibility="Auto" Focusable="False" PanningMode="VerticalOnly">
+    <StackPanel Margin="24,4,24,24">
+        <!-- While searching: how many settings match, or that none does. A polite live region, so a screen reader says it. -->
+        <TextBlock x:Name="SearchStatus" Style="{StaticResource Caption}" Margin="0,20,0,0" Visibility="Collapsed"
+                   AutomationProperties.LiveSetting="Polite"/>
+        <StackPanel x:Name="GeneralPage" AutomationProperties.Name="General">
+        <TextBlock Text="General" Style="{StaticResource PageTitle}"/>
+        <StackPanel local:SettingRow.Id="Looks">
+        <StackPanel Orientation="Horizontal">
+            <TextBlock Text="APPEARANCE" Style="{StaticResource Heading}"/>
+            <Button Style="{StaticResource InfoTip}" Margin="6,0,0,6" VerticalAlignment="Bottom" AutomationProperties.Name="About: Appearance"
+                    AutomationProperties.HelpText="Focus's own windows, the view buttons and built-in web tabs. Apps you add keep their own look. Windows high contrast always wins.">
+                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+            </Button>
+        </StackPanel>
+        <TextBlock Text="Light, dark, or the same as Windows." Style="{StaticResource Line}"/>
+        <StackPanel x:Name="Looks" Orientation="Horizontal" Margin="0,0,0,8" AutomationProperties.Name="Appearance">
+            <RadioButton Content="Match Windows" Tag="{x:Static local:Appearance.MatchWindows}" Style="{StaticResource Segment}" GroupName="Look" Checked="Look_Checked"/>
+            <RadioButton Content="Light" Tag="{x:Static local:Appearance.Light}" Style="{StaticResource Segment}" GroupName="Look" Checked="Look_Checked"/>
+            <RadioButton Content="Dark" Tag="{x:Static local:Appearance.Dark}" Style="{StaticResource Segment}" GroupName="Look" Checked="Look_Checked"/>
+        </StackPanel>
+        </StackPanel>
+        <StackPanel local:SettingRow.Id="Startup">
+        <CheckBox x:Name="Startup" Content="Start with Windows" Style="{StaticResource Switch}" Click="Startup_Click"
+                  AutomationProperties.HelpText="Focus starts in the tray when you sign in."/>
+        <TextBlock Text="Focus starts in the tray when you sign in." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
+        </StackPanel>
+        <StackPanel local:SettingRow.Id="Overlay">
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Show floating view switcher"
+                    AutomationProperties.HelpText="A small pill over every app with the current view. Click it to switch views, drag it to move it.">
+                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+            </Button>
+            <CheckBox x:Name="Overlay" Content="Show floating view switcher" Style="{StaticResource Switch}" Click="Overlay_Click"
+                      AutomationProperties.HelpText="A small pill over every app with the current view. Click it to switch views, drag it to move it."/>
+        </DockPanel>
+        <TextBlock Text="A small pill over every app shows the current view." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
+        </StackPanel>
+        <Expander x:Name="GeneralMore" Style="{StaticResource More}" AutomationProperties.Name="More general settings">
+            <StackPanel>
+                <StackPanel local:SettingRow.Id="OverlayFullScreen">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Hide floating view switcher in full-screen apps"
+                            AutomationProperties.HelpText="Off: the pill stays over full-screen videos, games and browsers. On: it hides while an app is full screen on its monitor.">
+                        <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+                    </Button>
+                    <CheckBox x:Name="OverlayFullScreen" Content="Hide floating view switcher in full-screen apps" Style="{StaticResource Switch}" Click="OverlayFullScreen_Click"
+                              AutomationProperties.HelpText="Off: the pill stays over full-screen videos, games and browsers. On: it hides while an app is full screen on its monitor."/>
+                </DockPanel>
+                <TextBlock Text="Hides the pill while an app is full screen." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
+                </StackPanel>
+                <StackPanel local:SettingRow.Id="SavePower">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Save power for apps in background views"
+                            AutomationProperties.HelpText="An app whose only windows are in views you can't see runs in Windows efficiency mode (EcoQoS) until one of them shows. Apps playing sound, remote desktops, virtual machines and apps in Don't add automatically are left alone.">
+                        <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+                    </Button>
+                    <CheckBox x:Name="SavePower" Content="Save power for apps in background views" Style="{StaticResource Switch}" Click="SavePower_Click"
+                              AutomationProperties.HelpText="An app whose only windows are in views you can't see runs in Windows efficiency mode (EcoQoS) until one of them shows. Apps playing sound, remote desktops, virtual machines and apps in Don't add automatically are left alone."/>
+                </DockPanel>
+                <TextBlock Text="Apps only in hidden views run in efficiency mode." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
+                </StackPanel>
+            </StackPanel>
+        </Expander>
+        <!-- Read-only (SettingsWindow.ShowKeys, ShortcutList): every key and gesture; global keys only if registered. -->
+        <StackPanel local:SettingRow.Id="Keys">
+        <TextBlock Text="KEYBOARD &amp; MOUSE" Style="{StaticResource Heading}"/>
+        <TextBlock Text="Every key and mouse gesture Focus listens for." Style="{StaticResource Line}" Margin="0,0,0,2"/>
+        <ItemsControl x:Name="Keys" AutomationProperties.Name="Keyboard and mouse" Focusable="False">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="local:ShortcutGroup">
+                    <StackPanel Margin="0,8,0,0">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                        <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="local:ShortcutRow">
+                                    <Grid Margin="0,2" AutomationProperties.Name="{Binding Keys}" AutomationProperties.HelpText="{Binding Does}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="210"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Keys}" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Does}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        </StackPanel>
+        </StackPanel>
+        <StackPanel x:Name="ViewsPage" AutomationProperties.Name="Views &amp; tabs">
+        <TextBlock Text="Views &amp; tabs" Style="{StaticResource PageTitle}"/>
+        <StackPanel local:SettingRow.Id="Areas">
+        <StackPanel Orientation="Horizontal">
+            <TextBlock Text="NEW TABS GO TO" Style="{StaticResource Heading}"/>
+            <Button Style="{StaticResource InfoTip}" Margin="6,0,0,6" VerticalAlignment="Bottom" AutomationProperties.Name="About: New tabs go to"
+                    AutomationProperties.HelpText="The tab area a new tab joins. Right-click any tab and pick Move to for another area.">
+                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+            </Button>
+        </StackPanel>
+        <TextBlock Text="The side of the view where a new tab appears." Style="{StaticResource Line}"/>
+        <StackPanel x:Name="Areas" Orientation="Horizontal" AutomationProperties.Name="New tabs go to">
+            <RadioButton Content="Top" Tag="{x:Static local:TabArea.Top}" Style="{StaticResource Segment}" GroupName="Area" Checked="Area_Checked"/>
+            <RadioButton Content="Left" Tag="{x:Static local:TabArea.Left}" Style="{StaticResource Segment}" GroupName="Area" Checked="Area_Checked"/>
+            <RadioButton Content="Bottom" Tag="{x:Static local:TabArea.Bottom}" Style="{StaticResource Segment}" GroupName="Area" Checked="Area_Checked"/>
+        </StackPanel>
+        </StackPanel>
+        <StackPanel local:SettingRow.Id="Webs">
+        <StackPanel Orientation="Horizontal">
+            <TextBlock Text="WEB TABS" Style="{StaticResource Heading}"/>
+            <Button Style="{StaticResource InfoTip}" Margin="6,0,0,6" VerticalAlignment="Bottom" AutomationProperties.Name="About: Web tabs open in"
+                    AutomationProperties.HelpText="Where New web tab (Ctrl+T) opens. A default-browser window is an app tab with your logins, extensions and history.">
+                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+            </Button>
+        </StackPanel>
+        <TextBlock Text="Where New web tab (Ctrl+T) opens." Style="{StaticResource Line}"/>
+        <StackPanel x:Name="Webs" Orientation="Horizontal" AutomationProperties.Name="Web tabs open in">
+            <RadioButton x:Name="WebInBrowser" Content="Default browser" Style="{StaticResource Segment}" GroupName="Web" Checked="Web_Checked"/>
+            <RadioButton x:Name="WebBuiltIn" Content="Built-in" Style="{StaticResource Segment}" GroupName="Web" Checked="Web_Checked"/>
+        </StackPanel>
+        </StackPanel>
+        <Expander x:Name="ViewsMore" Style="{StaticResource More}" AutomationProperties.Name="More views and tabs settings">
+            <StackPanel>
+                <StackPanel local:SettingRow.Id="TitleBars">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Show app title bars in new views"
+                            AutomationProperties.HelpText="Each view can still change this from its pill's right-click menu.">
+                        <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+                    </Button>
+                    <CheckBox x:Name="TitleBars" Content="Show app title bars in new views" Style="{StaticResource Switch}" Click="TitleBars_Click"
+                              AutomationProperties.HelpText="Each view can still change this from its pill's right-click menu."/>
+                </DockPanel>
+                <TextBlock Text="New views start with the apps' own title bars shown." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
+                </StackPanel>
+                <StackPanel local:SettingRow.Id="NewWindowsJoin">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: New windows join their view"
+                            AutomationProperties.HelpText="On: a window an app in a view opens (a pop-up, a dialog, another document) joins that view as a tab. Off: it opens on the desktop, unless a rule on the Rules page matches it. A rule on the Rules page that matches a new window sorts it first and wins over this.">
+                        <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+                    </Button>
+                    <CheckBox x:Name="NewWindowsJoin" Content="New windows join their view" Style="{StaticResource Switch}" Click="NewWindowsJoin_Click"
+                              AutomationProperties.HelpText="On: a window an app in a view opens joins that view as a tab. Off: it opens on the desktop, unless a rule on the Rules page matches it."/>
+                </DockPanel>
+                <TextBlock Text="A window opened from an app in a view joins that view." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
+                </StackPanel>
+            </StackPanel>
+        </Expander>
+        </StackPanel>
+        <StackPanel x:Name="SplitPage" AutomationProperties.Name="Split panes &amp; overview">
+        <TextBlock Text="Split panes &amp; overview" Style="{StaticResource PageTitle}"/>
+        <Border Height="12"/>
+        <StackPanel local:SettingRow.Id="SplitPanes">
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Split panes"
+                    AutomationProperties.HelpText="On: a view saved with split panes shows one window in each pane. Off: it shows as one pane, and its split is kept for when you turn this on.">
+                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+            </Button>
+            <CheckBox x:Name="SplitPanes" Content="Split panes" Style="{StaticResource Switch}" Click="SplitPanes_Click"
+                      AutomationProperties.HelpText="On: a view saved with split panes shows one window in each pane. Off: it shows as one pane, and its split is kept for when you turn this on."/>
+        </DockPanel>
+        <TextBlock Text="Show a view as several panes. Split from a tab's right-click menu (Split right with this tab), from the view menu (click the view's name) under This view, or from the view name's right-click menu. Turning this off hides those entries."
+                   Style="{StaticResource Line}" Margin="0,-4,0,8"/>
+        </StackPanel>
+        <StackPanel local:SettingRow.Id="OverviewKey">
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Overview shortcut (Alt+Q)"
+                    AutomationProperties.HelpText="Alt+Q shows all views at once. While on, Focus takes Alt+Q from every app (Office uses it for its Search box), except a Hands off app in front, and, once you have opened the overview, keeps a picture of each shown app about once a minute. The buttons open the overview either way.">
+                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+            </Button>
+            <CheckBox x:Name="OverviewKey" Content="Overview shortcut (Alt+Q)" Style="{StaticResource Switch}" Click="OverviewKey_Click"
+                      AutomationProperties.HelpText="Alt+Q shows all views at once. While on, Focus takes Alt+Q from every app (Office uses it for its Search box), except a Hands off app in front, and, once you have opened the overview, keeps a picture of each shown app about once a minute. The buttons open the overview either way."/>
+        </DockPanel>
+        <TextBlock Text="Alt+Q shows all your views at once." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
+        </StackPanel>
+        </StackPanel>
+        <StackPanel x:Name="RulesPage" AutomationProperties.Name="Rules">
+        <TextBlock Text="Rules" Style="{StaticResource PageTitle}"/>
+        <StackPanel local:SettingRow.Id="RuleRows">
+        <StackPanel Orientation="Horizontal">
+            <TextBlock Text="RULES" Style="{StaticResource Heading}"/>
+            <Button Style="{StaticResource InfoTip}" Margin="6,0,0,6" VerticalAlignment="Bottom" AutomationProperties.Name="About: Rules"
+                    AutomationProperties.HelpText="New windows and new mail that go to a view by themselves. Make one from a tab's or an email's right-click menu: Always put … here.">
+                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+            </Button>
+        </StackPanel>
+        <TextBlock Text="Windows and mail that go to a view by themselves." Style="{StaticResource Line}"/>
+        <TextBlock x:Name="NoRules" Text="No rules." Foreground="{DynamicResource Muted}" Margin="0,4,0,8"/>
+        <!-- Rows built in code (SettingsWindow.Rules.cs): description → view picker, on/off, delete. -->
+        <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto" Focusable="False" PreviewMouseWheel="List_PreviewMouseWheel">
+            <StackPanel x:Name="RuleRows" AutomationProperties.Name="Rules"/>
+        </ScrollViewer>
+        </StackPanel>
+        </StackPanel>
+        <StackPanel x:Name="AppsPage" AutomationProperties.Name="Apps &amp; windows">
+        <TextBlock Text="Apps &amp; windows" Style="{StaticResource PageTitle}"/>
+        <StackPanel local:SettingRow.Id="Ignored">
+        <StackPanel Orientation="Horizontal">
+            <TextBlock Text="DON'T ADD AUTOMATICALLY" Style="{StaticResource Heading}"/>
+            <Button Style="{StaticResource InfoTip}" Margin="6,0,0,6" VerticalAlignment="Bottom" AutomationProperties.Name="About: Don't add automatically"
+                    AutomationProperties.HelpText="These apps never show the drop strip, never join a view on their own, and can't be picked in Add open window.">
+                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+            </Button>
+        </StackPanel>
+        <TextBlock Text="Focus never adds these apps to a view on its own. For games, use Hands off." Style="{StaticResource Line}" Margin="0,0,0,2"/>
+        <TextBlock x:Name="NoIgnored" Text="No apps in this list." Foreground="{DynamicResource Muted}" Margin="0,4,0,8"/>
+        <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto" Focusable="False" PreviewMouseWheel="List_PreviewMouseWheel">
+            <ItemsControl x:Name="Ignored" AutomationProperties.Name="Apps Focus doesn't add automatically" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="local:IgnoredApp">
+                        <Border Height="32" CornerRadius="8" Padding="12,0,6,0" Margin="0,0,0,4" Background="{DynamicResource Subtle}">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource TabCloseBtn}" Focusable="True"
+                                        Width="24" Height="24" FocusVisualStyle="{StaticResource FocusRing}"
+                                        ToolTip="{Binding RemoveLabel}" AutomationProperties.Name="{Binding RemoveLabel}"
+                                        Click="Remove_Click"/>
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+        <DockPanel Margin="0,4,0,0">
+            <Button x:Name="PickButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Margin="8,0,0,0" Click="Pick_Click"
+                    AutomationProperties.Name="Pick a running app" ToolTip="Pick from the apps that have a window open">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="Running apps"/>
+                    <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="10" Margin="8,1,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <Button DockPanel.Dock="Right" Content="Add" Style="{StaticResource Btn}" Margin="8,0,0,0" Click="Add_Click"
+                    AutomationProperties.Name="Add the typed app"/>
+            <Grid Height="32">
+                <TextBox x:Name="AppName" Style="{StaticResource Field}" KeyDown="AppName_KeyDown" TextChanged="AppName_TextChanged"
+                         AutomationProperties.Name="App to ignore"
+                         AutomationProperties.HelpText="Type a program name, such as notepad.exe, then press Enter."/>
+                <TextBlock x:Name="Placeholder" Text="App name, e.g. notepad.exe" Margin="10,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
+            </Grid>
+        </DockPanel>
+        </StackPanel>
+        <StackPanel local:SettingRow.Id="Positions">
+        <StackPanel Orientation="Horizontal">
+            <TextBlock Text="DROP STRIP" Style="{StaticResource Heading}"/>
+            <Button Style="{StaticResource InfoTip}" Margin="6,0,0,6" VerticalAlignment="Bottom" AutomationProperties.Name="About: Drop strip position"
+                    AutomationProperties.HelpText="Where the strip appears while you drag a window. It moves on the next drag.">
+                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+            </Button>
+        </StackPanel>
+        <TextBlock Text="The screen edge where the strip shows while you drag a window." Style="{StaticResource Line}"/>
+        <StackPanel x:Name="Positions" Orientation="Horizontal" AutomationProperties.Name="Drop strip position">
+            <RadioButton Content="Right" Tag="{x:Static local:StripEdge.Right}" Style="{StaticResource Segment}" GroupName="Edge" Checked="Edge_Checked"/>
+            <RadioButton Content="Left" Tag="{x:Static local:StripEdge.Left}" Style="{StaticResource Segment}" GroupName="Edge" Checked="Edge_Checked"/>
+            <RadioButton Content="Top" Tag="{x:Static local:StripEdge.Top}" Style="{StaticResource Segment}" GroupName="Edge" Checked="Edge_Checked"/>
+            <RadioButton Content="Bottom" Tag="{x:Static local:StripEdge.Bottom}" Style="{StaticResource Segment}" GroupName="Edge" Checked="Edge_Checked"/>
+        </StackPanel>
+        </StackPanel>
+        <Expander x:Name="AppsMore" Style="{StaticResource More}" AutomationProperties.Name="More apps and windows settings">
+            <!-- Opens itself while the helper needs an update or has a problem, or admin windows are hidden
+                 (SettingsMore.AppsOpensItself, from ShowHelper). -->
+            <StackPanel local:SettingRow.Id="HelperState">
+        <TextBlock Text="ADMIN APPS" Style="{StaticResource Heading}" Margin="0,4,0,8"/>
+        <TextBlock Text="Lets Focus hold windows of apps that run as administrator." Style="{StaticResource Line}" Margin="0,0,0,2"/>
+        <TextBlock x:Name="HelperState" Style="{StaticResource Caption}" Margin="0,0,0,8"/>
+        <StackPanel Orientation="Horizontal">
+            <!-- Installed but not running: the same start (and prompt) as an admin window's drop offers. -->
+            <Button x:Name="HelperStartButton" Content="Start admin helper" Style="{StaticResource Btn}" Margin="0,0,8,0"
+                    Visibility="Collapsed" Click="HelperStart_Click"/>
+            <Button x:Name="HelperInstallButton" Style="{StaticResource Btn}" Margin="0,0,8,0" Click="HelperInstall_Click"/>
+            <Button x:Name="HelperRemoveButton" Content="Remove admin helper" Style="{StaticResource Btn}" Click="HelperRemove_Click"/>
+        </StackPanel>
+        <!-- Admin windows an earlier session left hidden: shown only while there are some. -->
+        <TextBlock x:Name="HiddenAdminState" Style="{StaticResource Caption}" Margin="0,12,0,8" Visibility="Collapsed"/>
+        <Button x:Name="HiddenAdminButton" Content="Show hidden admin windows" Style="{StaticResource Btn}" HorizontalAlignment="Left"
+                Visibility="Collapsed" Click="HiddenAdmin_Click"/>
+            </StackPanel>
+        </Expander>
+        </StackPanel>
+        <StackPanel x:Name="EmailPage" AutomationProperties.Name="Email &amp; Outlook">
+        <TextBlock Text="Email &amp; Outlook" Style="{StaticResource PageTitle}"/>
+        <Border Height="12"/>
+        <StackPanel local:SettingRow.Id="KeepMail">
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Keep email panel open"
+                    AutomationProperties.HelpText="Off: the email panel hides by itself 2 seconds after the pointer leaves it. On: it stays until you hide it.">
+                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+            </Button>
+            <CheckBox x:Name="KeepMail" Content="Keep email panel open" Style="{StaticResource Switch}" Click="KeepMail_Click"
+                      AutomationProperties.HelpText="Off: the email panel hides by itself 2 seconds after the pointer leaves it. On: it stays until you hide it."/>
+        </DockPanel>
+        <TextBlock Text="Stops the email panel hiding by itself." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
+        </StackPanel>
+        <StackPanel local:SettingRow.Id="OutlookCategories">
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Let Focus change Outlook categories"
+                    AutomationProperties.HelpText="On: Focus adds a &quot;Focus: view name&quot; category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as tabs. You can't add emails to the email panel, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts.">
+                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+            </Button>
+            <CheckBox x:Name="OutlookCategories" Content="Let Focus change Outlook categories" Style="{StaticResource Switch}" Click="OutlookCategories_Click"
+                      AutomationProperties.HelpText="On: Focus adds a &quot;Focus: view name&quot; category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as tabs. You can't add emails to the email panel, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts."/>
+        </DockPanel>
+        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,-4,0,8"
+                   Text="Off each time Focus starts. While off, Focus adds, removes and renames no Outlook category; emails still open as tabs."/>
+        </StackPanel>
+        </StackPanel>
+        <StackPanel x:Name="HandsOffPage" AutomationProperties.Name="Hands off">
+        <TextBlock Text="Hands off" Style="{StaticResource PageTitle}"/>
+        <StackPanel local:SettingRow.Id="HandsOffRows">
+        <TextBlock Text="HANDS OFF (NEVER TOUCH)" Style="{StaticResource Heading}"/>
+        <TextBlock Text="Stricter than Don't add automatically, which only stops Focus adding an app by itself." Style="{StaticResource Line}" Margin="0,0,0,2"/>
+        <TextBlock Text="Focus acts as if these apps don't exist: it never looks inside their process, watches, asks, draws or holds their windows. For games with anti-cheat. Held windows go back to the desktop when added. No program can promise an anti-cheat won't flag it."
+                   Style="{StaticResource Caption}" Margin="0,0,0,8"/>
+        <TextBlock x:Name="NoHandsOff" Text="No apps on the Hands off list." Foreground="{DynamicResource Muted}" Margin="0,4,0,8"/>
+        <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto" Focusable="False" PreviewMouseWheel="List_PreviewMouseWheel">
+            <ItemsControl x:Name="HandsOffRows" AutomationProperties.Name="Hands off apps" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="local:HandsOffApp">
+                        <Border Height="32" CornerRadius="8" Padding="12,0,6,0" Margin="0,0,0,4" Background="{DynamicResource Subtle}">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource TabCloseBtn}" Focusable="True"
+                                        Width="24" Height="24" FocusVisualStyle="{StaticResource FocusRing}"
+                                        ToolTip="{Binding RemoveLabel}" AutomationProperties.Name="{Binding RemoveLabel}"
+                                        Click="HandsOffRemove_Click"/>
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+        <DockPanel Margin="0,4,0,0">
+            <Button DockPanel.Dock="Right" Content="Add" Style="{StaticResource Btn}" Margin="8,0,0,0" Click="HandsOffAdd_Click"
+                    AutomationProperties.Name="Add the typed app to the Hands off list"/>
+            <Grid Height="32">
+                <TextBox x:Name="HandsOffName" Style="{StaticResource Field}" KeyDown="HandsOffName_KeyDown" TextChanged="HandsOffName_TextChanged"
+                         AutomationProperties.Name="App to keep hands off"
+                         AutomationProperties.HelpText="Type an exe name, such as MapleStory.exe, then press Enter. * matches anything."/>
+                <TextBlock x:Name="HandsOffPlaceholder" Text="Exe name, e.g. MapleStory.exe" Margin="10,0,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
+            </Grid>
+        </DockPanel>
+        <TextBlock Text="A name without an extension gets .exe. For any other file, type its full name, e.g. BlackCipher64.aes. * matches anything."
+                   Style="{StaticResource Caption}" Margin="0,4,0,0"/>
+        </StackPanel>
+        </StackPanel>
+    </StackPanel>
+    </ScrollViewer>
+    </DockPanel>
+    </Grid>
+</Window>

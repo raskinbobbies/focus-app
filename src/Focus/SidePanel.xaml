@@ -1,0 +1,39 @@
+<UserControl x:Class="FocusApp.SidePanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="False">
+    <!-- The left tab area in its overlay window (ViewWindow.Sidebar.cs): the rail at rest, the full sidebar
+         while expanded. Its OpacityMask reveals it from the rail's width to the open width (the slide). -->
+    <Grid x:Name="Root">
+        <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,1,0">
+            <DockPanel>
+                <!-- Expand / collapse, at the top of the rail above the tabs (inside its 44 px, so the reveal never
+                     hides it; 4 px in, like the rail's tab icons). A right chevron on the rail; a left one while
+                     expanded, shown only while the pointer is over the panel or the button has the keys (Expanded,
+                     in code). First in the tab order too: Tab and Shift+Tab reach it from the tabs. -->
+                <Button x:Name="Toggle" DockPanel.Dock="Top" Style="{StaticResource IconBtn}" Width="36"
+                        HorizontalAlignment="Left" Margin="4,4,4,0" FontSize="12" Content="&#xE76C;"
+                        ToolTip="Expand the tab area" Click="Toggle_Click"/>
+                <ContentControl x:Name="Slot" Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+            </DockPanel>
+        </Border>
+        <!-- Open only: drag the right edge to set the open width (Settings.SidebarWidth, 200-400). A 1 px line,
+             Accent while dragged, over the border, with a 6 px grab area. -->
+        <Thumb x:Name="Grip" Width="6" HorizontalAlignment="Right" Cursor="SizeWE" Visibility="Collapsed"
+               AutomationProperties.Name="Sidebar width">
+            <Thumb.Template>
+                <ControlTemplate TargetType="Thumb">
+                    <Border Background="Transparent">
+                        <Rectangle x:Name="Line" Width="1" HorizontalAlignment="Right" Fill="{DynamicResource Stroke}"
+                                   SnapsToDevicePixels="True"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Line" Property="Fill" Value="{DynamicResource Accent}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Thumb.Template>
+        </Thumb>
+    </Grid>
+</UserControl>

@@ -1,0 +1,64 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <!-- Only for the tray's NotifyIcon (Tray.cs), which uses namespace aliases. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>FocusApp</RootNamespace>
+    <AssemblyName>Focus</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Built by tools/make_ico.py from the SVGs in Assets; the exe's icon in Explorer and the taskbar. -->
+    <ApplicationIcon>Assets\Focus.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Focus calls 64-bit-only user32 entry points first; pin x64 so it never runs as a 32-bit process. -->
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- UseWindowsForms adds these global usings, which clash with WPF types (Point, Brush, ListBox...). -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Also a WPF resource: ViewWindow's title-bar icon and the tray icon (Tray.cs) load it. -->
+    <Resource Include="Assets\Focus.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <!-- The admin helper (docs/ELEVATED_APPS.md, "Install, update and uninstall"): a pinned artifact, rebuilt
+       only when src/FocusHelper changes (then raise the version and replace both files). Every build puts
+       that same file next to Focus.exe, outside the single-file bundle, and embeds its SHA-256. -->
+  <PropertyGroup>
+    <FocusHelperVersion>9</FocusHelperVersion>
+    <FocusHelperFile>$(MSBuildThisFileDirectory)..\..\tools\helper\FocusHelper-$(FocusHelperVersion).exe</FocusHelperFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(FocusHelperFile)" Link="FocusHelper.exe" Visible="false" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <Target Name="PinFocusHelper" BeforeTargets="GetAssemblyAttributes">
+    <ReadLinesFromFile File="$(FocusHelperFile).sha256">
+      <Output TaskParameter="Lines" PropertyName="FocusHelperPin" />
+    </ReadLinesFromFile>
+    <GetFileHash Files="$(FocusHelperFile)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="FocusHelperActual" />
+    </GetFileHash>
+    <Error Condition="'$(FocusHelperPin.Trim().ToUpperInvariant())' != '$(FocusHelperActual.ToUpperInvariant())' Or '$(FocusHelperActual.Length)' != '64'"
+           Text="tools/helper/FocusHelper-$(FocusHelperVersion).exe has SHA-256 $(FocusHelperActual), not the pinned $(FocusHelperPin)." />
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>FocusHelperSha256</_Parameter1>
+        <_Parameter2>$(FocusHelperActual.ToUpperInvariant())</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+
+</Project>

@@ -1,0 +1,104 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Unit tests for Focus's pure decision logic. The rule files are compiled in from src/Focus, so the tests
+       need neither WPF nor Windows: `dotnet test tests/Focus.Tests`. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <!-- The helper files linked in below are Windows-only in parts; the tests call only their pure parts. -->
+    <NoWarn>$(NoWarn);CA1416;CS0649</NoWarn>
+    <!-- Settings.DefaultPath gives a file in a temp folder the test sets, and throws without one: no test can
+         reach the real settings file. Only this project sets it; the app is built without it. -->
+    <DefineConstants>$(DefineConstants);FOCUS_TESTS</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\Focus\NewWindowRule.cs" Link="Rules\NewWindowRule.cs" />
+    <Compile Include="..\..\src\Focus\ViewCyclePress.cs" Link="Rules\ViewCyclePress.cs" />
+    <Compile Include="..\..\src\Focus\CycleSession.cs" Link="Rules\CycleSession.cs" />
+    <Compile Include="..\..\src\Focus\SearchKeys.cs" Link="Rules\SearchKeys.cs" />
+    <Compile Include="..\..\src\Focus\SafeFile.cs" Link="Rules\SafeFile.cs" />
+    <Compile Include="..\..\src\Focus\CloseNames.cs" Link="Rules\CloseNames.cs" />
+    <Compile Include="..\..\src\Focus\ViewMenuRules.cs" Link="Rules\ViewMenuRules.cs" />
+    <Compile Include="..\..\src\Focus\PillFocusRule.cs" Link="Rules\PillFocusRule.cs" />
+    <Compile Include="..\..\src\Focus\LateRecords.cs" Link="Rules\LateRecords.cs" />
+    <Compile Include="..\..\src\Focus\LateViews.cs" Link="Rules\LateViews.cs" />
+    <Compile Include="..\..\src\Focus\CropRules.cs" Link="Rules\CropRules.cs" />
+    <Compile Include="..\..\src\Focus\SplitTree.cs" Link="Rules\SplitTree.cs" />
+    <Compile Include="..\..\src\Focus\SplitSave.cs" Link="Rules\SplitSave.cs" />
+    <!-- Only the pure half: ShownRules.Views.cs needs WPF. -->
+    <Compile Include="..\..\src\Focus\ShownRules.cs" Link="Rules\ShownRules.cs" />
+    <Compile Include="..\..\src\Focus\PanePlacement.cs" Link="Rules\PanePlacement.cs" />
+    <Compile Include="..\..\src\Focus\PerfRules.cs" Link="Rules\PerfRules.cs" />
+    <Compile Include="..\..\src\Focus\TopCut.cs" Link="Rules\TopCut.cs" />
+    <Compile Include="..\..\src\Focus\HungRule.cs" Link="Rules\HungRule.cs" />
+    <Compile Include="..\..\src\Focus\GlitchRules.cs" Link="Rules\GlitchRules.cs" />
+    <Compile Include="..\..\src\Focus\PaneChoice.cs" Link="Rules\PaneChoice.cs" />
+    <Compile Include="..\..\src\Focus\PaneRules.cs" Link="Rules\PaneRules.cs" />
+    <Compile Include="..\..\src\Focus\PaneUndo.cs" Link="Rules\PaneUndo.cs" />
+    <Compile Include="..\..\src\Focus\DividerRules.cs" Link="Rules\DividerRules.cs" />
+    <Compile Include="..\..\src\Focus\PaneDrop.cs" Link="Rules\PaneDrop.cs" />
+    <Compile Include="..\..\src\Focus\SettingsMerge.cs" Link="Rules\SettingsMerge.cs" />
+    <Compile Include="..\..\src\Focus\SettingsMore.cs" Link="Rules\SettingsMore.cs" />
+    <Compile Include="..\..\src\Focus\SettingsIndex.cs" Link="Rules\SettingsIndex.cs" />
+    <!-- Never Settings.App.cs, whose hooks write to Focus's log and show a message. -->
+    <Compile Include="..\..\src\Focus\Settings.cs" Link="Rules\Settings.cs" />
+    <Compile Include="..\..\src\Focus\EfficiencyRule.cs" Link="Rules\EfficiencyRule.cs" />
+    <Compile Include="..\..\src\Focus\SafeLinks.cs" Link="Rules\SafeLinks.cs" />
+    <Compile Include="..\..\src\Focus\OfficeHangRule.cs" Link="Rules\OfficeHangRule.cs" />
+    <Compile Include="..\..\src\Focus\OverlayPlace.cs" Link="Rules\OverlayPlace.cs" />
+    <Compile Include="..\..\src\Focus\ToastPlace.cs" Link="Rules\ToastPlace.cs" />
+    <Compile Include="..\..\src\Focus\ViewCycleOrder.cs" Link="Rules\ViewCycleOrder.cs" />
+    <Compile Include="..\..\src\Focus\HotkeyDigits.cs" Link="Rules\HotkeyDigits.cs" />
+    <Compile Include="..\..\src\Focus\HotkeyIds.cs" Link="Rules\HotkeyIds.cs" />
+    <Compile Include="..\..\src\Focus\ShortcutList.cs" Link="Rules\ShortcutList.cs" />
+    <Compile Include="..\..\src\Focus\ParkRule.cs" Link="Rules\ParkRule.cs" />
+    <Compile Include="..\..\src\Focus\AskRules.cs" Link="Rules\AskRules.cs" />
+    <Compile Include="..\..\src\Focus\AppWindowRule.cs" Link="Rules\AppWindowRule.cs" />
+    <Compile Include="..\..\src\Focus\RestoreRules.cs" Link="Rules\RestoreRules.cs" />
+    <Compile Include="..\..\src\Focus\WindowAges.cs" Link="Rules\WindowAges.cs" />
+    <Compile Include="..\..\src\Focus\EventRules.cs" Link="Rules\EventRules.cs" />
+    <Compile Include="..\..\src\Focus\MoveCheck.cs" Link="Rules\MoveCheck.cs" />
+    <!-- Built with the fakes in MoveReadsFakes.cs. -->
+    <Compile Include="..\..\src\Focus\MoveReads.cs" Link="Rules\MoveReads.cs" />
+    <Compile Include="..\..\src\Focus\ZRules.cs" Link="Rules\ZRules.cs" />
+    <Compile Include="..\..\src\Focus\PopOutRule.cs" Link="Rules\PopOutRule.cs" />
+    <Compile Include="..\..\src\Focus\PillWheel.cs" Link="Rules\PillWheel.cs" />
+    <Compile Include="..\..\src\Focus\StrayRule.cs" Link="Rules\StrayRule.cs" />
+    <Compile Include="..\..\src\Focus\HideRule.cs" Link="Rules\HideRule.cs" />
+    <Compile Include="..\..\src\Focus\CloseRule.cs" Link="Rules\CloseRule.cs" />
+    <Compile Include="..\..\src\Focus\RedX.cs" Link="Rules\RedX.cs" />
+    <!-- Never CloseAsk.Calls.cs, which can post to a real window. CloseAskTests.cs has fake calls instead. -->
+    <Compile Include="..\..\src\Focus\CloseAsk.cs" Link="Rules\CloseAsk.cs" />
+    <Compile Include="..\..\src\Focus\TabShowRules.cs" Link="Rules\TabShowRules.cs" />
+    <Compile Include="..\..\src\Focus\TabSearch.cs" Link="Rules\TabSearch.cs" />
+    <Compile Include="..\..\src\Focus\SortRules.cs" Link="Rules\SortRules.cs" />
+    <Compile Include="..\..\src\Focus\Browser\*.cs" Link="Rules\%(Filename).cs" />
+    <Compile Include="..\..\src\Focus\PlacementRules.cs" Link="Rules\PlacementRules.cs" />
+    <Compile Include="..\..\src\Focus\MailAutoHide.cs" Link="Rules\MailAutoHide.cs" />
+    <Compile Include="..\..\src\Focus\Outlook\MailIdRule.cs" Link="Rules\MailIdRule.cs" />
+    <Compile Include="..\..\src\Focus\Outlook\OutlookPollRule.cs" Link="Rules\OutlookPollRule.cs" />
+    <Compile Include="..\..\src\Focus\Outlook\CategoryWriteRule.cs" Link="Rules\CategoryWriteRule.cs" />
+    <Compile Include="..\..\src\Focus\HandsOffRules.cs" Link="Rules\HandsOffRules.cs" />
+    <Compile Include="..\..\src\Focus\OverviewRules.cs" Link="Rules\OverviewRules.cs" />
+    <Compile Include="..\..\src\Focus\LastSeenRules.cs" Link="Rules\LastSeenRules.cs" />
+    <Compile Include="..\..\src\Focus\OverviewKeys.cs" Link="Rules\OverviewKeys.cs" />
+    <Compile Include="..\..\src\Focus\OverviewZoom.cs" Link="Rules\OverviewZoom.cs" />
+    <Compile Include="..\..\src\Focus\OwnerChain.cs" Link="Rules\OwnerChain.cs" />
+    <Compile Include="..\..\src\Focus\OwnerRules.cs" Link="Rules\OwnerRules.cs" />
+    <Compile Include="..\..\src\Focus\Theme\ThemeRule.cs" Link="Rules\ThemeRule.cs" />
+    <Compile Include="..\..\src\Focus\Helper\HelperInstall.cs" Link="Rules\HelperInstall.cs" />
+    <Compile Include="..\..\src\FocusHelper\HandsOff.cs" Link="Rules\HelperHandsOff.cs" />
+    <Compile Include="..\..\src\Focus\Helper\HelperClient.cs" Link="Rules\HelperClient.cs" />
+    <Compile Include="..\..\src\FocusHelper\Protocol.cs" Link="Rules\HelperProtocol.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+</Project>

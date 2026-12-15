@@ -1,0 +1,6 @@
+<!-- The 16 and 24 px drawing (1 unit = 1 px at 16, 1.5 px at 24): even edges land on whole pixels at both. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <rect x="0" y="0" width="16" height="16" rx="3.75" fill="#2563EB"/>
+  <rect x="3" y="3" width="10" height="10" rx="2.25" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="8" cy="8" r="2" fill="#FFC53D"/>
+</svg>

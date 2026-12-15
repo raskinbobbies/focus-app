@@ -1,0 +1,151 @@
+<local:TabListBase x:Class="FocusApp.TabBar"
+                   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                   xmlns:sys="clr-namespace:System;assembly=mscorlib"
+                   xmlns:local="clr-namespace:FocusApp">
+    <local:TabListBase.Resources>
+        <!-- Horizontal tab width: 208 px, shrinking to 120 px as tabs are added (set in code). -->
+        <sys:Double x:Key="TabWidth">208</sys:Double>
+
+        <!-- Sidebar group header: chevron, name (11 semibold), count (Muted); click to fold. -->
+        <Style x:Key="GroupHeaderBtn" TargetType="ToggleButton">
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Margin" Value="4,0"/>
+            <Setter Property="Padding" Value="8,0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Subtle}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+            <Setter Property="local:Ui.Animate" Value="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template" Value="{StaticResource BtnTemplate}"/>
+        </Style>
+        <ControlTemplate x:Key="GroupExpander" TargetType="Expander">
+            <DockPanel>
+                <!-- The DataContext is the CollectionViewGroup: Narrator reads "Web, 3 tabs, expanded". -->
+                <!-- In the rail (TabBar.Rail) the header gives way to a hairline between groups. -->
+                <Border x:Name="Sep" DockPanel.Dock="Top" Height="1" Margin="10,2,10,4" Background="{DynamicResource Stroke}"
+                        Visibility="Collapsed" SnapsToDevicePixels="True"/>
+                <ToggleButton x:Name="Header" DockPanel.Dock="Top" Style="{StaticResource GroupHeaderBtn}"
+                              AutomationProperties.HelpText="Shows or hides this group's tabs"
+                              IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                    <AutomationProperties.Name>
+                        <MultiBinding StringFormat="{}{0}, {1} tabs">
+                            <Binding Path="Name" Mode="OneWay"/>
+                            <Binding Path="ItemCount" Mode="OneWay"/>
+                        </MultiBinding>
+                    </AutomationProperties.Name>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="Chevron" Text="&#xE76C;" FontFamily="{StaticResource Glyphs}" FontSize="10"
+                                   Width="16" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                        <ContentPresenter Content="{TemplateBinding Header}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </ToggleButton>
+                <ContentPresenter x:Name="Body" Visibility="Collapsed"/>
+            </DockPanel>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsExpanded" Value="True">
+                    <Setter TargetName="Body" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="Chevron" Property="Text" Value="&#xE70D;"/>
+                </Trigger>
+                <!-- The rail has no headers to unfold a group with, so it shows every group's tabs; the saved fold
+                     (IsExpanded) is kept for when the sidebar opens again. -->
+                <DataTrigger Binding="{Binding Rail, RelativeSource={RelativeSource AncestorType=local:TabBar}}" Value="True">
+                    <Setter TargetName="Header" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Body" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="Sep" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+
+        <!-- The sidebar at rest (TabBar.Rail): one icon per tab, its title in the tooltip. Shown and picked tabs
+             keep the row's looks (TabItemTemplate): Content fill + the view's colour line, and the Accent ring. -->
+        <DataTemplate x:Key="RailTab">
+            <Grid Height="20" Background="Transparent" ToolTip="{Binding Tip}">
+                <Image x:Name="Icon" Source="{Binding Icon}" Width="16" Height="16" HorizontalAlignment="Center"
+                       VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <TextBlock x:Name="Glyph" Text="{Binding FallbackGlyph}" FontFamily="{StaticResource Glyphs}"
+                           Foreground="{DynamicResource Muted}" Visibility="Collapsed"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <TextBlock x:Name="Popped" Text="&#xE8A7;" FontFamily="{StaticResource Glyphs}" FontSize="9"
+                           Foreground="{DynamicResource Accent}" Visibility="Collapsed" Margin="0,0,4,-2"
+                           HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+                    <Setter TargetName="Glyph" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding PoppedOut}" Value="True">
+                    <Setter TargetName="Popped" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsClosed}" Value="True">
+                    <Setter TargetName="Icon" Property="Opacity" Value="0.5"/>
+                    <Setter TargetName="Glyph" Property="Opacity" Value="0.6"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+        <!-- 4 + 36 + 4 = the rail's 44 px (ViewWindow.Sidebar.cs). -->
+        <Style x:Key="RailItem" TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}">
+            <Setter Property="Padding" Value="0,5"/>
+        </Style>
+    </local:TabListBase.Resources>
+    <Grid>
+        <!-- Horizontal: browser-style strip. Past the minimum width it scrolls (mouse wheel, or to
+             the selected tab). The scrollbar is hidden so the strip keeps its height. -->
+        <!-- TabIndex: the chrome's tab order (ViewWindow.xaml). -->
+        <ListBox x:Name="Strip" Background="Transparent" Foreground="{DynamicResource Fg}" BorderThickness="0"
+                 AutomationProperties.Name="Tabs" KeyboardNavigation.TabIndex="2"
+                 ItemTemplate="{StaticResource TabTemplate}" IsSynchronizedWithCurrentItem="False"
+                 ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                 ScrollViewer.HorizontalScrollBarVisibility="Hidden">
+            <ListBox.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <!-- 3 + 30 + 3 px high, as before, so the chrome row keeps its height. -->
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource TabItemBase}">
+                    <Setter Property="Margin" Value="0,3,4,3"/>
+                    <Setter Property="Padding" Value="8,5,4,5"/>
+                    <Setter Property="Width" Value="{DynamicResource TabWidth}"/>
+                </Style>
+            </ListBox.ItemContainerStyle>
+        </ListBox>
+
+        <!-- Vertical: sidebar list grouped Files · Web · Apps, groups collapsible. -->
+        <ListBox x:Name="Side" Background="{DynamicResource Surface}" Foreground="{DynamicResource Fg}" BorderThickness="0" Visibility="Collapsed"
+                 AutomationProperties.Name="Tabs" KeyboardNavigation.TabIndex="2"
+                 ItemTemplate="{StaticResource TabTemplate}" ItemContainerStyle="{StaticResource RowItem}"
+                 IsSynchronizedWithCurrentItem="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.GroupStyle>
+                <GroupStyle>
+                    <GroupStyle.ContainerStyle>
+                        <Style TargetType="GroupItem">
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="GroupItem">
+                                        <Expander Foreground="{DynamicResource Fg}" IsExpanded="True" Margin="0,6,0,0" Template="{StaticResource GroupExpander}"
+                                                  Loaded="Group_Loaded" Expanded="Group_Toggled" Collapsed="Group_Toggled">
+                                            <Expander.Header>
+                                                <TextBlock FontSize="11">
+                                                    <Run Text="{Binding Name, Mode=OneWay}" FontWeight="SemiBold"/>
+                                                    <Run Text="{Binding ItemCount, Mode=OneWay}" Foreground="{DynamicResource Muted}"/>
+                                                </TextBlock>
+                                            </Expander.Header>
+                                            <ItemsPresenter/>
+                                        </Expander>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ItemCount}" Value="0">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </GroupStyle.ContainerStyle>
+                </GroupStyle>
+            </ListBox.GroupStyle>
+        </ListBox>
+    </Grid>
+</local:TabListBase>

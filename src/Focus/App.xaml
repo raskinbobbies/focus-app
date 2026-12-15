@@ -1,0 +1,204 @@
+﻿<Application x:Class="FocusApp.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:FocusApp"
+             xmlns:sys="clr-namespace:System;assembly=mscorlib"
+             ShutdownMode="OnExplicitShutdown">
+    <Application.Resources>
+      <ResourceDictionary>
+        <!-- Colour tokens. Theme.cs replaces this first merged dictionary when the Windows theme
+             changes, so use them only as DynamicResource. -->
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="Theme/Light.xaml"/>
+            <!-- Shared button and text box styles, and the Glyphs font. -->
+            <ResourceDictionary Source="Theme/Controls.xaml"/>
+            <!-- Every ContextMenu and MenuItem, and menu separators. -->
+            <ResourceDictionary Source="Theme/Menus.xaml"/>
+        </ResourceDictionary.MergedDictionaries>
+
+        <Style x:Key="CloseBtn" TargetType="Button">
+            <Setter Property="Content" Value="✕"/>
+            <Setter Property="Width" Value="18"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="AutomationProperties.Name" Value="Dismiss"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Subtle}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- One tab: icon · title (the only part that shrinks) · give back · ✕. The buttons show on hover
+             and on the selected tab. They are Hidden, not Collapsed, so their space is always reserved and
+             a long title never covers them. A web tab has only the ✕, which closes the tab.
+             Button Tags are read by TabListBase: "Remove" gives the window back (or closes the web tab),
+             "Kill" closes the window itself (the app may ask to save). -->
+        <DataTemplate x:Key="TabTemplate">
+            <Grid x:Name="TabRoot" Background="Transparent" ToolTip="{Binding Tip}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Image x:Name="Icon" Source="{Binding Icon}" Width="16" Height="16" VerticalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="HighQuality"/>
+                <TextBlock x:Name="Glyph" Text="{Binding FallbackGlyph}" FontFamily="{StaticResource Glyphs}"
+                           Foreground="{DynamicResource Muted}" Visibility="Collapsed"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <!-- Popped out (Decision 19): a small Pop out glyph on the icon's corner. -->
+                <TextBlock x:Name="Popped" Text="&#xE8A7;" FontFamily="{StaticResource Glyphs}" FontSize="9"
+                           Foreground="{DynamicResource Accent}" Visibility="Collapsed" Margin="0,0,-6,-5"
+                           HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+                <TextBlock x:Name="Title" Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis"
+                           Margin="8,0,4,0" VerticalAlignment="Center"/>
+                <!-- E8A7 (Pop out) is the view's button; giving a window back is Forward (E72A), "send it out". -->
+                <Button x:Name="GiveBack" Grid.Column="2" Tag="Remove" Style="{StaticResource TabBtn}" Content="&#xE72A;"
+                        Visibility="Hidden" ToolTip="{Binding RemoveTip}"
+                        AutomationProperties.Name="Give back to desktop" AutomationProperties.HelpText="{Binding RemoveTip}"/>
+                <Button x:Name="Close" Grid.Column="3" Tag="Kill" Style="{StaticResource TabCloseBtn}" Margin="2,0,0,0"
+                        Visibility="Hidden" ToolTip="Close window (the app may ask to save)"
+                        AutomationProperties.Name="Close window" AutomationProperties.HelpText="The app may ask to save"/>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding HelperStopped}" Value="True">
+                    <Setter TargetName="TabRoot" Property="Opacity" Value="0.5"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+                    <Setter TargetName="Glyph" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding PoppedOut}" Value="True">
+                    <Setter TargetName="Popped" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="GiveBack" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="Close" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="GiveBack" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="Close" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="Title" Property="FontWeight" Value="SemiBold"/>
+                </DataTrigger>
+                <!-- A closed tab (build plan 5): greyed until it is opened again. -->
+                <DataTrigger Binding="{Binding IsClosed}" Value="True">
+                    <Setter TargetName="Title" Property="Foreground" Value="{DynamicResource Muted}"/>
+                    <Setter TargetName="Title" Property="FontStyle" Value="Italic"/>
+                    <Setter TargetName="Icon" Property="Opacity" Value="0.5"/>
+                    <Setter TargetName="Glyph" Property="Opacity" Value="0.6"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding CanCloseWindow}" Value="False">
+                    <Setter TargetName="GiveBack" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Close" Property="Tag" Value="Remove"/>
+                    <Setter TargetName="Close" Property="ToolTip" Value="{Binding RemoveTip}"/>
+                    <Setter TargetName="Close" Property="AutomationProperties.Name" Value="{Binding RemoveTip}"/>
+                    <Setter TargetName="Close" Property="AutomationProperties.HelpText" Value=""/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- A tab (strip) or a row (sidebar, email panel; Tag="Row"): radius 8, Subtle hover fading in
+             over 120 ms; selected = Content fill + Stroke hairline + a 2 px line in the view's colour,
+             under a tab or at the left of a row. Padding includes the 1 px hairline. Picked (multi-select,
+             TabBase.IsPicked) = a 2 px Accent ring over that, so a picked tab that is also shown has both;
+             Accent is Highlight in high contrast. -->
+        <ControlTemplate x:Key="TabItemTemplate" TargetType="ListBoxItem">
+            <Grid>
+                <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                        CornerRadius="8" SnapsToDevicePixels="True"/>
+                <Border x:Name="Hover" Background="{DynamicResource Subtle}" CornerRadius="8" Opacity="0"/>
+                <ContentPresenter Margin="{TemplateBinding Padding}"/>
+                <Border x:Name="Pick" BorderBrush="{DynamicResource Accent}" BorderThickness="2" CornerRadius="8"
+                        Visibility="Collapsed" SnapsToDevicePixels="True" IsHitTestVisible="False"/>
+                <Border x:Name="Line" Height="2" Margin="12,0,12,1" VerticalAlignment="Bottom" CornerRadius="1"
+                        Visibility="Collapsed" SnapsToDevicePixels="True"
+                        Background="{Binding Workspace.Colour, RelativeSource={RelativeSource AncestorType=local:TabListBase}, TargetNullValue=Transparent}"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition Property="IsMouseOver" Value="True"/>
+                        <Condition Property="IsSelected" Value="False"/>
+                    </MultiTrigger.Conditions>
+                    <Setter TargetName="Hover" Property="Opacity" Value="1"/>
+                </MultiTrigger>
+                <!-- The fade, only while Ui.Animate (Windows' "Animation effects"); see Theme/Controls.xaml. -->
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition Property="IsMouseOver" Value="True"/>
+                        <Condition Property="IsSelected" Value="False"/>
+                        <Condition Property="local:Ui.Animate" Value="True"/>
+                    </MultiTrigger.Conditions>
+                    <MultiTrigger.EnterActions>
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity"
+                                                 From="0" To="1" Duration="0:0:0.12"/>
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </MultiTrigger.EnterActions>
+                    <MultiTrigger.ExitActions>
+                        <BeginStoryboard>
+                            <Storyboard FillBehavior="Stop">
+                                <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity"
+                                                 To="0" Duration="0:0:0.12"/>
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </MultiTrigger.ExitActions>
+                </MultiTrigger>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Content}"/>
+                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Stroke}"/>
+                    <Setter TargetName="Line" Property="Visibility" Value="Visible"/>
+                </Trigger>
+                <DataTrigger Binding="{Binding IsPicked}" Value="True">
+                    <Setter TargetName="Pick" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <Trigger Property="Tag" Value="Row">
+                    <Setter TargetName="Line" Property="Width" Value="2"/>
+                    <Setter TargetName="Line" Property="Height" Value="16"/>
+                    <Setter TargetName="Line" Property="Margin" Value="2,0,0,0"/>
+                    <Setter TargetName="Line" Property="HorizontalAlignment" Value="Left"/>
+                    <Setter TargetName="Line" Property="VerticalAlignment" Value="Center"/>
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+
+        <!-- What a screen reader says after a tab's or row's title: its keyboard commands (TabListBase). -->
+        <sys:String x:Key="TabHelp">Delete gives the window back or closes the web tab. Shift+F10 opens Move to view.</sys:String>
+
+        <!-- A tab (strip) or a row: its name, keyboard help and focus ring. -->
+        <Style x:Key="TabItemBase" TargetType="ListBoxItem">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+            <Setter Property="AutomationProperties.HelpText" Value="{StaticResource TabHelp}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInset}"/>
+            <Setter Property="local:Ui.Animate" Value="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}"/>
+            <Setter Property="Template" Value="{StaticResource TabItemTemplate}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsPicked}" Value="True">
+                    <Setter Property="AutomationProperties.ItemStatus" Value="In selection"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- A row in the sidebar or the email panel. -->
+        <Style x:Key="RowItem" TargetType="ListBoxItem" BasedOn="{StaticResource TabItemBase}">
+            <Setter Property="Margin" Value="4,1"/>
+            <Setter Property="Padding" Value="8,5,4,5"/>
+            <Setter Property="Tag" Value="Row"/>
+        </Style>
+      </ResourceDictionary>
+    </Application.Resources>
+</Application>

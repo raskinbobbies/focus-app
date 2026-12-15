@@ -1,0 +1,93 @@
+<!-- The view overlay (Decision 16): a small pill that floats over every app. Two halves (changed: owner
+     2026-11-28): the views half (the current view's colour dot and name) and the apps half (its shown tab's icon
+     and title), with a hairline between. Click a half for its list; turn the wheel over it to step through views
+     or tabs; drag either half to move it. Added 2026-11-29 (owner): a search section after the apps half (a
+     magnifier and "Search", like a small search field); a click opens the quick switcher's search lined up with
+     the pill (ViewManager.OpenPillSearch), the wheel over it does nothing, and dragging it moves the pill too. Built like the shared menus (Theme/Menus.xaml): Content fill, Stroke
+     hairline, shadow behind, Subtle on hover; fully rounded, never square. -->
+<Window x:Class="FocusApp.ViewOverlay"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:FocusApp"
+        Title="View overlay" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" SizeToContent="WidthAndHeight"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" Foreground="{DynamicResource Fg}"
+        UseLayoutRounding="True">
+    <Window.Resources>
+        <Style x:Key="Half" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Content}"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Subtle}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+    <!-- The margin leaves room for the shadow. -->
+    <Grid x:Name="Root" Margin="6,4,6,8" Opacity="0">
+        <Border Background="{DynamicResource Content}" CornerRadius="19" Effect="{StaticResource MenuShadow}"/>
+        <Border x:Name="Pill" Height="38" CornerRadius="19" BorderThickness="1" Background="{DynamicResource Content}"
+                BorderBrush="{DynamicResource Stroke}" SnapsToDevicePixels="True">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Border x:Name="ViewsHalf" Style="{StaticResource Half}" CornerRadius="18,0,0,18" Padding="14,0,10,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="12" Height="12" Fill="{Binding Colour}" VerticalAlignment="Center"/>
+                        <!-- Fixed widths: the pill keeps its size and its halves stay put under the pointer while the wheel switches. -->
+                        <TextBlock Text="{Binding Label}" Margin="9,0,9,0" Width="120" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"/>
+                        <!-- ChevronDown or ChevronUp: the way the lists will open (OverlayPlace.OpensUp, UpdateChevron). -->
+                        <TextBlock x:Name="Chevron" Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="12"
+                                   Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+                <Rectangle Grid.Column="1" Width="1" Margin="0,9" Fill="{DynamicResource Stroke}"/>
+                <Border x:Name="AppsHalf" Grid.Column="2" Style="{StaticResource Half}" Padding="10,0,12,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Grid Width="16" Height="16" VerticalAlignment="Center">
+                            <Image x:Name="AppIcon" Width="16" Height="16" RenderOptions.BitmapScalingMode="HighQuality"/>
+                            <TextBlock x:Name="AppGlyph" FontFamily="{StaticResource Glyphs}" FontSize="14"
+                                       Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                        <TextBlock x:Name="AppTitle" Margin="8,0,9,0" Width="150" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock x:Name="AppsChevron" Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="12"
+                                   Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+                <Rectangle Grid.Column="3" Width="1" Margin="0,9" Fill="{DynamicResource Stroke}"/>
+                <!-- A fixed slot like the halves' (the pill keeps its size). The pill never takes the keyboard, so this
+                     only looks like a field: a click opens the quick switcher's search box. -->
+                <local:SearchSection x:Name="SearchHalf" Grid.Column="4" Style="{StaticResource Half}" CornerRadius="0"
+                        Width="92" Padding="6,0,10,0" ToolTip="Search views and tabs"
+                        AutomationProperties.Name="Search views and tabs"><!-- a button to UI Automation (SearchSection) -->
+                    <Border Height="26" CornerRadius="13" BorderThickness="1" BorderBrush="{DynamicResource Stroke}"
+                            Padding="8,0,8,0" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE721;" FontFamily="{StaticResource Glyphs}" FontSize="12"
+                                       Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                            <TextBlock Text="Search" Margin="5,0,0,0" FontSize="13" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Border>
+                </local:SearchSection>
+                <Rectangle Grid.Column="5" Width="1" Margin="0,9" Fill="{DynamicResource Stroke}"/>
+                <!-- The overview (fractal 9a): four small squares, like the view window's chrome button. A button to UI Automation
+                     (SearchSection); the tooltip names Alt+Q only while that setting is on (set in code). -->
+                <local:SearchSection x:Name="OverviewHalf" Grid.Column="6" Style="{StaticResource Half}" CornerRadius="0,18,18,0"
+                        Width="36" ToolTip="Overview of all views (Alt+Q)" AutomationProperties.Name="Overview">
+                    <TextBlock Text="&#xE80A;" FontFamily="{StaticResource Glyphs}" FontSize="14" Foreground="{DynamicResource Muted}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </local:SearchSection>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

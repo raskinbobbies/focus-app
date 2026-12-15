@@ -1,0 +1,54 @@
+<!-- The quick switcher (type while holding Alt+`; Ctrl+Alt+Space as a backup): a centred, rounded popup with a filter box and the views
+     (colour dot, name, tab count, number key), then, with text typed, the matching tabs of every view under
+     a "Tabs" heading (icon, title, view), then Show all windows (key 0). Held Alt+` shows the
+     same popup narrower, with "Type to search" for the box: the views, most recently used first. Built like the shared menus
+     (Theme/Menus.xaml): Content fill, Stroke hairline, radius 14, shadow behind, 38 px rows with radius 7. -->
+<Window x:Class="FocusApp.QuickSwitcher"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:FocusApp"
+        Title="Quick switcher" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" SizeToContent="Height" Width="536"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" Foreground="{DynamicResource Fg}"
+        UseLayoutRounding="True"
+        local:Ui.Animate="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}">
+    <!-- The margin leaves room for the shadow. -->
+    <Grid x:Name="Root" Margin="8,8,8,12">
+        <Grid.RenderTransform><TranslateTransform/></Grid.RenderTransform>
+        <Border Background="{DynamicResource Content}" CornerRadius="14" Effect="{StaticResource MenuShadow}"/>
+        <Border Background="{DynamicResource Content}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
+                CornerRadius="14" Padding="8" SnapsToDevicePixels="True">
+            <DockPanel>
+                <Grid x:Name="FilterRow" DockPanel.Dock="Top" Height="38">
+                    <TextBox x:Name="Filter" Style="{StaticResource Field}" TextChanged="Filter_TextChanged"
+                             AutomationProperties.Name="Find a view or tab, or create a view"
+                             AutomationProperties.HelpText="Typing also finds tabs in every view, and settings. Up and Down choose, Enter switches, Escape closes. With the box empty, 1 to 9 pick a view and 0 shows all windows."/>
+                    <TextBlock x:Name="Placeholder" Text="Switch to a view or tab, or type a new name" Margin="20,0,0,0"
+                               VerticalAlignment="Center" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
+                    <!-- Held Alt+`: where the box appears once something is typed. -->
+                    <TextBlock x:Name="TypeHint" Text="Type to search" Margin="20,0,0,0" Visibility="Collapsed"
+                               VerticalAlignment="Center" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
+                </Grid>
+                <!-- Not focusable: the keyboard stays in the box, which moves the selection. -->
+                <ListBox x:Name="List" Margin="0,8,0,0" ItemTemplate="{StaticResource SwitcherRowTemplate}" MaxHeight="464" Focusable="False" BorderThickness="0"
+                         Background="Transparent" Foreground="{DynamicResource Fg}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         AutomationProperties.Name="Views and tabs" SelectionChanged="List_SelectionChanged">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource SwitcherRow}">
+                            <EventSetter Event="PreviewMouseLeftButtonUp" Handler="Item_Click"/>
+                            <Style.Triggers>
+                                <!-- The "Tabs" heading: no hover, no click (arrow keys skip it, TabSearch.Step). -->
+                                <DataTrigger Binding="{Binding Header}" Value="True">
+                                    <Setter Property="IsEnabled" Value="False"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                </ListBox>
+            </DockPanel>
+        </Border>
+        <!-- Says the chosen row to screen readers: the keyboard stays in the box, so the list never has focus. -->
+        <TextBlock x:Name="Announce" Width="0" Height="0" Opacity="0" IsHitTestVisible="False"/>
+    </Grid>
+</Window>

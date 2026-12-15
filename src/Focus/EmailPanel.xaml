@@ -1,0 +1,86 @@
+<local:TabListBase x:Class="FocusApp.EmailPanel"
+                   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                   xmlns:local="clr-namespace:FocusApp"
+                   Width="320" Visibility="Collapsed">
+    <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1,0,0,0">
+        <DockPanel>
+            <!-- Header: title, count, close (docs/UI_PLAN.md item 8). -->
+            <DockPanel DockPanel.Dock="Top" Margin="12,6,6,2">
+                <Button DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Content="&#xE8BB;" FontSize="12"
+                        Click="Close_Click" ToolTip="Hide the email panel" KeyboardNavigation.TabIndex="9"
+                        AutomationProperties.Name="Hide email panel"/>
+                <TextBlock Text="Emails" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock x:Name="Count" Margin="8,0,0,0" FontSize="12" Foreground="{DynamicResource Muted}"
+                           VerticalAlignment="Center"/>
+                <!-- "N new" (4b): replies that arrived since you last looked at this view's panel. -->
+                <Border x:Name="NewBadge" Margin="8,0,0,0" Padding="6,0" CornerRadius="8" Background="{DynamicResource Accent}"
+                        HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed">
+                    <TextBlock x:Name="NewText" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentFg}"/>
+                </Border>
+            </DockPanel>
+            <!-- While "Let Focus change Outlook categories" is off (CategoryWriteRule.PanelOff). -->
+            <TextBlock x:Name="CategoryNote" DockPanel.Dock="Top" Margin="12,4,12,4" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <!-- Open email windows (tabs), then every email with the view's Outlook category (4a). -->
+                <ListBox x:Name="Emails" MaxHeight="280" Background="Transparent" Foreground="{DynamicResource Fg}" BorderThickness="0"
+                         AutomationProperties.Name="Open emails" KeyboardNavigation.TabIndex="10"
+                         ItemTemplate="{StaticResource TabTemplate}" ItemContainerStyle="{StaticResource RowItem}"
+                         IsSynchronizedWithCurrentItem="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                <TextBlock x:Name="TaggedHeader" Grid.Row="1" Text="In Outlook" Margin="12,8,12,2" FontSize="12"
+                           Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+                <ListBox x:Name="Tagged" Grid.Row="2" Background="Transparent" Foreground="{DynamicResource Fg}" BorderThickness="0"
+                         AutomationProperties.Name="Emails in this view" KeyboardNavigation.TabIndex="11"
+                         IsSynchronizedWithCurrentItem="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource RowItem}">
+                            <Setter Property="AutomationProperties.HelpText"
+                                    Value="Enter opens the email. Shift+F10 opens Remove from view."/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="14"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <!-- Unread dot -->
+                                <Ellipse Width="8" Height="8" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                         Fill="{DynamicResource Accent}" Visibility="{Binding DotVisibility}"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Sender}" FontWeight="{Binding Weight}"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="New" Margin="0,0,6,0" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Accent}" Visibility="{Binding NewVisibility}"/>
+                                    <TextBlock Text="{Binding When}" FontSize="12" Foreground="{DynamicResource Muted}"/>
+                                </StackPanel>
+                                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Subject}"
+                                           FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Muted}"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <!-- Empty state: a mail glyph and two lines. -->
+                <StackPanel x:Name="Hint" Grid.RowSpan="3" IsHitTestVisible="False" VerticalAlignment="Center" Margin="24,0,24,48">
+                    <TextBlock Text="&#xE715;" FontFamily="{StaticResource Glyphs}" FontSize="32" HorizontalAlignment="Center"
+                               Foreground="{DynamicResource Muted}"/>
+                    <TextBlock Text="No open emails" Margin="0,12,0,0" FontWeight="SemiBold" TextAlignment="Center"/>
+                    <TextBlock Text="Drag emails here from Outlook's list, or an email window onto the drop strip." Margin="0,4,0,0" TextAlignment="Center"
+                               TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                </StackPanel>
+            </Grid>
+        </DockPanel>
+    </Border>
+</local:TabListBase>

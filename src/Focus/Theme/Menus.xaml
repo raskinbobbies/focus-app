@@ -1,0 +1,272 @@
+<!-- One menu style for every menu (docs/UI_PLAN.md item 6): the view menu, right-click menus, the window
+     picker, the + menu, their submenus and the tray menu. Implicit styles, so every ContextMenu and
+     MenuItem in the app (text boxes' Cut/Copy/Paste too) gets them.
+     Radius 12, shadow, 8 px padding, 32 px rows with radius 6, Subtle hover, no icon gutter: a row shows
+     a check or an icon only if some row of its menu has one (a shared size column). Opens over 160 ms
+     (opacity + 8 px slide, ease-out) while Ui.Animate. Colours are tokens, so always DynamicResource. -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="clr-namespace:FocusApp">
+    <!-- Behind the menu, not on it: an effect on the menu itself would render its text without ClearType. -->
+    <DropShadowEffect x:Key="MenuShadow" BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.18" Color="Black"/>
+
+    <!-- A ContextMenu's popup takes its animation from this system resource key; overriding it leaves the
+         template's own animation (below) as the only one. -->
+    <PopupAnimation x:Key="{x:Static SystemParameters.MenuPopupAnimationKey}">None</PopupAnimation>
+
+    <Style TargetType="ContextMenu">
+        <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/>
+        <Setter Property="FontSize" Value="13"/>
+        <!-- The lead, gesture and chevron columns line up across the menu's rows. -->
+        <Setter Property="Grid.IsSharedSizeScope" Value="True"/>
+        <!-- Whole device pixels at any DPI, so the 16 px app icons (window picker) and hairlines stay sharp.
+             A menu is its own popup, so this can't move anything in the window. Submenus inherit it. -->
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <Setter Property="local:Ui.Animate" Value="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}"/>
+        <!-- The root's margin leaves room for the shadow; these offsets put the visible menu where the
+             placement says (just under the anchor, or at the mouse). -->
+        <Setter Property="HorizontalOffset" Value="-8"/>
+        <Setter Property="VerticalOffset" Value="-6"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Grid x:Name="Root" Margin="8,8,8,12">
+                        <Grid.RenderTransform><TranslateTransform/></Grid.RenderTransform>
+                        <Border Background="{DynamicResource Content}" CornerRadius="12" Effect="{StaticResource MenuShadow}"/>
+                        <Border Background="{DynamicResource Content}" BorderBrush="{DynamicResource Stroke}"
+                                BorderThickness="1" CornerRadius="12" Padding="0,7" SnapsToDevicePixels="True">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                          CanContentScroll="False" Focusable="False">
+                                <ItemsPresenter Margin="7,0" KeyboardNavigation.DirectionalNavigation="Cycle"
+                                                KeyboardNavigation.TabNavigation="Cycle"/>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsOpen" Value="True"/>
+                                <Condition Property="local:Ui.Animate" Value="True"/>
+                            </MultiTrigger.Conditions>
+                            <MultiTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Root" Storyboard.TargetProperty="Opacity"
+                                                         From="0" To="1" Duration="0:0:0.16">
+                                            <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="Root" From="-8" To="0" Duration="0:0:0.16"
+                                                         Storyboard.TargetProperty="RenderTransform.(TranslateTransform.Y)">
+                                            <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </MultiTrigger.EnterActions>
+                        </MultiTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A full-width 1 px Stroke line. Menus look this key up for their Separators. -->
+    <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Separator">
+                    <Border Height="1" Margin="-7,4" Background="{DynamicResource Stroke}" SnapsToDevicePixels="True"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A row: [check or icon] header [gesture or count] [▸]. One template for plain rows and submenu
+         headers; PART_Popup is the submenu, which MenuItem opens and closes (mouse and keyboard). -->
+    <Style TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="local:Ui.Animate" Value="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Grid x:Name="Row" Height="32" Background="Transparent" SnapsToDevicePixels="True">
+                        <Border x:Name="Hover" Background="{DynamicResource MenuHover}" CornerRadius="6" Visibility="Hidden"/>
+                        <Grid Margin="12,0,8,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" SharedSizeGroup="MenuLead"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto" SharedSizeGroup="MenuGesture"/>
+                                <ColumnDefinition Width="Auto" SharedSizeGroup="MenuChevron"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid x:Name="Lead" Width="16" Margin="0,0,12,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="Check" Text="&#xE73E;" FontFamily="{DynamicResource Glyphs}" FontSize="12"
+                                           HorizontalAlignment="Center" Visibility="Hidden"/>
+                                <ContentPresenter x:Name="Icon" ContentSource="Icon" Width="16" Height="16"/>
+                            </Grid>
+                            <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True"
+                                              VerticalAlignment="Center"/>
+                            <TextBlock x:Name="Gesture" Grid.Column="2" Text="{TemplateBinding InputGestureText}"
+                                       Margin="24,0,0,0" FontSize="12" Foreground="{DynamicResource Muted}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="Chevron" Grid.Column="3" Text="&#xE76C;" FontFamily="{DynamicResource Glyphs}"
+                                       FontSize="10" Margin="16,0,0,0" Foreground="{DynamicResource Muted}"
+                                       VerticalAlignment="Center" Visibility="Collapsed"/>
+                        </Grid>
+                        <!-- The submenu: the same chrome as a ContextMenu. Offsets line its first row up with
+                             this row (root margin 8 + border and padding 8) and its edge with the menu's. -->
+                        <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="0" VerticalOffset="-16"
+                               AllowsTransparency="True" PopupAnimation="None" Focusable="False"
+                               IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+                            <Grid x:Name="SubRoot" Margin="8,8,8,12">
+                                <Grid.RenderTransform><TranslateTransform/></Grid.RenderTransform>
+                                <Border Background="{DynamicResource Content}" CornerRadius="12" Effect="{StaticResource MenuShadow}"/>
+                                <Border Background="{DynamicResource Content}" BorderBrush="{DynamicResource Stroke}"
+                                        BorderThickness="1" CornerRadius="12" Padding="0,7" SnapsToDevicePixels="True"
+                                        Grid.IsSharedSizeScope="True">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                                  CanContentScroll="False" Focusable="False">
+                                        <ItemsPresenter Margin="7,0" KeyboardNavigation.DirectionalNavigation="Cycle"
+                                                        KeyboardNavigation.TabNavigation="Cycle"/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Grid>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <!-- MenuHover is Subtle, or Highlight in high contrast (where Subtle is the menu's own
+                             colour), with text in MenuHoverFg. Disabled rows get no highlight. -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsHighlighted" Value="True"/>
+                                <Condition Property="IsEnabled" Value="True"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Hover" Property="Visibility" Value="Visible"/>
+                            <Setter Property="Foreground" Value="{DynamicResource MenuHoverFg}"/>
+                            <Setter TargetName="Gesture" Property="Foreground" Value="{DynamicResource MenuHoverMuted}"/>
+                            <Setter TargetName="Chevron" Property="Foreground" Value="{DynamicResource MenuHoverMuted}"/>
+                        </MultiTrigger>
+                        <Trigger Property="IsSubmenuOpen" Value="True">
+                            <Setter TargetName="Hover" Property="Visibility" Value="Visible"/>
+                            <Setter Property="Foreground" Value="{DynamicResource MenuHoverFg}"/>
+                            <Setter TargetName="Gesture" Property="Foreground" Value="{DynamicResource MenuHoverMuted}"/>
+                            <Setter TargetName="Chevron" Property="Foreground" Value="{DynamicResource MenuHoverMuted}"/>
+                        </Trigger>
+                        <Trigger Property="Role" Value="SubmenuHeader">
+                            <Setter TargetName="Chevron" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="InputGestureText" Value="">
+                            <Setter TargetName="Gesture" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                        <!-- The lead column shows on rows with a check (or that can have one) or an icon. -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="Icon" Value="{x:Null}"/>
+                                <Condition Property="IsChecked" Value="False"/>
+                                <Condition Property="IsCheckable" Value="False"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Lead" Property="Visibility" Value="Collapsed"/>
+                        </MultiTrigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Row" Property="Opacity" Value="0.4"/>
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsSubmenuOpen" Value="True"/>
+                                <Condition Property="local:Ui.Animate" Value="True"/>
+                            </MultiTrigger.Conditions>
+                            <MultiTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="SubRoot" Storyboard.TargetProperty="Opacity"
+                                                         From="0" To="1" Duration="0:0:0.16">
+                                            <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="SubRoot" From="-8" To="0" Duration="0:0:0.16"
+                                                         Storyboard.TargetProperty="RenderTransform.(TranslateTransform.Y)">
+                                            <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </MultiTrigger.EnterActions>
+                        </MultiTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A row of the quick switcher and of the view overlay's list (SwitcherItem): colour dot or glyph, name,
+         detail, key. 38 px, radius 7, Subtle hover, MenuHover when picked. -->
+    <Style x:Key="SwitcherRow" TargetType="ListBoxItem">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Bd" Height="38" CornerRadius="7" Padding="12,0" Background="Transparent">
+                        <ContentPresenter VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Subtle}"/>
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource MenuHover}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource MenuHoverFg}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <DataTemplate x:Key="SwitcherRowTemplate" DataType="local:SwitcherItem">
+        <Grid Opacity="{Binding RowOpacity}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="24"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="32"/>
+            </Grid.ColumnDefinitions>
+            <Ellipse Width="12" Height="12" Fill="{Binding Colour}" HorizontalAlignment="Left"
+                     VerticalAlignment="Center" Visibility="{Binding DotVisibility}"/>
+            <Image Source="{Binding Icon}" Width="16" Height="16" HorizontalAlignment="Left" VerticalAlignment="Center"
+                   Visibility="{Binding IconVisibility}" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <TextBlock x:Name="Glyph" Text="{Binding Glyph}" FontFamily="{StaticResource Glyphs}" FontSize="14"
+                       Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="Label" Grid.Column="1" Text="{Binding Label}" FontWeight="{Binding Weight}"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,14,0"/>
+            <!-- A tab's row in the quick switcher: its view's colour dot, then the view's name. -->
+            <DockPanel Grid.Column="2" VerticalAlignment="Center" MaxWidth="180">
+                <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Fill="{Binding DetailColour}" Margin="0,0,6,0" VerticalAlignment="Center"
+                         Visibility="{Binding DetailDotVisibility}"/>
+                <TextBlock x:Name="Detail" Text="{Binding Detail}" FontSize="14" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+            </DockPanel>
+            <TextBlock x:Name="Key" Grid.Column="3" Text="{Binding Key}" FontSize="14" HorizontalAlignment="Right"
+                       Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+        </Grid>
+        <!-- The selected row is MenuHover (Highlight in high contrast): its secondary text goes MenuHoverMuted,
+             like a menu's gesture text, so it stays readable there. -->
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource MenuHoverMuted}"/>
+                <Setter TargetName="Detail" Property="Foreground" Value="{DynamicResource MenuHoverMuted}"/>
+                <Setter TargetName="Key" Property="Foreground" Value="{DynamicResource MenuHoverMuted}"/>
+            </DataTrigger>
+            <!-- The quick switcher's "Tabs" heading: small and muted, from the row's left edge. -->
+            <DataTrigger Binding="{Binding Header}" Value="True">
+                <Setter TargetName="Label" Property="Grid.Column" Value="0"/>
+                <Setter TargetName="Label" Property="Grid.ColumnSpan" Value="2"/>
+                <Setter TargetName="Label" Property="FontSize" Value="12"/>
+                <Setter TargetName="Label" Property="VerticalAlignment" Value="Bottom"/>
+                <Setter TargetName="Label" Property="Margin" Value="0,0,0,4"/>
+                <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource Muted}"/>
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+</ResourceDictionary>

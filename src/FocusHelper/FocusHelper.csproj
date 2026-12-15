@@ -1,0 +1,84 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The elevated admin helper (docs/ELEVATED_APPS.md, route b). It must stay a NativeAOT single exe:
+       no runtime config, no deps file, no startup hooks, no runtime extraction, and nothing next to it
+       that changes how it loads. Never make it framework-dependent. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>FocusHelper</RootNamespace>
+    <AssemblyName>FocusHelper</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+
+    <PublishAot>true</PublishAot>
+    <!-- Pinned (with the ILCompiler pack below) so a rebuild uses the same runtime and compiler; 10.0.11, the
+         SDK's bundled one, has a known advisory. Raise both together. -->
+    <RuntimeFrameworkVersion>10.0.15</RuntimeFrameworkVersion>
+    <SelfContained>true</SelfContained>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <StackTraceSupport>false</StackTraceSupport>
+    <EventSourceSupport>false</EventSourceSupport>
+    <IlcOptimizationPreference>Size</IlcOptimizationPreference>
+
+    <!-- As repeatable as the toolchain allows: no build paths or PDB link in the exe. -->
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <PathMap>$(MSBuildProjectDirectory)=/src/FocusHelper</PathMap>
+    <!-- Keep the commit SHA out of the version: the hash must change only when the helper does. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <StripSymbols>true</StripSymbols>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- The smoke-test build only (dotnet build -c Debug -p:HelperTest=true): test cursor and move-loop ops,
+       no button or elevation check, a short strip timeout. It can't be built in Release or published, so it
+       can never be the exe Focus pins. -->
+  <PropertyGroup Condition="'$(HelperTest)' == 'true'">
+    <DefineConstants>$(DefineConstants);HELPER_TEST</DefineConstants>
+  </PropertyGroup>
+  <Target Name="RefuseTestBuild" BeforeTargets="Build"
+          Condition="'$(HelperTest)' == 'true' And ('$(Configuration)' == 'Release' Or '$(_IsPublishing)' == 'true')">
+    <Error Text="HelperTest=true is for the smoke-test build only: use dotnet build -c Debug. It can't be built in Release or published." />
+  </Target>
+  <!-- On HelperTest alone, whatever the configuration or how publish was asked for (dotnet build -t:Publish
+       doesn't set _IsPublishing): no publish step and no NativeAOT compile or link ever runs for a test build. -->
+  <Target Name="RefuseTestPublish" BeforeTargets="PrepareForPublish;Publish;IlcCompile;LinkNative"
+          Condition="'$(HelperTest)' == 'true'">
+    <Error Text="HelperTest=true is for the smoke-test build only: it can't be published." />
+  </Target>
+
+  <ItemGroup>
+    <KnownILCompilerPack Update="@(KnownILCompilerPack)" ILCompilerPackVersion="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Bind these as static imports. They are KnownDLLs, so Windows always loads them from System32,
+         never from the exe's folder. The NativeAOT runtime also imports bcrypt.dll statically, which is
+         NOT a KnownDLL: Windows looks for it in the exe's folder first, before Main runs. So the exe is
+         safe elevated only from an admin-only folder (Program Files). DLLs loaded later come from
+         System32 only (SetDefaultDllDirectories, DefaultDllImportSearchPaths). -->
+    <DirectPInvoke Include="kernel32;user32;advapi32;gdi32;ntdll" />
+    <NativeLibrary Include="gdi32.lib" />
+    <!-- No link timestamp: two publishes of the same source give the same bytes. -->
+    <LinkerArg Include="/Brepro" />
+  </ItemGroup>
+
+  <!-- Print the SHA-256 of the published exe: step 2 pins it in Focus. -->
+  <Target Name="PrintHelperHash" AfterTargets="Publish">
+    <GetFileHash Files="$(PublishDir)$(AssemblyName).exe" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="HelperHash" />
+    </GetFileHash>
+    <Message Importance="high" Text="FocusHelper.exe SHA-256: $(HelperHash)" />
+  </Target>
+
+</Project>

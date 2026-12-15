@@ -1,0 +1,297 @@
+<!-- Shared control styles (docs/UI_PLAN.md, Design language): radius 8 (round where noted), hover =
+     Subtle fill fading in over 120 ms (instant when Windows turns animations off), pressed = deeper
+     fill + 0.98 scale, keyboard focus = 2 px Accent ring 2 px outside, disabled 40%.
+     Colours are tokens, so always DynamicResource (Theme.cs swaps them). -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="clr-namespace:FocusApp">
+    <FontFamily x:Key="Glyphs">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+    <!-- Keyboard focus rings: 2 px offset + 2 px ring = -4 margin; radius = the control's + 4. -->
+    <Style x:Key="FocusRing">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Border Margin="-4" BorderThickness="2" CornerRadius="12" BorderBrush="{DynamicResource Accent}"
+                            SnapsToDevicePixels="True"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <!-- For round buttons of any size: Border scales an oversized radius down to a circle. -->
+    <Style x:Key="FocusRingRound">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Border Margin="-4" BorderThickness="2" CornerRadius="999" BorderBrush="{DynamicResource Accent}"
+                            SnapsToDevicePixels="True"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Tabs and rows: drawn on the item's own edge, since a tab strip's scroller would clip a ring
+         outside it. -->
+    <Style x:Key="FocusRingInset">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Border BorderThickness="2" CornerRadius="8" BorderBrush="{DynamicResource Accent}"
+                            SnapsToDevicePixels="True"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- One template for every button style below (and the sidebar's group headers, which are toggle
+         buttons); the corner radius comes from local:Ui.Radius.
+         These buttons draw no border, so BorderBrush is the hover fill (SubtleDeep on a Subtle surface). -->
+    <ControlTemplate x:Key="BtnTemplate" TargetType="ButtonBase">
+        <Grid x:Name="Root" RenderTransformOrigin="0.5,0.5">
+            <Border Background="{TemplateBinding Background}"
+                    CornerRadius="{Binding (local:Ui.Radius), RelativeSource={RelativeSource TemplatedParent}}"/>
+            <Border x:Name="Hover" Background="{TemplateBinding BorderBrush}" Opacity="0"
+                    CornerRadius="{Binding (local:Ui.Radius), RelativeSource={RelativeSource TemplatedParent}}"/>
+            <ContentPresenter Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"
+                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+            <!-- Instant hover: the fallback, and all there is when animations are off. Disabled
+                 buttons keep IsMouseOver, so both hover triggers also require IsEnabled. -->
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsMouseOver" Value="True"/>
+                    <Condition Property="IsEnabled" Value="True"/>
+                </MultiTrigger.Conditions>
+                <Setter TargetName="Hover" Property="Opacity" Value="1"/>
+            </MultiTrigger>
+            <!-- The fade, only while Ui.Animate (Windows' "Animation effects", set by the styles below). -->
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsMouseOver" Value="True"/>
+                    <Condition Property="IsEnabled" Value="True"/>
+                    <Condition Property="local:Ui.Animate" Value="True"/>
+                </MultiTrigger.Conditions>
+                <MultiTrigger.EnterActions>
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity"
+                                             From="0" To="1" Duration="0:0:0.12"/>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </MultiTrigger.EnterActions>
+                <MultiTrigger.ExitActions>
+                    <BeginStoryboard>
+                        <Storyboard FillBehavior="Stop">
+                            <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity"
+                                             To="0" Duration="0:0:0.12"/>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </MultiTrigger.ExitActions>
+            </MultiTrigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Hover" Property="Opacity" Value="1"/>
+                <Setter TargetName="Hover" Property="Background" Value="{DynamicResource SubtleDeep}"/>
+                <Setter TargetName="Root" Property="RenderTransform">
+                    <Setter.Value>
+                        <ScaleTransform ScaleX="0.98" ScaleY="0.98"/>
+                    </Setter.Value>
+                </Setter>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Root" Property="Opacity" Value="0.4"/>
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <!-- A text button: 32 high, Subtle fill. -->
+    <Style x:Key="Btn" TargetType="Button">
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Padding" Value="12,0"/>
+        <Setter Property="Background" Value="{DynamicResource Subtle}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Subtle}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+        <!-- A system resource: it follows Windows' animation setting live. -->
+        <Setter Property="local:Ui.Animate" Value="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+        <Setter Property="Template" Value="{StaticResource BtnTemplate}"/>
+    </Style>
+
+    <!-- A text button with no fill and Accent text, for an inline action (the toast's Undo). -->
+    <Style x:Key="AccentTextBtn" TargetType="Button" BasedOn="{StaticResource Btn}">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+
+    <!-- A 32×32 glyph button. Its tooltip doubles as its screen-reader name; set ToolTip on every one
+         (and a short AutomationProperties.Name plus HelpText where the tooltip is a sentence). -->
+    <Style x:Key="IconBtn" TargetType="Button" BasedOn="{StaticResource Btn}">
+        <Setter Property="Width" Value="32"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="FontFamily" Value="{StaticResource Glyphs}"/>
+        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}, TargetNullValue=''}"/>
+    </Style>
+
+    <!-- The window's minimise, maximise and close (ViewWindow.Caption.cs): Windows 11's 46 px wide, the
+         top row's height, square, no fade. Maximise is under Windows' non-client hit test (Snap layouts),
+         so code sets its Tag to Hot or Pressed in place of IsMouseOver and IsPressed. Dimmed while the
+         window is inactive, like Windows' own. -->
+    <Style x:Key="CaptionBtn" TargetType="Button">
+        <Setter Property="Width" Value="46"/>
+        <Setter Property="MinHeight" Value="32"/>
+        <Setter Property="VerticalAlignment" Value="Stretch"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+        <Setter Property="FontFamily" Value="{StaticResource Glyphs}"/>
+        <Setter Property="FontSize" Value="10"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="False">
+                <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            </DataTrigger>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource Subtle}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+            </Trigger>
+            <Trigger Property="Tag" Value="Hot">
+                <Setter Property="Background" Value="{DynamicResource Subtle}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Background" Value="{DynamicResource SubtleDeep}"/>
+            </Trigger>
+            <Trigger Property="Tag" Value="Pressed">
+                <Setter Property="Background" Value="{DynamicResource SubtleDeep}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="CaptionCloseBtn" TargetType="Button" BasedOn="{StaticResource CaptionBtn}">
+        <Setter Property="Content" Value="&#xE8BB;"/>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource CaptionClose}"/>
+                <Setter Property="Foreground" Value="{DynamicResource CaptionCloseFg}"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Background" Value="{DynamicResource CaptionClose}"/>
+                <Setter Property="Foreground" Value="{DynamicResource CaptionCloseFg}"/>
+                <Setter Property="Opacity" Value="0.85"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- A tab's 20×20 glyph button (give back, close). Not focusable: tabs are reached with Ctrl+Tab. -->
+    <Style x:Key="TabBtn" TargetType="Button" BasedOn="{StaticResource IconBtn}">
+        <Setter Property="Width" Value="20"/>
+        <Setter Property="Height" Value="20"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="local:Ui.Radius" Value="4"/>
+        <!-- The hover fill: SubtleDeep, since a hovered tab or row is already Subtle. -->
+        <Setter Property="BorderBrush" Value="{DynamicResource SubtleDeep}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <!-- A tab's ✕: Danger on hover. On a highlighted menu row (the view menu) it takes the row's
+         MenuHover colours, so high contrast never puts GrayText or HotTrack on Highlight. -->
+    <Style x:Key="TabCloseBtn" TargetType="Button" BasedOn="{StaticResource TabBtn}">
+        <Setter Property="Content" Value="&#xE8BB;"/>
+        <Setter Property="FontSize" Value="10"/>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource Danger}"/>
+            </Trigger>
+            <DataTrigger Binding="{Binding IsHighlighted, RelativeSource={RelativeSource AncestorType=MenuItem}, FallbackValue=False}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource MenuHoverMuted}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource MenuHover}"/>
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsHighlighted, RelativeSource={RelativeSource AncestorType=MenuItem}, FallbackValue=False}" Value="True"/>
+                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Foreground" Value="{DynamicResource MenuHoverDanger}"/>
+            </MultiDataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- The round Add button: an icon button with a Subtle fill so its shape shows at rest. -->
+    <Style x:Key="RoundIconBtn" TargetType="Button" BasedOn="{StaticResource IconBtn}">
+        <Setter Property="local:Ui.Radius" Value="16"/>
+        <Setter Property="Background" Value="{DynamicResource Subtle}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource SubtleDeep}"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingRound}"/>
+    </Style>
+
+    <!-- A text field's frame: Subtle fill, Accent bottom line while the keyboard is in it. Also used
+         directly around the address bar, whose pill holds a glyph and a button beside the text. -->
+    <Style x:Key="FieldFrame" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Subtle}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource FieldStroke}"/>
+        <Setter Property="BorderThickness" Value="0,0,0,2"/>
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Style.Triggers>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.4"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- A bare text box: no frame of its own (inside a FieldFrame). -->
+    <Style x:Key="BareField" TargetType="TextBox">
+        <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+        <Setter Property="CaretBrush" Value="{DynamicResource Fg}"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
+        <Setter Property="Padding" Value="8,0"/>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Border Background="Transparent">
+                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" Focusable="False"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                      HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A text box: radius 8, Subtle fill, Accent bottom line on focus. -->
+    <Style x:Key="Field" TargetType="TextBox" BasedOn="{StaticResource BareField}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Border Style="{StaticResource FieldFrame}">
+                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" Focusable="False"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                      HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>
