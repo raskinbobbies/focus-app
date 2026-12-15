@@ -57,7 +57,7 @@ Focus never touches full-screen apps or anything on your **Hands off** list (suc
 
 ## Works with Task
 
-Focus works standalone, and also pairs with its companion app [Task](https://github.com/raskinbobbies/task-app) (local-first inbox triage and focus timer for Windows). Turn on **Let Task open views** in **Settings → General** (off by default) so pressing **Start** on a task opens or creates that task's view in Focus — with its email ready as a tab — over a local, current-user-only connection that never leaves your PC.
+Focus works standalone, and also pairs with its companion app [Task](https://github.com/raskinbobbies/task-app) (local-first inbox triage and focus timer for Windows). Turn on **Let Task open views** in **Settings → General** (off by default) so pressing **Start** on a task opens or creates that task's view in Focus — with its email ready as a tab — over a local, current-user-only connection that never leaves your PC. See the [Focus + Task guide](https://github.com/raskinbobbies/task-app/blob/main/docs/FOCUS-AND-TASK.md) for the full workflow and setup.
 
 ---
 
