@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
 using FocusApp.Outlook;
+using FocusApp.Tasks;
 
 namespace FocusApp;
 
@@ -92,7 +93,7 @@ public sealed partial class ViewManager
                 if (!connected) { SetMail(ws, []); ForgetNewMail(ws); _mailListedAt.Remove(ws.Id); continue; } // list again on reconnect
                 // A rename made while Outlook was closed (this run or an earlier one) applies now; a
                 // no-op otherwise. Only views on screen list now; the others list when they're shown.
-                Accepted(ws, svc.RenameCategoryAsync(Key(ws), ws.Name, ColourOf(ws)), "rename");
+                Accepted(ws, svc.RenameCategoryAsync(Key(ws), TaskLinks.CategoryNameOf(ws), ColourOf(ws)), "rename");
                 if (IsShowing(ws)) RefreshMail(ws, force: true);
             }
         };
@@ -136,7 +137,7 @@ public sealed partial class ViewManager
         if (was || !CategoryWritesOn || !svc.IsConnected) return; // not connected: the next connect does it
         foreach (var ws in Views)
         {
-            Accepted(ws, svc.RenameCategoryAsync(Key(ws), ws.Name, ColourOf(ws)), "rename");
+            Accepted(ws, svc.RenameCategoryAsync(Key(ws), TaskLinks.CategoryNameOf(ws), ColourOf(ws)), "rename");
             if (IsShowing(ws)) RefreshMail(ws, force: true);
         }
     }
@@ -150,7 +151,7 @@ public sealed partial class ViewManager
 
     /// Registers the view's category, starting from the one Outlook last accepted for it.
     void Ensure(OutlookService svc, Workspace ws) => Accepted(ws,
-        svc.EnsureCategoryAsync(Key(ws), ws.Name, ColourOf(ws), Settings.Current.OutlookCategory.GetValueOrDefault(ws.Id)), "ensure");
+        svc.EnsureCategoryAsync(Key(ws), TaskLinks.CategoryNameOf(ws), ColourOf(ws), Settings.Current.OutlookCategory.GetValueOrDefault(ws.Id)), "ensure");
 
     /// Saves the category the view now uses (Ensure, or a rename Outlook accepted) for the next start.
     async void Accepted(Workspace ws, Task<string> t, string what)
@@ -173,7 +174,7 @@ public sealed partial class ViewManager
     async void CategoryChanged(Workspace ws)
     {
         if (_outlook is not { } svc || !CategoryWritesOn) return; // off: applied when it's turned on
-        var t = svc.RenameCategoryAsync(Key(ws), ws.Name, ColourOf(ws));
+        var t = svc.RenameCategoryAsync(Key(ws), TaskLinks.CategoryNameOf(ws), ColourOf(ws));
         Accepted(ws, t, "rename");
         try { await t; } catch { return; } // logged by Accepted
         RefreshMail(ws, force: true);

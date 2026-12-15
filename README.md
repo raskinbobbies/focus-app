@@ -1,34 +1,88 @@
 # Focus
 
-Focus is a Windows desktop workspace app that groups the windows, web pages, and Outlook emails for one task into a single **focus view**, presented as tabs inside one window.
+**Keep every window, web page, and email for one task together — and everything else out of your way.**
 
-When you switch views, Focus hides the other views' windows and suspends their web tabs so your desktop stays uncluttered and background work uses less memory. Close a tab or quit Focus, and every app window returns to your desktop exactly as it was.
+Focus is a Windows desktop workspace app that groups the apps, web tabs, and Outlook emails for one project into a single **focus view**, presented as tabs inside one window. Switch views and Focus hides the other tasks' windows and pauses their web tabs; close a tab or quit Focus and every app returns to your desktop untouched.
 
-## What Focus does
+<p>
+  <img src="docs/screenshots/workspace-split-light.png" alt="Focus in light mode showing the Q3 Budget view with side-by-side split panes and the Outlook email panel" width="760">
+</p>
 
-- **Focus views** — Keep each task or project in its own view with a name and colour. Mix native Windows apps, built-in web tabs, and Outlook emails side by side.
-- **Split panes** — Divide a view into side-by-side or stacked panes, each with its own tab strip, so you can read a document, check email, and work in another app at the same time.
-- **Drag-to-add drop strip** — Drag any window by its title bar and a drop strip appears at the edge of the screen. Drop it onto an existing view or **+ New view** to pull it into Focus.
-- **Quick switcher & floating view switcher** — Search every view and tab with **Ctrl+Alt+Space**, cycle recently used views with **Alt+\`** / **Alt+Shift+\`**, jump directly with **Ctrl+Alt+1…9**, or use the floating view overlay.
-- **Parked views** — Park a view you are done with for now to keep it out of your active list without losing its web tabs or layout, and bring it back when you need it again.
-- **Outlook email panel** — Lists emails for the current view through local Outlook COM so you can open messages straight into a tab. Read-only by default; Outlook category tagging stays off unless you turn it on in Settings.
-- **Hands-off mode** — Never touches apps on your Hands-off list (such as games and anti-cheat software) or full-screen apps, so Focus stays out of the way when you are gaming or presenting.
-- **Window safety** — Closing a window tab returns the window to the desktop without closing the app. Quitting Focus returns all windows, and after a crash the next launch recovers any windows Focus had hidden.
-- **Local-first & private** — Everything stays on your PC in `%LOCALAPPDATA%\Focus`. No accounts, no cloud sync, and no telemetry.
+## Why Focus?
 
-## Shortcuts
+Most work doesn't live in one app. A single project usually means a spreadsheet, a Word doc, two or three browser pages, and an email thread — times four different projects open at once. By mid-morning your taskbar is packed, Alt+Tab turns into guesswork, and switching tasks means hunting down five windows every time.
 
-- **Ctrl+Alt+Space** — Quick switcher (search every view and tab)
-- **Alt+\`** / **Alt+Shift+\`** — Cycle recently used views
-- **Ctrl+Alt+1…9** — Switch directly to a view
-- **Ctrl+T** — New web tab
-- **Ctrl+W** — Close current tab (returns an app window to the desktop)
-- **Ctrl+Tab** / **Ctrl+Shift+Tab** — Next / previous tab
-- **Ctrl+L** — Focus address bar
+Focus keeps each task in its own tidy workspace without replacing the apps you already use:
 
-## Build
+- **One view per task instead of a wall of windows.** Group native Windows apps, web pages, and Outlook emails under a named, colour-coded view. Only the task in front of you stays on screen.
+- **No lock-in and no lost windows.** Closing a window tab returns the app to your desktop without closing it. Quitting Focus returns every window, and after a crash the next launch recovers anything Focus had hidden.
+- **Built for real work and personal PCs.** Everything stays local on your computer, background web tabs are suspended to save memory, and a strict **Hands off** list keeps Focus away from games and full-screen apps.
 
-Requires Windows and the .NET 10 SDK.
+---
+
+## A day with Focus
+
+### 1. Group a project into one view — and split panes when you need them
+Put the apps and web pages for a project into one view, then split the view side by side or top to bottom whenever you want to compare a spreadsheet against a document or keep reference notes open beside your work. Each pane keeps its own tab strip, and Focus follows light or dark mode automatically.
+
+<p>
+  <img src="docs/screenshots/workspace-dark.png" alt="Focus in dark mode showing the Website Redesign view with app tabs, built-in web tabs, and address bar" width="760">
+</p>
+
+### 2. Pull windows in with a drag
+Drag any open window by its title bar and a **drop strip** appears at the edge of your screen. Drop the window onto an existing view — or onto **+ New view** — to pull it straight into Focus. Press **`Ctrl+T`** to open a new web tab right inside the current view, or use **`Ctrl+W`** to return a window tab to your desktop.
+
+### 3. Switch tasks in a second
+Jump between projects without touching the taskbar:
+
+- Press **`Ctrl+Alt+Space`** to open the **Quick switcher** and search every view and tab across Focus.
+- Hold **`` Alt+` ``** (or **`` Alt+Shift+` ``**) to cycle through recently used views, or press **`Ctrl+Alt+1…9`** to jump straight to a view.
+- Use the optional **floating view switcher** pill at the edge of any app to switch views, pick tabs, or search with a click.
+
+<p>
+  <img src="docs/screenshots/quick-switcher-dark.png" alt="Floating view switcher pill above the Quick switcher listing active views, a parked view, and keyboard shortcuts" width="540">
+</p>
+
+### 4. Keep task emails beside your work, and park finished views
+Open the **Email panel** on the right side of any view to see emails for that project via local Classic Outlook and open any message straight into a tab. When you are done with a project for now, **park the view** to move it out of your active list without losing its web tabs or split layout — and bring it back whenever you pick the project up again.
+
+### 5. Stay out of the way when you game or present
+Focus never touches full-screen apps or anything on your **Hands off** list (such as games and anti-cheat software). Apps on the Hands off list are treated as if they don't exist — Focus never inspects their process, watches them, or draws over them.
+
+<p>
+  <img src="docs/screenshots/settings-handsoff-light.png" alt="Focus Settings showing the Hands off page with excluded games and full-screen apps" width="660">
+</p>
+
+---
+
+## Your data stays on your PC
+
+Focus is built so you can use it with real work documents and email without sending anything to a server:
+
+- **100% local.** Your views, layouts, and settings live in `%LOCALAPPDATA%\Focus` on your PC. There are no accounts, no cloud sync, no analytics, and no telemetry.
+- **Outlook is read-only by default.** Focus reads email lists through local Classic Outlook on your machine. Outlook category tagging starts turned **off** every time Focus launches and stays off unless you explicitly turn it on in **Settings → Email & Outlook**.
+- **Your apps stay yours.** Focus never modifies your files and never closes an app when you remove its tab or quit Focus.
+
+---
+
+## What you need
+
+- **Windows 10 or Windows 11 (64-bit)** (Windows-only desktop app).
+- **Classic Outlook for Windows** (optional — only needed if you use the Email panel; "New Outlook" does not expose the local Outlook interface).
+- **Light or dark mode** (matches Windows or set manually) and a quiet **system tray** icon with optional start at sign-in.
+
+## Availability
+
+Focus is a personal open-source project and does not have pre-built signed releases yet. Today, installing it means building `Focus.exe` from this repository on your PC (no admin rights required; because the build is unsigned, Windows SmartScreen may ask you to choose **More info → Run anyway**).
+
+---
+
+<details>
+<summary><strong>For developers: build from source and run tests</strong></summary>
+
+### Build, test, and publish
+
+Requires Windows and the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```powershell
 dotnet build src/Focus
@@ -38,7 +92,9 @@ dotnet publish src/Focus -c Release -r win-x64 --self-contained -p:PublishSingle
 
 The published `Focus.exe` runs without .NET or admin rights installed.
 
-The build also puts the admin helper, `FocusHelper.exe`, next to `Focus.exe` (for apps that run as administrator; see [docs/ELEVATED_APPS.md](docs/ELEVATED_APPS.md)). It is the pinned file `tools/helper/FocusHelper-<v>.exe`, and the build fails unless it has the SHA-256 in the `.sha256` file beside it. Never run `FocusHelper.exe` as administrator from the build folder: Focus installs it into Program Files (Settings → Admin apps) and starts it from there.
+### Admin helper (`FocusHelper.exe`)
+
+The build also puts the admin helper, `FocusHelper.exe`, next to `Focus.exe` (for apps that run as administrator; see [docs/ELEVATED_APPS.md](docs/ELEVATED_APPS.md)). It is the pinned file `tools/helper/FocusHelper-<v>.exe`, and the build fails unless it has the SHA-256 in the `.sha256` file beside it. Never run `FocusHelper.exe` as administrator from the build folder: Focus installs it into Program Files (Settings → Apps & windows → Admin apps) and starts it from there.
 
 Rebuild the helper only when `src/FocusHelper` changes:
 
@@ -51,7 +107,11 @@ Then copy the exe to `tools/helper/FocusHelper-<v+1>.exe`, put the printed hash 
 
 Run the publish from `src/FocusHelper`: the `global.json` there pins the .NET SDK for the helper only (Focus itself builds with any .NET 10 SDK). It is a NativeAOT exe, so it needs the Visual Studio C++ build tools, with `C:\Program Files (x86)\Microsoft Visual Studio\Installer` on `PATH` (for `vswhere`). The publish prints `FocusHelper.exe SHA-256: ...`; the same source gives the same hash, whatever the folder or commit, but only with the same toolchain: `src/FocusHelper/global.json` pins the .NET SDK and the project pins the runtime and ILCompiler, while the MSVC linker and Windows SDK come from whatever Visual Studio build tools are installed.
 
+### App icon
+
 The app icon `src/Focus/Assets/Focus.ico` is built from the SVGs beside it. After editing one, rebuild it with `python tools/make_ico.py` (needs Pillow) and commit the `.ico`.
+
+</details>
 
 ## License
 

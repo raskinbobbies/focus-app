@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Windows.Media;
+using FocusApp.Tasks;
 using Microsoft.Web.WebView2.Wpf;
 
 namespace FocusApp;
@@ -262,7 +263,7 @@ public sealed class WindowTab : TabBase
 public sealed class Workspace : INotifyPropertyChanged
 {
     string _name;
-    public string Name { get => _name; set { if (_name == value) return; _name = value; OnChanged(); } }
+    public string Name { get => _name; set { if (_name == value) return; _name = value; NamedFromTask = false; OnChanged(); } }
     string? _colour;
     /// One of ViewColours.Palette (hex); null only until the view is loaded or saved.
     public string? Colour { get => _colour; set { if (_colour == value) return; _colour = value; OnChanged(); } }
@@ -289,6 +290,11 @@ public sealed class Workspace : INotifyPropertyChanged
     public bool Parked { get => _parked; set { if (_parked == value) return; _parked = value; OnChanged(); } }
     /// Sidebar groups this view has collapsed (in memory).
     public HashSet<TabGroup> CollapsedGroups { get; } = new();
+    /// Task ids linked to this view (Focus + Task step 1; lowercase 32-hex). Saved with the view.
+    public List<string> LinkedTasks { get; } = new();
+    /// True while the view still carries its task-derived name; cleared on rename. Its Outlook category
+    /// uses a neutral name until the user renames the view (TaskLinks.CategoryNameOf). Saved with the view.
+    public bool NamedFromTask { get; set; }
     /// The view's split panes (fractal): one pane until a split is made. Always repaired (SplitSave.Load).
     public SplitNode Layout { get; set; } = new Pane(Guid.NewGuid());
     /// The pane last used; Guid.Empty, or a pane not in Layout, means the first pane.
@@ -433,7 +439,10 @@ public static class Store
         [property: JsonConverter(typeof(Lenient<bool?>))] bool? Parked = null,
         // Fractal: only for a view with 2+ panes (SplitSave.Writes), so other views save exactly as before.
         [property: JsonConverter(typeof(SplitSave.LayoutJson)), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SplitNode? Layout = null,
-        [property: JsonConverter(typeof(SplitSave.IdJson)), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? FocusedPane = null);
+        [property: JsonConverter(typeof(SplitSave.IdJson)), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? FocusedPane = null,
+        // Focus + Task: omitted when empty/false so non-task views serialize identically.
+        [property: JsonConverter(typeof(Lenient<List<string>?>)), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? LinkedTasks = null,
+        [property: JsonConverter(typeof(Lenient<bool?>)), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? NamedFromTask = null);
     // Active (the view's name) and ActiveId are kept for older builds. LastFocusedId wins, then ActiveId, then Active.
     // MainPlacement is the shared main window's; files from the per-view-window builds (2c-2f) have none.
     record SavedState(string? Active, List<SavedWorkspace> Workspaces, Guid? ActiveId = null,
@@ -514,8 +523,10 @@ public static class Store
                 {
                     Colour = w.Colour, Placement = w.Placement?.Validated(), ShowTitleBars = w.ShowTitleBars ?? false,
                     PoppedOut = w.PoppedOut ?? false, Parked = ParkRule.LoadFlag(w.Parked),
+                    NamedFromTask = w.NamedFromTask ?? false,
                 };
                 if (w.Id is { } id) ws.Id = id;
+                if (w.LinkedTasks != null) ws.LinkedTasks.AddRange(w.LinkedTasks.OfType<string>());
                 // Tabs (build plan 5) keeps web pages, workbooks, emails and app windows in order; older files only have Urls.
                 // A window saved twice (before 2026-11-29 an admin window dropped in again was added beside its greyed
                 // tab) comes back once. A best guess: the first entry's position, which was the tab's own, with the
@@ -541,6 +552,7 @@ public static class Store
                 for (var i = 0; i < ws.Tabs.Count; i++) ws.Tabs[i].PaneId = tabPanes[i];
                 return ws;
             }).ToList();
+            TaskLinks.Deduplicate(list);
             var active = list.FirstOrDefault(w => s.LastFocusedId is { } id && w.Id == id)
                 ?? list.FirstOrDefault(w => s.ActiveId is { } id && w.Id == id)
                 ?? list.FirstOrDefault(w => w.Name == s.Active);
@@ -584,9 +596,10 @@ public static class Store
         return list;
     }
 
-    /// The view Defaults made at start, while the user hasn't renamed it or put a tab in it.
+    /// The view Defaults made at start, while the user hasn't renamed it, put a tab in it, or linked a task to it.
     static Workspace? _defaultView;
-    static bool UntouchedDefault(Workspace w) => ReferenceEquals(w, _defaultView) && w.Name == "General" && w.Tabs.Count == 0;
+    static bool UntouchedDefault(Workspace w) =>
+        TaskLinks.IsUntouchedDefault(ReferenceEquals(w, _defaultView), w.Name, w.Tabs.Count, w.LinkedTasks.Count);
 
     /// The saved tab's own window is still there (the same handle, process and process start).
     static bool WindowAlive(AppWindowKey k) =>
@@ -631,7 +644,7 @@ public static class Store
             .OfType<SavedTab>().ToList();
         return new SavedWorkspace(w.Name, w.Tabs.OfType<WebTab>().Select(t => t.View?.Source?.ToString() ?? t.Url).ToList(), w.Id,
             w.Colour, w.IsOpen || w.ReopenAtStart, w.Placement, w.ShowTitleBars, w.PoppedOut, tabs, ParkRule.SaveFlag(w.Parked),
-            layout, focused);
+            layout, focused, TaskLinks.LinksForSave(w.LinkedTasks), TaskLinks.NamedFromTaskForSave(w.NamedFromTask));
     }
 
     /// Write to a temp file, then swap it in, so a crash mid-write never leaves a half-written file.

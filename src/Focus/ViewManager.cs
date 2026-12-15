@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using FocusApp.Tasks;
 using Microsoft.Web.WebView2.Core;
 
 namespace FocusApp;
@@ -841,9 +842,10 @@ public sealed partial class ViewManager
             w.Dispatcher.InvokeAsync(w.BeginRename, DispatcherPriority.Input);
     }
 
-    public Workspace AddWorkspace(string name)
+    public Workspace AddWorkspace(string name, bool namedFromTask = false)
     {
         var ws = NewWorkspace(name);
+        ws.NamedFromTask = namedFromTask; // before Views.Add: CollectionChanged runs Outlook Ensure immediately
         Views.Add(ws);
         return ws;
     }
@@ -1161,7 +1163,7 @@ public sealed partial class ViewManager
     /// What Undo needs to bring an auto-closed view back.
     sealed record ClosedView(Guid Id, string Name, string? Colour, ViewPlacement? Placement, int Index,
         List<SavedTab> Tabs, TabGroup[] Collapsed, bool? EmailPanel, bool ShowTitleBars, bool PoppedOut, bool IsOpen,
-        bool? SidebarExpanded, SplitNode Layout, Guid FocusedPane);
+        bool? SidebarExpanded, SplitNode Layout, Guid FocusedPane, List<string> LinkedTasks, bool NamedFromTask);
 
     /// A tab left ws in any way: closed, given back, its window gone, or moved to another view.
     /// web: the page (and its area) if it was a web tab, for Undo. The check runs once the current action is done
@@ -1179,7 +1181,7 @@ public sealed partial class ViewManager
     /// it shows its empty-state hint instead.
     void AutoClose(Workspace ws, List<SavedTab> web)
     {
-        if (Quitting || ws.Tabs.Count > 0 || !Views.Contains(ws) || Views.Count < 2) return;
+        if (Quitting || !Views.Contains(ws) || !TaskLinks.CanAutoClose(ws.Tabs.Count, Views.Count, ws.LinkedTasks.Count)) return;
         if (HostOf(ws) == null) return; // tabs only leave a view through its window
         if (ComposeHolds(ws)) return; // a reply from its last email tab is on its way (Decision 4)
         Store.Log($"auto-close view \"{ws.Name}\": no tabs left");
@@ -1236,7 +1238,8 @@ public sealed partial class ViewManager
         bool? panel = Settings.Current.EmailPanel.TryGetValue(ws.Id, out var p) ? p : null;
         bool? side = Settings.Current.SidebarExpanded.TryGetValue(ws.Id, out var x) ? x : null;
         var closed = new ClosedView(ws.Id, ws.Name, ws.Colour, ws.Placement, Views.IndexOf(ws),
-            tabs, ws.CollapsedGroups.ToArray(), panel, ws.ShowTitleBars, ws.PoppedOut, ws.IsOpen, side, ws.Layout, ws.FocusedPane);
+            tabs, ws.CollapsedGroups.ToArray(), panel, ws.ShowTitleBars, ws.PoppedOut, ws.IsOpen, side, ws.Layout, ws.FocusedPane,
+            ws.LinkedTasks.ToList(), ws.NamedFromTask);
         w?.CloseAllTabs(ws); // gives the app windows back before anything is destroyed
         // An admin window that couldn't be given back keeps its tab, so the view stays too (never destroyed or
         // forgotten with a window still owned by it).
@@ -1279,7 +1282,9 @@ public sealed partial class ViewManager
             // A popped-out view comes back in its own window, open or closed to the tray as it was.
             PoppedOut = c.PoppedOut, IsOpen = c.PoppedOut && c.IsOpen,
             Layout = c.Layout, FocusedPane = c.FocusedPane, // its split comes back too; each tab keeps its pane (ToTab)
+            NamedFromTask = c.NamedFromTask, // before Views.Insert: CollectionChanged runs Outlook Ensure immediately
         };
+        ws.LinkedTasks.AddRange(TaskLinks.FilterForRestore(Views, c.LinkedTasks));
         foreach (var g in c.Collapsed) ws.CollapsedGroups.Add(g);
         foreach (var t in c.Tabs)
             if (t.ToTab() is { } tab)
