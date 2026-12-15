@@ -164,10 +164,13 @@ public class SettingsIndexTests
     [Fact]
     public void Words_found_only_in_the_info_tip_text_still_find_the_setting()
     {
-        // "sync" is only in Outlook's ⓘ text.
-        Assert.Equal("OutlookCategories", Assert.Single(SettingsIndex.Search("sync")).Entry.Id);
+        // "replies" is only in Outlook's ⓘ text, and "locally" is only in Connect with Task's ⓘ text.
+        Assert.Equal("OutlookCategories", Assert.Single(SettingsIndex.Search("replies")).Entry.Id);
         // One word in the title and another only in the ⓘ text: found.
-        Assert.Equal("OutlookCategories", Assert.Single(SettingsIndex.Search("email sync")).Entry.Id);
+        Assert.Equal("OutlookCategories", Assert.Single(SettingsIndex.Search("email replies")).Entry.Id);
+        Assert.Equal("TaskOpenViews", Assert.Single(SettingsIndex.Search("locally")).Entry.Id);
+        foreach (var word in new[] { "timer", "snooze", "note", "theme", "suggest", "name", "ai" })
+            Assert.Contains("TaskOpenViews", Ids(word));
         // Every ⓘ text finds its row by a word the title, line and keywords lack.
         foreach (var e in SettingsIndex.All.Where(e => e.Details.Length > 0))
             Assert.Contains(e.Id, Ids(e.Details.Split(' ').Last().Trim('.', ':', '"')));

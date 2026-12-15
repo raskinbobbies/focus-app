@@ -259,6 +259,8 @@ public class TaskStep3Tests
         var optionsBody = SourceText.Body(SourceText.Read("ViewWindow.xaml.cs"), "void AddViewOptions(");
         Assert.Contains("Settings.Current.AllowTaskOpenViews && ws.Tabs.Count > 0", optionsBody);
         Assert.Contains("Header = \"Suggest name\"", optionsBody);
+        Assert.Contains("ToolTip = \"Suggest a short name from this view's tabs using Task's local AI\"", optionsBody);
+        Assert.Contains("ToolTip = \"Unlink tasks from this view (does not delete them in Task)\"", optionsBody);
         Assert.Contains("_views.SuggestViewNameAsync(ws, auto: false)", optionsBody);
         var renameIdx = optionsBody.IndexOf("Header = \"Rename\"", StringComparison.Ordinal);
         var suggestIdx = optionsBody.IndexOf("Header = \"Suggest name\"", StringComparison.Ordinal);

@@ -322,12 +322,6 @@ public sealed partial class ViewManager
         ClosedTab? replaceClosed = existing.Kind == ExistingMailKind.ClosedInTarget ? existing.ClosedTab : null;
         string? storeId = replaceClosed?.StoreId;
 
-        if (_outlook is not { IsConnected: true } svc)
-        {
-            if (replaceClosed != null) replaceClosed.State = ClosedState.NoOutlook;
-            HostWindowOf(ws)?.ShowToast(TaskMailNoOutlook);
-            return;
-        }
         if (!_opening.Add(entryId))
         {
             if (_slowOpens.Contains(entryId) && _hotkeys?.IsQuietInFront() != true)
@@ -335,13 +329,39 @@ public sealed partial class ViewManager
             return;
         }
         var markedOpening = false;
-        if (replaceClosed != null)
-        {
-            replaceClosed.Parked = false;
-            if (replaceClosed.State != ClosedState.Opening) { replaceClosed.State = ClosedState.Opening; markedOpening = true; }
-        }
         try
         {
+            if (_outlook is { IsConnected: false } pending)
+            {
+                try
+                {
+                    await pending.EnsureConnectedAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                catch (TimeoutException) { Store.Log("[outlook] on-demand connect: timed out"); }
+                catch (Exception ex) { Store.Log($"[outlook] on-demand connect: {ex.GetType().Name}: {ex.Message}"); }
+                if (Quitting || !Views.Contains(ws)) return;
+                existing = TaskMailRules.FindExistingMailTab(Views, ws, entryId);
+                if (existing.Kind == ExistingMailKind.InTarget)
+                {
+                    if (_hotkeys?.IsQuietInFront() != true) ShowFound((ws, existing.LiveTab!));
+                    return;
+                }
+                if (existing.Kind is ExistingMailKind.InOtherView or ExistingMailKind.ClosedInOtherView) return;
+                replaceClosed = existing.Kind == ExistingMailKind.ClosedInTarget ? existing.ClosedTab : null;
+                storeId = replaceClosed?.StoreId;
+            }
+
+            if (_outlook is not { IsConnected: true } svc)
+            {
+                if (replaceClosed != null && ws.Tabs.Contains(replaceClosed)) replaceClosed.State = ClosedState.NoOutlook;
+                if (_hotkeys?.IsQuietInFront() != true) HostWindowOf(ws)?.ShowToast(TaskMailNoOutlook);
+                return;
+            }
+            if (replaceClosed != null)
+            {
+                replaceClosed.Parked = false;
+                if (replaceClosed.State != ClosedState.Opening) { replaceClosed.State = ClosedState.Opening; markedOpening = true; }
+            }
             IntPtr hwnd;
             try
             {

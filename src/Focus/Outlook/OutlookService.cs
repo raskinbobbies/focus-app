@@ -91,6 +91,7 @@ public sealed class OutlookService : IDisposable
     /// inspector may be closed and released before the new window shows ("close original on reply").
     sealed record Source(IntPtr Hwnd, string? EntryId, string? StoreId, string? ViewId);
 
+    volatile bool _disposed;
     public bool IsConnected { get; private set; }
     volatile IntPtr _mainExplorer;
     /// Outlook's main window (the first explorer in Application.Explorers, the oldest open; build plan 2i),
@@ -179,7 +180,7 @@ public sealed class OutlookService : IDisposable
                 Disconnect();
                 _hurryUntil = Math.Max(_hurryUntil, Environment.TickCount64 + OutlookPollRule.AttachHurryMs);
             }
-            var app = OutlookCom.TryAttach(out _denied, out var pid, out var starting);
+            var app = OutlookCom.TryAttach(out _denied, out var pid, out var starting, _deniedPid);
             _deniedPid = _denied ? (uint)pid : 0;
             // Running but not ready yet (Outlook started with Focus, its window maybe before our hooks):
             // fast for a while, once per process, so an Outlook that never gets ready isn't polled fast forever.
@@ -189,10 +190,13 @@ public sealed class OutlookService : IDisposable
                 _hurryUntil = Math.Max(_hurryUntil, Environment.TickCount64 + OutlookPollRule.AttachHurryMs);
             }
             if (app == null) return;
-            // Connected: the attach hurry is over; only a new explorer's window may still lag a little.
-            _hurryUntil = Math.Min(_hurryUntil, Environment.TickCount64 + OutlookPollRule.ExplorerHurryMs);
             _connectedPid = (uint)pid;
-            try { Connect(app); }
+            try
+            {
+                Connect(app);
+                // Connected: the attach hurry is over; only a new explorer's window may still lag a little.
+                _hurryUntil = Math.Min(_hurryUntil, Environment.TickCount64 + OutlookPollRule.ExplorerHurryMs);
+            }
             catch (Exception ex)
             {
                 Store.Log($"[outlook] connect failed: {ex.GetType().Name}: {ex.Message}");
@@ -214,6 +218,28 @@ public sealed class OutlookService : IDisposable
     {
         _hurryUntil = Math.Max(_hurryUntil, Environment.TickCount64 + forMs);
         SetPoll();
+    }
+
+    /// Tries to attach to a running Outlook immediately on the COM thread and returns whether Outlook is
+    /// connected. Safe when disposed (returns false).
+    public async Task<bool> EnsureConnectedAsync()
+    {
+        if (_disposed || _com.HasShutdownStarted || _com.HasShutdownFinished) return false;
+        try
+        {
+            return await _com.InvokeAsync(() =>
+            {
+                if (_disposed) return false;
+                if (!IsConnected) Tick();
+                return IsConnected;
+            }).Task.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { return false; }
+        catch (Exception ex)
+        {
+            Store.Log($"[outlook] ensure connected: {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
     }
 
     /// An Outlook window (class rctrl_renwnd32) was created by process pid; any thread. While not
@@ -1135,6 +1161,8 @@ public sealed class OutlookService : IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         // Never hang Focus's exit on a hung Outlook: give the cleanup 3 s, then stop the thread anyway.
         var op = _com.BeginInvoke(() => { _timer?.Stop(); SafeDisconnect(); });
         op.Wait(TimeSpan.FromSeconds(3));

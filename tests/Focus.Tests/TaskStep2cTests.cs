@@ -161,6 +161,11 @@ public class TaskStep2cTests
         Assert.Contains("Settings.Current.AllowTaskOpenViews", mailMenuBody);
         Assert.Contains("Header = \"Make this a task\"", mailMenuBody);
         Assert.Contains("if (Workspace == ws) MailMakeTaskRequested?.Invoke(r.Mail)", mailMenuBody);
+        var addMakeTask = mailMenuBody.IndexOf("menu.Items.Add(makeTask);", StringComparison.Ordinal);
+        var addSep = mailMenuBody.IndexOf("menu.Items.Add(new Separator());", StringComparison.Ordinal);
+        var addRemove = mailMenuBody.IndexOf("menu.Items.Add(remove);", StringComparison.Ordinal);
+        Assert.True(addMakeTask > 0 && addSep > addMakeTask && addRemove > addSep,
+            "Make this a task and a Separator should appear above Remove from view");
 
         var createBody = SourceText.Body(SourceText.Read("ViewManager.Tasks.cs"), "public async Task CreateTaskFromViewAsync(");
         Assert.Contains("if (Quitting || !Settings.Current.AllowTaskOpenViews) return;", createBody);

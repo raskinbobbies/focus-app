@@ -43,7 +43,6 @@ public partial class SettingsWindow
 
     void Search_TextChanged(object sender, TextChangedEventArgs e)
     {
-        SearchPlaceholder.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         SearchClear.Visibility = SearchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (SettingsIndex.IsBlank(SearchBox.Text)) EndSearch();
         else ShowSearch(SettingsIndex.Search(SearchBox.Text));

@@ -96,6 +96,11 @@ public class TaskStep2aUiTests
         var taskBar = doc.Descendants(p + "Border").Single(e => (string?)e.Attribute(x + "Name") == "TaskBar");
         Assert.Equal("32", (string?)taskBar.Attribute("Height"));
         Assert.Equal("Collapsed", (string?)taskBar.Attribute("Visibility"));
+        foreach (var btnName in new[] { "TaskKeepGoingButton", "TaskDoneButton", "TaskSnoozeButton", "TaskNoteButton" })
+        {
+            var btn = taskBar.Descendants(p + "Button").Single(e => (string?)e.Attribute(x + "Name") == btnName);
+            Assert.False(string.IsNullOrWhiteSpace((string?)btn.Attribute("ToolTip")));
+        }
         var row1 = taskBar.Ancestors(p + "Grid").FirstOrDefault(g => (string?)g.Attribute("Grid.Row") == "1");
         Assert.NotNull(row1);
 
@@ -136,6 +141,7 @@ public class TaskStep2aUiTests
         Assert.Contains("ShowActivated = false;", popoverCode);
         Assert.Contains("if (_hwnd != IntPtr.Zero && !_closing) Position();", SourceText.Body(popoverCode, "public void Update("));
         Assert.Contains("_views.CompleteActiveTaskAsync()", popoverCode);
+        Assert.Contains("MakeButton(\"Note\", \"Btn\", _views.PromptActiveTaskNote)", popoverCode);
         Assert.Contains("_views.SnoozeActiveTaskAsync(", popoverCode);
         Assert.Contains("_views.KeepGoingActiveTaskAsync()", popoverCode);
         Assert.Contains("_views.Open(linked, \"task\")", popoverCode);

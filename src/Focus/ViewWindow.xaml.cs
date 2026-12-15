@@ -675,7 +675,11 @@ public partial class ViewWindow : Window, IViewHost
         menu.Items.Add(rename);
         if (Settings.Current.AllowTaskOpenViews && ws.Tabs.Count > 0)
         {
-            var suggest = new MenuItem { Header = "Suggest name" };
+            var suggest = new MenuItem
+            {
+                Header = "Suggest name",
+                ToolTip = "Suggest a short name from this view's tabs using Task's local AI",
+            };
             suggest.Click += (_, _) => _ = _views.SuggestViewNameAsync(ws, auto: false);
             menu.Items.Add(suggest);
         }
@@ -707,7 +711,11 @@ public partial class ViewWindow : Window, IViewHost
         }
         if (ws.LinkedTasks.Count > 0)
         {
-            var forget = new MenuItem { Header = "Forget linked tasks" };
+            var forget = new MenuItem
+            {
+                Header = "Forget linked tasks",
+                ToolTip = "Unlink tasks from this view (does not delete them in Task)",
+            };
             forget.Click += (_, _) => _views.ForgetLinkedTasks(ws);
             menu.Items.Add(forget);
         }

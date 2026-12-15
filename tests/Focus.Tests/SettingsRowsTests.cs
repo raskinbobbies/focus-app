@@ -48,6 +48,12 @@ public class SettingsRowsTests
         ("About: Let Focus change Outlook categories", "On: Focus adds a \"Focus: view name\" category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as tabs. You can't add emails to the email panel, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts."),
     ];
 
+    /// Info tips added for new settings after feat/fractal #267.
+    static readonly (string Name, string Text)[] AddedTips =
+    [
+        ("About: Connect with Task", "Off by default. Connects locally for your Windows account only — nothing leaves your PC. While on, Task can open or update views, Focus can finish or snooze tasks, add next-step notes, create tasks from tabs or emails, sync your theme, and suggest view names using Task's local AI."),
+    ];
+
     /// The x:Names inside each page's More (none for a page that has none).
     static readonly (string Page, string? More, string[] Held)[] MoreOf =
     [
@@ -88,9 +94,10 @@ public class SettingsRowsTests
     [Fact]
     public void Every_former_Details_text_is_exactly_once_an_info_tip_with_its_name()
     {
+        var expected = Details267.Concat(AddedTips).ToList();
         var tips = Tips().Select(t => ((string?)t.Attribute(Auto) ?? "", (string?)t.Attribute(Help) ?? "")).ToList();
-        Assert.Equal(Details267.Length, tips.Count);
-        Assert.Equal(Details267.Order(), tips.Order()); // each name and text, once, none lost or changed
+        Assert.Equal(expected.Count, tips.Count);
+        Assert.Equal(expected.Order(), tips.Order()); // each name and text, once, none lost or changed
         Assert.Equal(tips.Count, tips.Select(t => t.Item1).Distinct().Count());
         Assert.Equal(tips.Count, tips.Select(t => t.Item2).Distinct().Count());
     }

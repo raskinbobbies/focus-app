@@ -34,20 +34,20 @@ public class SettingsLayoutTests
         ("SplitPage", "Split panes & overview", ["SplitPanes", "OverviewKey"], ["Click=SplitPanes_Click", "Click=OverviewKey_Click"]),
         ("RulesPage", "Rules", ["NoRules", "RuleRows"], ["PreviewMouseWheel=List_PreviewMouseWheel"]),
         ("AppsPage", "Apps & windows",
-            ["NoIgnored", "Ignored", "PickButton", "AppName", "Placeholder", "Positions", "AppsMore", "HelperState", "HelperStartButton",
+            ["NoIgnored", "Ignored", "PickButton", "AppName", "Positions", "AppsMore", "HelperState", "HelperStartButton",
              "HelperInstallButton", "HelperRemoveButton", "HiddenAdminState", "HiddenAdminButton"],
             ["PreviewMouseWheel=List_PreviewMouseWheel", "Click=Remove_Click", "Click=Pick_Click", "Click=Add_Click",
              "KeyDown=AppName_KeyDown", "TextChanged=AppName_TextChanged", "Checked=Edge_Checked", "Checked=Edge_Checked",
              "Checked=Edge_Checked", "Checked=Edge_Checked", "Click=HelperStart_Click", "Click=HelperInstall_Click",
              "Click=HelperRemove_Click", "Click=HiddenAdmin_Click"]),
         ("EmailPage", "Email & Outlook", ["KeepMail", "OutlookCategories"], ["Click=KeepMail_Click", "Click=OutlookCategories_Click"]),
-        ("HandsOffPage", "Hands off", ["NoHandsOff", "HandsOffRows", "HandsOffName", "HandsOffPlaceholder"],
+        ("HandsOffPage", "Hands off", ["NoHandsOff", "HandsOffRows", "HandsOffName"],
             ["PreviewMouseWheel=List_PreviewMouseWheel", "Click=HandsOffRemove_Click", "Click=HandsOffAdd_Click",
              "KeyDown=HandsOffName_KeyDown", "TextChanged=HandsOffName_TextChanged"]),
     ];
 
     // Outside every page: the search box and its parts, the nav, the scroller and the shared problem line.
-    static readonly string[] Shell = ["SearchBox", "SearchPlaceholder", "SearchClear", "SearchStatus", "Nav", "Page", "Problem"];
+    static readonly string[] Shell = ["SearchBox", "SearchClear", "SearchStatus", "Nav", "Page", "Problem"];
 
     static string? Name(XElement e) => (string?)e.Attribute(X + "Name");
 
@@ -147,10 +147,33 @@ public class SettingsLayoutTests
     public void Window_is_wide_and_resizable()
     {
         var w = Xaml();
-        Assert.Equal(("760", "560", "640", "440", "CanResize"),
+        Assert.Equal(("720", "560", "600", "440", "CanResize"),
             ((string?)w.Attribute("Width"), (string?)w.Attribute("Height"), (string?)w.Attribute("MinWidth"),
              (string?)w.Attribute("MinHeight"), (string?)w.Attribute("ResizeMode")));
         Assert.Null(w.Attribute("SizeToContent"));
+    }
+
+    [Fact]
+    public void Rail_layout_and_switches_match_Task_settings()
+    {
+        var w = Xaml();
+        var rootGrid = w.Elements(P + "Grid").Single();
+        var cols = rootGrid.Element(P + "Grid.ColumnDefinitions")!.Elements(P + "ColumnDefinition").ToList();
+        Assert.Equal(2, cols.Count);
+        Assert.Equal("200", (string?)cols[0].Attribute("Width"));
+        Assert.Equal("*", (string?)cols[1].Attribute("Width"));
+
+        // Right content pane has a 1 px left hairline separator.
+        var rightPane = rootGrid.Elements(P + "Border").Single(b => (string?)b.Attribute("Grid.Column") == "1");
+        Assert.Equal("1,0,0,0", (string?)rightPane.Attribute("BorderThickness"));
+        Assert.Equal("{DynamicResource Stroke}", (string?)rightPane.Attribute("BorderBrush"));
+
+        // Switch style uses label-left, 40x20 track flush-right, MinHeight 36.
+        var sw = w.Descendants(P + "Style").Single(s => (string?)s.Attribute(X + "Key") == "Switch");
+        var root = sw.Descendants(P + "Grid").Single(g => (string?)g.Attribute(X + "Name") == "Root");
+        Assert.Equal("36", (string?)root.Attribute("MinHeight"));
+        var track = sw.Descendants(P + "Border").Single(b => (string?)b.Attribute(X + "Name") == "Track");
+        Assert.Equal(("40", "20", "1"), ((string?)track.Attribute("Width"), (string?)track.Attribute("Height"), (string?)track.Attribute("Grid.Column")));
     }
 
     [Fact]

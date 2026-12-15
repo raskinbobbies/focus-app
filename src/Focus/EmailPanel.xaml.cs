@@ -118,14 +118,15 @@ public partial class EmailPanel : TabListBase
             Placement = atMouse ? System.Windows.Controls.Primitives.PlacementMode.MousePoint
                 : System.Windows.Controls.Primitives.PlacementMode.Bottom,
         };
-        menu.Items.Add(remove);
         if (Settings.Current.AllowTaskOpenViews)
         {
             var ws = Workspace;
             var makeTask = new MenuItem { Header = "Make this a task" };
             makeTask.Click += (_, _) => { if (Workspace == ws) MailMakeTaskRequested?.Invoke(r.Mail); };
             menu.Items.Add(makeTask);
+            menu.Items.Add(new Separator());
         }
+        menu.Items.Add(remove);
         menu.IsOpen = true;
         if (MailRuleItems is { } more) AddRuleItems(menu, more(r.Mail));
     }

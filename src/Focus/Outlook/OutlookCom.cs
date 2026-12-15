@@ -8,8 +8,6 @@ namespace FocusApp.Outlook;
 /// sink events by IID/DISPID, read window handles. No interop assembly or PIA.
 static class OutlookCom
 {
-    const int MK_E_UNAVAILABLE = unchecked((int)0x800401E3);
-
     [DllImport("ole32.dll", PreserveSig = false)]
     static extern void CLSIDFromProgID([MarshalAs(UnmanagedType.LPWStr)] string progId, out Guid clsid);
 
@@ -31,35 +29,92 @@ static class OutlookCom
         || (ex is COMException && (uint)ex.HResult is 0x80010108 /* RPC_E_DISCONNECTED */
             or 0x800706BA /* RPC_S_SERVER_UNAVAILABLE */ or 0x800706BE /* RPC_S_CALL_FAILED */);
 
-    const int E_ACCESSDENIED = unchecked((int)0x80070005);
     static readonly HashSet<int> LoggedPids = []; // Outlook processes whose failed attach is already logged
+    static readonly int CurrentSessionId = GetCurrentSessionId();
+
+    static int GetCurrentSessionId()
+    {
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        return self.SessionId;
+    }
+
+    static int FindOutlookPid()
+    {
+        var procs = System.Diagnostics.Process.GetProcessesByName("OUTLOOK");
+        try
+        {
+            foreach (var p in procs)
+            {
+                try { if (p.SessionId == CurrentSessionId) return p.Id; }
+                catch { } // exited or inaccessible
+            }
+            return 0;
+        }
+        finally { foreach (var p in procs) p.Dispose(); }
+    }
+
+    /// True if pid owns a live top-level Outlook window (shown or hidden to tray; session-scoped via EnumWindows).
+    static bool HasOutlookWindow(int pid)
+    {
+        if (pid <= 0) return false;
+        var target = (uint)pid;
+        var found = false;
+        Native.EnumWindows((h, _) =>
+        {
+            if (Native.GetPid(h) == target && Native.GetClass(h) == OutlookMainWindow.ExplorerClass)
+            {
+                found = true;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
 
     /// The running Outlook.Application, or null. Never starts Outlook. denied: Outlook runs at a higher
     /// level (elevated) and refused us, which won't change until it restarts, so the caller can poll less.
     /// A failure is logged once per Outlook process, not on every poll. pid: the Outlook process found, 0 if
-    /// none. starting: it runs but isn't ready for COM yet. Call on the COM thread.
-    public static object? TryAttach(out bool denied, out int pid, out bool starting)
+    /// none. starting: it runs but isn't ready for COM yet. deniedPid: a PID already refused by COM, for
+    /// which CoCreateInstance is skipped to avoid repeating ~120 s STA hangs. Call on the COM thread.
+    public static object? TryAttach(out bool denied, out int pid, out bool starting, uint deniedPid = 0)
     {
         denied = starting = false;
-        pid = 0;
-        var procs = System.Diagnostics.Process.GetProcessesByName("OUTLOOK");
+        pid = FindOutlookPid();
+        if (pid == 0) { LoggedPids.Clear(); return null; }
         try
         {
-            if (procs.Length == 0) return null;
-            pid = procs[0].Id;
+            try
+            {
+                CLSIDFromProgID("Outlook.Application", out var clsid);
+                GetActiveObject(ref clsid, IntPtr.Zero, out var app);
+                return app;
+            }
+            catch (COMException ex) when (ex.HResult == OutlookAttachRule.MK_E_UNAVAILABLE)
+            {
+                // KB 238610: classic Outlook may not be registered in the ROT while running. Re-verify
+                // OUTLOOK.EXE is still running in this session with a live rctrl_renwnd32 window before
+                // CoCreateInstance so we attach rather than launch (skipping already-denied elevated PIDs).
+                var rechecked = FindOutlookPid();
+                if (rechecked == 0) { LoggedPids.Clear(); pid = 0; return null; }
+                pid = rechecked;
+                if (deniedPid != 0 && (uint)pid == deniedPid) { denied = true; return null; }
+                if (!HasOutlookWindow(pid)) { starting = true; return null; }
+                var type = Type.GetTypeFromProgID("Outlook.Application");
+                if (type == null) return null;
+                return Activator.CreateInstance(type);
+            }
         }
-        finally { foreach (var p in procs) p.Dispose(); }
-        try
+        catch (COMException ex) when (OutlookAttachRule.IsStartingHResult(ex.HResult))
         {
-            CLSIDFromProgID("Outlook.Application", out var clsid);
-            GetActiveObject(ref clsid, IntPtr.Zero, out var app);
-            return app;
+            starting = true;
+            return null;
         }
-        catch (COMException ex) when (ex.HResult == MK_E_UNAVAILABLE) { starting = true; return null; } // still starting
-        catch (Exception ex) // not registered; E_ACCESSDENIED when Outlook runs elevated
+        catch (Exception ex) // not registered; E_ACCESSDENIED / CO_E_SERVER_EXEC_FAILURE when Outlook runs elevated
         {
-            denied = ex.HResult == E_ACCESSDENIED;
-            if (LoggedPids.Add(pid)) Store.Log($"[outlook] attach failed (pid {pid}): {ex.GetType().Name}: {ex.Message}");
+            var err = OutlookAttachRule.Unwrap(ex);
+            if (OutlookAttachRule.IsStartingHResult(err.HResult)) { starting = true; return null; }
+            denied = OutlookAttachRule.IsDeniedHResult(err.HResult);
+            if (LoggedPids.Add(pid)) Store.Log($"[outlook] attach failed (pid {pid}): {err.GetType().Name} (0x{err.HResult:X8}): {err.Message}");
             return null;
         }
     }

@@ -20,13 +20,12 @@
                 CornerRadius="14" Padding="8" SnapsToDevicePixels="True">
             <DockPanel>
                 <Grid x:Name="FilterRow" DockPanel.Dock="Top" Height="38">
-                    <TextBox x:Name="Filter" Style="{StaticResource Field}" TextChanged="Filter_TextChanged"
+                    <TextBox x:Name="Filter" Style="{StaticResource Field}" Padding="12,0" TextChanged="Filter_TextChanged"
+                             local:Placeholder.Text="Switch to a view or tab, or type a new name"
                              AutomationProperties.Name="Find a view or tab, or create a view"
                              AutomationProperties.HelpText="Typing also finds tabs in every view, and settings. Up and Down choose, Enter switches, Escape closes. With the box empty, 1 to 9 pick a view and 0 shows all windows."/>
-                    <TextBlock x:Name="Placeholder" Text="Switch to a view or tab, or type a new name" Margin="20,0,0,0"
-                               VerticalAlignment="Center" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
-                    <!-- Held Alt+`: where the box appears once something is typed. -->
-                    <TextBlock x:Name="TypeHint" Text="Type to search" Margin="20,0,0,0" Visibility="Collapsed"
+                    <!-- Held Alt+`: shown while Filter is hidden, before something is typed. -->
+                    <TextBlock x:Name="TypeHint" Text="Type to search" Margin="14,0,0,0" Visibility="Collapsed"
                                VerticalAlignment="Center" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
                 </Grid>
                 <!-- Not focusable: the keyboard stays in the box, which moves the selection. -->

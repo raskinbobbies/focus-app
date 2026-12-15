@@ -285,7 +285,6 @@ public partial class SettingsWindow : Window
 
     void HandsOffName_TextChanged(object sender, TextChangedEventArgs e)
     {
-        HandsOffPlaceholder.Visibility = HandsOffName.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Say(null);
     }
 
@@ -368,7 +367,6 @@ public partial class SettingsWindow : Window
 
     void AppName_TextChanged(object sender, TextChangedEventArgs e)
     {
-        Placeholder.Visibility = AppName.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Say(null);
     }
 

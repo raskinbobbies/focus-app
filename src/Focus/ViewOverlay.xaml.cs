@@ -37,7 +37,7 @@ namespace FocusApp;
 /// topmost window of Focus's own sits above ordinary (and, once raised again, other topmost) windows.
 public partial class ViewOverlay : Window
 {
-    const int WM_MOUSEACTIVATE = 0x21, MA_NOACTIVATE = 3, WM_DISPLAYCHANGE = 0x7E, WM_SETTINGCHANGE = 0x1A, WM_MOUSEWHEEL = 0x20A;
+    const int WM_MOUSEACTIVATE = 0x21, MA_NOACTIVATE = 3, WM_POINTERACTIVATE = 0x024B, PA_NOACTIVATE = 3, WM_DISPLAYCHANGE = 0x7E, WM_SETTINGCHANGE = 0x1A, WM_MOUSEWHEEL = 0x20A;
     const int SPI_SETWORKAREA = 0x2F, ABM_NEW = 0, ABM_REMOVE = 1, ABN_FULLSCREENAPP = 2;
     const int QUNS_BUSY = 2, QUNS_RUNNING_D3D_FULL_SCREEN = 3, QUNS_PRESENTATION_MODE = 4;
     const long WS_SYSMENU = 0x80000, WS_CAPTION = 0xC00000;
@@ -103,9 +103,11 @@ public partial class ViewOverlay : Window
     enum Part { None, Views, Apps, Search, Overview, Task }
     Part _downPart;
     bool _searchAtDown;
-    // The search just closed for a list (TickCount64 until then): the next foreground change, the keyboard going back
-    // to the app (or, if that failed, whichever window Windows picks), mustn't close that list. Once, and only briefly.
+    // The search just closed for a list (TickCount64 until then), or the list just opened: foreground changes
+    // inside this grace window mustn't close the list. Also track the foreground window at open time so stale
+    // out-of-context foreground events for it don't immediately dismiss the list.
     long _keepListUntil;
+    IntPtr _listOpenedOverFg;
     const int KeepListMs = 500;
 
     // The wheel (PillWheel): the views half's is shared with the Focus window's view pill (ViewWheel); the apps
@@ -215,9 +217,9 @@ public partial class ViewOverlay : Window
         Native.SetWindowLongPtr(h, Native.GWL_STYLE, new IntPtr(style & ~WS_SYSMENU));
         HwndSource.FromHwnd(h)?.AddHook((IntPtr _, int msg, IntPtr _, IntPtr _, ref bool handled) =>
         {
-            if (msg != WM_MOUSEACTIVATE) return IntPtr.Zero;
-            handled = true;
-            return new IntPtr(MA_NOACTIVATE);
+            if (msg == WM_MOUSEACTIVATE) { handled = true; return new IntPtr(MA_NOACTIVATE); }
+            if (msg == WM_POINTERACTIVATE) { handled = true; return new IntPtr(PA_NOACTIVATE); }
+            return IntPtr.Zero;
         });
     }
 
@@ -500,9 +502,10 @@ public partial class ViewOverlay : Window
         {
             const int SM_CXDRAG = 68, SM_CYDRAG = 69;
             if (!OverlayPlace.IsDrag(p.X - _downAt.X, p.Y - _downAt.Y,
-                Native.GetSystemMetrics(SM_CXDRAG), Native.GetSystemMetrics(SM_CYDRAG))) return;
+                Math.Max(Native.GetSystemMetrics(SM_CXDRAG), Px(4)),
+                Math.Max(Native.GetSystemMetrics(SM_CYDRAG), Px(4)))) return;
             _dragging = true;
-            CloseList();
+            CloseList("drag");
             _views.ClosePillSearch(); // it would be left behind where the pill was
         }
         var scale = Native.GetDpiForWindow(_hwnd) / 96.0;
@@ -563,32 +566,36 @@ public partial class ViewOverlay : Window
         if (_list != null)
         {
             var same = _listApps == apps;
-            CloseList();
+            CloseList("toggle");
             _list = null;
             if (same) return;
         }
         if (_views.Quitting) return;
         // Before the list opens: the keyboard goes back to the app, and that foreground change mustn't close the list.
         _keepListUntil = _views.ClosePillSearch() ? Environment.TickCount64 + KeepListMs : 0;
+        _listOpenedOverFg = Native.GetForegroundWindow();
+        _keepListUntil = Math.Max(_keepListUntil, Environment.TickCount64 + OverlayDismissRule.OpenGraceMs);
         Native.GetWindowRect(_hwnd, out var r);
         var work = Native.MonitorInfo(Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONEAREST)).rcWork;
         var inset = PillInset(r);
         _listApps = apps;
         var l = _list = new ViewOverlayList(apps ? "Apps" : "Views", apps ? TabRows() : Rows(), BoxOf(r), BoxOf(work), inset, Px(GapDip), PillContains);
-        l.Closed += (_, _) => { if (_list == l) _list = null; };
+        l.Closed += (_, _) => { if (_list == l) { _list = null; _listOpenedOverFg = IntPtr.Zero; } };
         l.Open();
     }
 
     bool PillContains(Native.POINT p) => Native.GetWindowRect(_hwnd, out var r) && r.Contains(p);
 
-    void CloseList()
+    void CloseList(string reason = "")
     {
-        _list?.Dismiss();
+        _listOpenedOverFg = IntPtr.Zero;
+        _list?.Dismiss(reason);
         CloseTaskPopover();
     }
 
     void CloseTaskPopover()
     {
+        if (_taskPopover != null && _list == null) _listOpenedOverFg = IntPtr.Zero;
         _taskPopover?.Dismiss();
         _taskPopover = null;
     }
@@ -640,13 +647,15 @@ public partial class ViewOverlay : Window
             return;
         }
         if (_views.Quitting || _views.ActiveTask is not { } active || !ActiveTaskDisplay.ShowPillChip(active)) return;
-        CloseList();
+        CloseList("toggle");
         _list = null;
         _keepListUntil = _views.ClosePillSearch() ? Environment.TickCount64 + KeepListMs : 0;
+        _listOpenedOverFg = Native.GetForegroundWindow();
+        _keepListUntil = Math.Max(_keepListUntil, Environment.TickCount64 + OverlayDismissRule.OpenGraceMs);
         Native.GetWindowRect(_hwnd, out var r);
         var work = Native.MonitorInfo(Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONEAREST)).rcWork;
         var pop = _taskPopover = new TaskPillPopover(_views, active, BoxOf(r), BoxOf(work), PillInset(r), Px(GapDip), PillContains);
-        pop.Closed += (_, _) => { if (_taskPopover == pop) _taskPopover = null; };
+        pop.Closed += (_, _) => { if (_taskPopover == pop) { _taskPopover = null; if (_list == null) _listOpenedOverFg = IntPtr.Zero; } };
         pop.Open();
     }
 
@@ -656,10 +665,8 @@ public partial class ViewOverlay : Window
     void ForegroundMoved(IntPtr fg)
     {
         if (_closed) return;
-        // The search closing for a list moved the keyboard on: the list stays.
-        var keep = Environment.TickCount64 < _keepListUntil;
-        _keepListUntil = 0;
-        if (!keep) CloseList();
+        if (OverlayDismissRule.ShouldCloseOnForeground(fg, _hwnd, _list?.Hwnd ?? _taskPopover?.Hwnd ?? IntPtr.Zero, _listOpenedOverFg, Environment.TickCount64, _keepListUntil))
+            CloseList("foreground");
         var ask = fg != IntPtr.Zero && !HandsOff.WindowOrUnknown(fg); // Decision 18
         var cls = ask ? ClassOf(fg) : "";
         var taskbar = ask && OverlayPlace.IsTaskbarUi(cls, () => Native.GetProcessName(fg));
@@ -713,7 +720,7 @@ public partial class ViewOverlay : Window
         if (hide != _hidden)
         {
             _hidden = hide;
-            if (hide) { _taskTimer.Stop(); CloseList(); Hide(); return; }
+            if (hide) { _taskTimer.Stop(); CloseList("hidden"); Hide(); return; }
             Show(); // ShowActivated is off
             RefreshTaskChip();
         }
@@ -811,6 +818,7 @@ sealed class ViewOverlayList : Window
     AltReleaseWatch? _watch;
     IntPtr _hwnd;
     bool _closing;
+    internal IntPtr Hwnd => _hwnd;
 
     /// pill: the pill window's rectangle; work: its monitor's work area; pillInset: its card's left edge from
     /// its window's (pixels).
@@ -883,7 +891,7 @@ sealed class ViewOverlayList : Window
         var (x, y) = OverlayPlace.ListAt(_pill, r.Width, r.Height, _work, _gap, _pillInset, inset);
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | Native.SWP_NOACTIVATE);
         Appear(up: OverlayPlace.OpensUp(_pill, _work)); // the slide comes from the pill, as the chevron points
-        _watch = new AltReleaseWatch(_ => { }, Dismiss, ButtonDown);
+        _watch = new AltReleaseWatch(_ => { }, () => Dismiss("escape"), ButtonDown);
     }
 
     /// At most 12 rows, and never more than fit on the side it opens (in this monitor's DIPs, with the room
@@ -911,7 +919,7 @@ sealed class ViewOverlayList : Window
     void ButtonDown(Native.POINT p)
     {
         if (_closing || _onPill(p) || Native.GetWindowRect(_hwnd, out var r) && r.Contains(p)) return;
-        Dismiss();
+        Dismiss("outside click");
     }
 
     void Row_Click(object sender, MouseButtonEventArgs e)
@@ -921,7 +929,7 @@ sealed class ViewOverlayList : Window
         StopWatching(); // before the switch: a slow one mustn't stall the hooks
         try { item.Run(); }
         catch (Exception ex) { Store.Log($"view overlay: {item.Label} failed: {ex}"); }
-        Dismiss();
+        Dismiss("row click");
     }
 
     void StopWatching()
@@ -931,11 +939,12 @@ sealed class ViewOverlayList : Window
     }
 
     /// Esc, a click outside or on the pill, a pick, another window in front. Posted: WPF may be mid-event.
-    public void Dismiss()
+    public void Dismiss(string reason = "")
     {
         StopWatching();
         if (_closing) return;
         _closing = true;
+        if (reason.Length > 0) Store.Log($"view overlay list: dismissed ({reason})");
         Dispatcher.BeginInvoke(Close, DispatcherPriority.Input);
     }
 }

@@ -27,6 +27,7 @@ sealed class TaskPillPopover : Window
     AltReleaseWatch? _watch;
     IntPtr _hwnd;
     bool _closing;
+    internal IntPtr Hwnd => _hwnd;
 
     public TaskPillPopover(ViewManager views, ActiveTaskSnapshot active, Box pill, Box work, int pillInset, int gap, Func<Native.POINT, bool> onPill)
     {
@@ -82,12 +83,19 @@ sealed class TaskPillPopover : Window
         _nextStep.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         body.Children.Add(_nextStep);
 
-        // Primary actions: Done, Keep going (Ended only), Open view (linked view only).
+        // Primary actions: Done, Note, Keep going (Ended only), Open view (linked view only).
         var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-        actions.Children.Add(MakeButton("Done", "Btn", () => _ = _views.CompleteActiveTaskAsync()));
+        var doneBtn = MakeButton("Done", "Btn", () => _ = _views.CompleteActiveTaskAsync());
+        doneBtn.ToolTip = "Mark the active task done";
+        actions.Children.Add(doneBtn);
+        var noteBtn = MakeButton("Note", "Btn", _views.PromptActiveTaskNote);
+        noteBtn.ToolTip = "Add or edit a next-step note";
+        actions.Children.Add(noteBtn);
         _keepGoing = MakeButton("Keep going", "AccentTextBtn", () => _ = _views.KeepGoingActiveTaskAsync());
+        _keepGoing.ToolTip = "Keep working on this task in Task";
         actions.Children.Add(_keepGoing);
         _openView = MakeButton("Open view", "Btn", OpenLinkedView);
+        _openView.ToolTip = "Switch to this task's linked view";
         actions.Children.Add(_openView);
         body.Children.Add(actions);
 

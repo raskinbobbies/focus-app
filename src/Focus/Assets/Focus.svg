@@ -1,13 +1,8 @@
-<!-- The 32 px and up drawing. The frame's straight edges are on multiples of 8 units (whole pixels at
-     32, 64 and 256 px); its inner edges also on multiples of 16 (whole pixels at 48 px). -->
+<!-- The 32 px and up drawing. All straight edges sit on multiples of 16 units (whole pixels at
+     32, 48, 64 and 256 px). Matches Task's cobalt tile (#2563EB, rx 60/256) with a minimal 2-pane
+     focus mark (primary pane #FFFFFF + companion pane #87A9F4 = 45% white over #2563EB). -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#4F8BFF"/>
-      <stop offset="1" stop-color="#1D4ED8"/>
-    </linearGradient>
-  </defs>
-  <rect x="16" y="16" width="224" height="224" rx="56" fill="url(#g)"/>
-  <rect x="68" y="68" width="120" height="120" rx="32" fill="none" stroke="#FFFFFF" stroke-width="24"/>
-  <circle cx="128" cy="128" r="26" fill="#FFC53D"/>
+  <rect x="0" y="0" width="256" height="256" rx="60" fill="#2563EB"/>
+  <rect x="48" y="64" width="96" height="128" rx="16" fill="#FFFFFF"/>
+  <rect x="160" y="64" width="48" height="128" rx="16" fill="#87A9F4"/>
 </svg>

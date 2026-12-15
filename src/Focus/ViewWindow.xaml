@@ -141,13 +141,16 @@
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
                             <Button x:Name="TaskKeepGoingButton" Content="Keep going" Style="{StaticResource AccentTextBtn}"
                                     Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0" Visibility="Collapsed"
-                                    Click="TaskKeepGoing_Click" AutomationProperties.Name="Keep going"/>
+                                    Click="TaskKeepGoing_Click" ToolTip="Keep working on this task in Task"
+                                    AutomationProperties.Name="Keep going"/>
                             <Button x:Name="TaskDoneButton" Content="Done" Style="{StaticResource Btn}"
                                     Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0"
-                                    Click="TaskDone_Click" AutomationProperties.Name="Done"/>
+                                    Click="TaskDone_Click" ToolTip="Mark the active task done"
+                                    AutomationProperties.Name="Done"/>
                             <Button x:Name="TaskSnoozeButton" Style="{StaticResource Btn}"
                                     Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0"
-                                    Click="TaskSnooze_Click" AutomationProperties.Name="Snooze">
+                                    Click="TaskSnooze_Click" ToolTip="Snooze the active task"
+                                    AutomationProperties.Name="Snooze">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="Snooze" VerticalAlignment="Center"/>
                                     <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="9"
@@ -156,7 +159,8 @@
                             </Button>
                             <Button x:Name="TaskNoteButton" Content="Note" Style="{StaticResource Btn}"
                                     Height="24" Padding="8,0" FontSize="12"
-                                    Click="TaskNote_Click" AutomationProperties.Name="Note"/>
+                                    Click="TaskNote_Click" ToolTip="Add or edit a next-step note"
+                                    AutomationProperties.Name="Note"/>
                         </StackPanel>
                         <Grid VerticalAlignment="Center">
                             <Grid.ColumnDefinitions>

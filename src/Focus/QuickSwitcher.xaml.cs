@@ -192,7 +192,7 @@ public partial class QuickSwitcher : Window
         Deactivated += (_, _) => CloseSoon(); // a click outside, or a picked view came to the front
         if (Cycling)
         {
-            Filter.Visibility = Placeholder.Visibility = Visibility.Hidden;
+            Filter.Visibility = Visibility.Hidden;
             TypeHint.Visibility = Visibility.Visible;
             AutomationProperties.SetHelpText(this, "Type to search. Letting go of Alt switches, Escape cancels.");
             // Narrower inside the same (transparent) window, so the search needn't move the window.
@@ -314,7 +314,7 @@ public partial class QuickSwitcher : Window
         if (_watch != null) _watch.Search = true;
         AutomationProperties.SetHelpText(this, "");
         TypeHint.Visibility = Visibility.Collapsed;
-        Filter.Visibility = Placeholder.Visibility = Visibility.Visible;
+        Filter.Visibility = Visibility.Visible;
         Root.HorizontalAlignment = HorizontalAlignment.Stretch;
         Root.Width = double.NaN;
         Filter.Focus();
@@ -588,7 +588,6 @@ public partial class QuickSwitcher : Window
 
     void Filter_TextChanged(object sender, TextChangedEventArgs e)
     {
-        Placeholder.Visibility = Filter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Rebuild();
     }
 
