@@ -13,6 +13,7 @@ public sealed partial class ViewManager
     TaskAskWindow? _taskAsk;
     TaskNoteWindow? _taskNote;
     readonly ITaskPipeClient _taskClient = new TaskPipeClient();
+    readonly HashSet<Guid> _autoNamedViews = new();
     bool _taskActionInFlight;
     long _activeTaskSeq;
     (string TaskId, Guid ViewId, long AtMs, Action? ToastAction)? _lastDoneTidy;
@@ -362,6 +363,74 @@ public sealed partial class ViewManager
             Store.Log($"task pipe: set-theme -> {req.Appearance}");
         }
         return TaskProtocol.Ok();
+    }
+
+    /// Asks Task's local AI model to suggest a short view name from ws's tab titles (Step 3).
+    /// Uses a 10 s exchange timeout; manual rename during inference always wins; auto mode stays silent on errors.
+    public async Task SuggestViewNameAsync(Workspace ws, bool auto = false)
+    {
+        if (Quitting || !Settings.Current.AllowTaskOpenViews || !Views.Contains(ws)) return;
+        if (auto && (!TaskViewNamingRules.IsGenericViewName(ws.Name) || _hotkeys?.IsQuietInFront() == true || _autoNamedViews.Contains(ws.Id)))
+            return;
+
+        var titles = TaskViewNamingRules.FromView(ws);
+        if (titles == null)
+        {
+            if (!auto)
+            {
+                const string emptyToast = "Add a tab first to suggest a name.";
+                if (HostWindowOf(ws) is { IsVisible: true } emptyHost) emptyHost.ShowToast(emptyToast);
+                else Tell(emptyToast);
+            }
+            return;
+        }
+
+        if (auto) _autoNamedViews.Add(ws.Id);
+        var originalName = ws.Name;
+        var payload = TaskProtocol.SuggestViewName(titles, auto);
+        var res = await _taskClient.SendAsync(payload, exchangeTimeoutMs: TaskPipeClient.SuggestNameTimeoutMs);
+
+        if (Quitting || !Settings.Current.AllowTaskOpenViews || !Views.Contains(ws)) return;
+        if (ws.Name != originalName) return;
+
+        if (res.Status == TaskCallStatus.Ok && TaskViewNamingRules.CleanSuggestedName(res.Name) is { } suggested)
+        {
+            if (auto && !TaskViewNamingRules.IsGenericViewName(ws.Name)) return;
+            if (suggested == originalName) return;
+            ws.Name = suggested;
+            Save();
+            Store.Log($"task pipe: suggest-view-name ({(auto ? "auto" : "manual")}) -> \"{suggested}\"");
+            Action undo = () =>
+            {
+                if (Quitting || !Views.Contains(ws) || ws.Name != suggested) return;
+                ws.Name = originalName;
+                Save();
+            };
+            if (auto)
+            {
+                if (_hotkeys?.IsQuietInFront() != true && HostWindowOf(ws) is { IsVisible: true } host)
+                    host.ShowToast($"Renamed view to “{suggested}”.", "Undo", undo);
+            }
+            else
+            {
+                var toast = $"Renamed to “{suggested}”.";
+                if (HostWindowOf(ws) is { IsVisible: true } host)
+                    host.ShowToast(toast, "Undo", undo);
+                else
+                    TellWith(toast, "Undo", undo);
+            }
+            return;
+        }
+
+        Store.Log($"task pipe: suggest-view-name ({(auto ? "auto" : "manual")}) -> {res.Status}" +
+            (res.Error != null ? $" ({res.Error})" : ""));
+        if (auto) return;
+
+        var errorToast = TaskViewNamingRules.ToastForError(res) ?? "Couldn't suggest a view name.";
+        if (HostWindowOf(ws) is { IsVisible: true } errHost)
+            errHost.ShowToast(errorToast);
+        else
+            Tell(errorToast);
     }
 
     /// Best-effort theme sync to Task (Step 2d). Called ONLY when the user explicitly changes Appearance

@@ -12,12 +12,13 @@ public sealed record TaskCallResult(
     TaskCallStatus Status,
     string? Result = null,
     string? Error = null,
-    string? TaskId = null);
+    string? TaskId = null,
+    string? Name = null);
 
 /// Abstraction over Focus → Task local pipe calls for unit testing.
 public interface ITaskPipeClient
 {
-    Task<TaskCallResult> SendAsync(byte[] requestLine, CancellationToken ct = default);
+    Task<TaskCallResult> SendAsync(byte[] requestLine, CancellationToken ct = default, int? exchangeTimeoutMs = null);
 }
 
 /// Local current-user named pipe client for Focus → Task calls (Step 2a).
@@ -26,6 +27,7 @@ public sealed class TaskPipeClient : ITaskPipeClient
 {
     public const int ConnectTimeoutMs = 500;
     public const int ExchangeTimeoutMs = 2_000;
+    public const int SuggestNameTimeoutMs = 10_000;
 
     readonly int _connectTimeoutMs;
     readonly int _exchangeTimeoutMs;
@@ -48,15 +50,16 @@ public sealed class TaskPipeClient : ITaskPipeClient
         return TaskProtocol.TaskPipeName(me.SessionId);
     }
 
-    public async Task<TaskCallResult> SendAsync(byte[] requestLine, CancellationToken ct = default)
+    public async Task<TaskCallResult> SendAsync(byte[] requestLine, CancellationToken ct = default, int? exchangeTimeoutMs = null)
     {
         if (requestLine is not { Length: > 0 } || requestLine.Length > TaskProtocol.MaxRequest + 2)
             return new TaskCallResult(TaskCallStatus.NoAnswer);
 
         try
         {
+            var timeoutMs = exchangeTimeoutMs is > 0 ? exchangeTimeoutMs.Value : _exchangeTimeoutMs;
             using var exchangeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            exchangeCts.CancelAfter(_exchangeTimeoutMs);
+            exchangeCts.CancelAfter(timeoutMs);
             var exchangeCt = exchangeCts.Token;
 
             await using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut,
@@ -85,7 +88,7 @@ public sealed class TaskPipeClient : ITaskPipeClient
             if (reply == null) return new TaskCallResult(TaskCallStatus.NoAnswer);
 
             if (reply.Ok)
-                return new TaskCallResult(TaskCallStatus.Ok, reply.Result, null, reply.TaskId);
+                return new TaskCallResult(TaskCallStatus.Ok, reply.Result, null, reply.TaskId, reply.Name);
 
             return reply.Error switch
             {

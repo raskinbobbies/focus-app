@@ -673,6 +673,12 @@ public partial class ViewWindow : Window, IViewHost
         var rename = new MenuItem { Header = "Rename", InputGestureText = "F2" };
         rename.Click += (_, _) => BeginRename();
         menu.Items.Add(rename);
+        if (Settings.Current.AllowTaskOpenViews && ws.Tabs.Count > 0)
+        {
+            var suggest = new MenuItem { Header = "Suggest name" };
+            suggest.Click += (_, _) => _ = _views.SuggestViewNameAsync(ws, auto: false);
+            menu.Items.Add(suggest);
+        }
         var colour = new MenuItem { Header = "Colour" };
         foreach (var (name, hex) in ViewColours.Palette)
         {

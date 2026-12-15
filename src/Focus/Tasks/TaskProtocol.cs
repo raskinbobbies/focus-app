@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace FocusApp.Tasks;
 
 /// Why a task-bridge request failed. Wire names are lowercase.
-public enum TaskError { None, Version, Busy, Quitting, Unsupported, NotFound, AlreadyDone, BadRequest }
+public enum TaskError { None, Version, Busy, Quitting, Unsupported, NotFound, AlreadyDone, BadRequest, ModelUnavailable }
 
 /// A parsed incoming request from Task over Focus's local pipe.
 public abstract record TaskIncomingRequest;
@@ -32,8 +32,8 @@ public sealed record TaskReopenedRequest(string TaskId) : TaskIncomingRequest;
 /// A parsed "set-theme" request from Task (Step 2d).
 public sealed record SetThemeRequest(Appearance Appearance) : TaskIncomingRequest;
 
-/// A parsed reply from Task's local pipe (Step 2a).
-public sealed record TaskReply(bool Ok, string? Result = null, string? Error = null, string? TaskId = null);
+/// A parsed reply from Task's local pipe (Step 2a/3).
+public sealed record TaskReply(bool Ok, string? Result = null, string? Error = null, string? TaskId = null, string? Name = null);
 
 /// The messages between Task and Focus (Steps 1–2a). Read and written by hand, property by property:
 /// nothing is deserialised into objects, and anything outside the spec is refused without reply.
@@ -46,6 +46,10 @@ public static class TaskProtocol
     public const int MaxTitle = 100;
     /// Maximum next-step note length in Unicode text elements (grapheme clusters).
     public const int MaxNote = 200;
+    /// Maximum combined tab-titles payload length in Unicode text elements for suggest-view-name.
+    public const int MaxTitles = 600;
+    /// Maximum AI-suggested view name length in Unicode text elements.
+    public const int MaxSuggestedName = 40;
     public const string FallbackTitle = "Task";
 
     static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -216,7 +220,8 @@ public static class TaskProtocol
             if (root.ValueKind != JsonValueKind.Object) return null;
             if (!root.TryGetProperty("v", out var v) || Whole(v) is not { } version) return null;
             bool? ok = null;
-            string? result = null, error = null, task = null;
+            string? result = null, error = null, task = null, rawName = null;
+            var hasName = false;
             foreach (var p in root.EnumerateObject())
                 switch (p.Name)
                 {
@@ -233,17 +238,24 @@ public static class TaskProtocol
                         task = TaskLinks.NormalizeId(p.Value.GetString());
                         if (task == null) return null;
                         break;
+                    case "name" when p.Value.ValueKind == JsonValueKind.Null: break;
+                    case "name" when p.Value.ValueKind == JsonValueKind.String:
+                        hasName = true;
+                        rawName = p.Value.GetString();
+                        break;
                     default: return null;
                 }
             if (ok is not { } isOk) return null;
             if (version != Version)
-                return !isOk && error == "version" && result == null && task == null
-                    ? new TaskReply(false, null, "version", null)
+                return !isOk && error == "version" && result == null && task == null && !hasName
+                    ? new TaskReply(false, null, "version", null, null)
                     : null;
             var valid = isOk
                 ? !string.IsNullOrEmpty(result) && error == null
-                : !string.IsNullOrEmpty(error) && result == null && task == null;
-            return valid ? new TaskReply(isOk, result, error, task) : null;
+                : !string.IsNullOrEmpty(error) && result == null && task == null && !hasName;
+            if (!valid) return null;
+            var name = isOk && hasName ? TaskViewNamingRules.CleanSuggestedName(rawName) : null;
+            return new TaskReply(isOk, result, error, task, name);
         }
         catch (Exception ex) when (ex is JsonException or DecoderFallbackException or InvalidOperationException) { return null; }
     }
@@ -272,7 +284,7 @@ public static class TaskProtocol
         return cleaned.Length == 0 ? null : cleaned;
     }
 
-    static bool IsBlockedTitleChar(char c) =>
+    internal static bool IsBlockedTitleChar(char c) =>
         c is '\r' or '\n' or '\u2028' or '\u2029' or '\u061C' or '\u200E' or '\u200F'
             or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069')
         || char.IsControl(c);
@@ -337,6 +349,49 @@ public static class TaskProtocol
     public static byte[] SetTheme(Appearance appearance) =>
         WriteRequest("set-theme", w => w.WriteString("theme", ThemeRule.ToWireTheme(appearance)));
 
+    public static byte[] SuggestViewName(string titles, bool auto = false)
+    {
+        if (string.IsNullOrWhiteSpace(titles))
+            throw new ArgumentException("Titles cannot be blank.", nameof(titles));
+        var trimmed = titles.Trim();
+        var info = new StringInfo(trimmed);
+        if (info.LengthInTextElements > MaxTitles)
+            trimmed = info.SubstringByTextElements(0, MaxTitles).TrimEnd();
+        if (trimmed.Length == 0)
+            throw new ArgumentException("Titles cannot be blank.", nameof(titles));
+
+        byte[] Serialize(string value) => WriteRequest("suggest-view-name", w =>
+        {
+            w.WriteString("titles", value);
+            if (auto) w.WriteBoolean("auto", true);
+        });
+
+        var payload = Serialize(trimmed);
+        if (payload.Length <= MaxRequest) return payload;
+
+        // Non-ASCII/emoji titles expand under JSON \uXXXX escaping; shrink cleanly by text element to stay <= MaxRequest.
+        info = new StringInfo(trimmed);
+        int lo = 1, hi = info.LengthInTextElements - 1;
+        byte[]? best = null;
+        while (lo <= hi)
+        {
+            var mid = lo + (hi - lo) / 2;
+            var candidate = info.SubstringByTextElements(0, mid).TrimEnd();
+            if (candidate.Length == 0) { lo = mid + 1; continue; }
+            var bytes = Serialize(candidate);
+            if (bytes.Length <= MaxRequest)
+            {
+                best = bytes;
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid - 1;
+            }
+        }
+        return best ?? throw new ArgumentException("Titles cannot fit within protocol limit.", nameof(titles));
+    }
+
     static string RequireTaskId(string taskId) =>
         TaskLinks.NormalizeId(taskId) ?? throw new ArgumentException("Task id must be 32 ASCII hex digits.", nameof(taskId));
 
@@ -349,6 +404,7 @@ public static class TaskProtocol
         TaskError.NotFound => "not-found",
         TaskError.AlreadyDone => "already-done",
         TaskError.BadRequest => "bad-request",
+        TaskError.ModelUnavailable => "model-unavailable",
         _ => throw new ArgumentOutOfRangeException(nameof(error), error, "Not a wire error."),
     };
 
