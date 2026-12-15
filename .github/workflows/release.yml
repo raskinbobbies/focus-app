@@ -1,0 +1,104 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0-preview.1)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Resolve release metadata
+        id: meta
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          $tag = if ($env:EVENT_NAME -eq 'workflow_dispatch') { $env:INPUT_TAG.Trim() } else { $env:REF_NAME }
+          if ($tag -notmatch '^v[0-9A-Za-z._-]+$') {
+            Write-Error "Invalid release tag: $tag"
+            exit 1
+          }
+          $pre = if ($env:EVENT_NAME -eq 'workflow_dispatch') {
+            $env:INPUT_PRERELEASE -eq 'true'
+          } else {
+            $tag -match '-'
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "prerelease=$($pre.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Run unit tests
+        run: dotnet test tests/Focus.Tests --nologo
+
+      - name: Publish Focus (win-x64 self-contained)
+        run: >
+          dotnet publish src/Focus -c Release -r win-x64 --self-contained
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -o release-out --nologo
+
+      - name: Package zip and SHA256SUMS
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist\pkg | Out-Null
+          Copy-Item release-out\Focus.exe dist\pkg\Focus.exe
+          Copy-Item release-out\FocusHelper.exe dist\pkg\FocusHelper.exe
+          Compress-Archive -Path dist\pkg\* -DestinationPath dist\Focus-win-x64.zip -Force
+
+          $hashes = @(
+            (Get-FileHash dist\Focus-win-x64.zip -Algorithm SHA256),
+            (Get-FileHash dist\pkg\Focus.exe -Algorithm SHA256),
+            (Get-FileHash dist\pkg\FocusHelper.exe -Algorithm SHA256)
+          ) | ForEach-Object {
+            "$($_.Hash.ToLowerInvariant())  $([System.IO.Path]::GetFileName($_.Path))"
+          }
+          (($hashes -join "`n") + "`n") | Set-Content -Path dist\SHA256SUMS.txt -NoNewline -Encoding utf8NoBOM
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          $args = @(
+            'release', 'create', $env:TAG,
+            'dist\Focus-win-x64.zip',
+            'dist\SHA256SUMS.txt',
+            '--title', "Focus $env:TAG",
+            '--target', $env:COMMIT_SHA,
+            '--generate-notes',
+            '--notes', 'Unsigned Windows x64 build (`Focus.exe` + `FocusHelper.exe` inside `Focus-win-x64.zip`). Because the build is unsigned, Windows SmartScreen may ask you to choose **More info -> Run anyway**.'
+          )
+          if ($env:PRERELEASE -eq 'true') { $args += '--prerelease' }
+          gh @args
