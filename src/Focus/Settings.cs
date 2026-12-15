@@ -64,6 +64,10 @@ public sealed partial class Settings
     /// 2 s after the pointer leaves it (MailAutoHide).
     public bool KeepEmailPanelOpen { get => _keepEmailPanelOpen; set => Set(ref _keepEmailPanelOpen, value); }
     bool _keepEmailPanelOpen;
+    /// "Let Task open views" (Focus + Task step 1). Off by default: while on, Focus listens on a local
+    /// current-user named pipe so the Task app can open a task's view when Start is pressed.
+    public bool AllowTaskOpenViews { get => _allowTaskOpenViews; set => Set(ref _allowTaskOpenViews, value); }
+    bool _allowTaskOpenViews;
     /// Split panes (fractal, review M3). On by default (owner, 2026-12-04; Split is in the tab menu and the view menu).
     /// Off: the Split entries hide, and a view saved with a split shows as one pane, each tab in its own area, its tree
     /// untouched in workspaces.json. Every setting is written in full, so a settings.json saved before this default

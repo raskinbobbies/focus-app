@@ -681,9 +681,11 @@ public sealed class OutlookService : IDisposable
         return null;
     }
 
-    void WithItem(string entryId, string storeId, Action<dynamic> act)
+    void WithItem(string entryId, string? storeId, Action<dynamic> act)
     {
-        dynamic item = Session.GetItemFromID(entryId, storeId);
+        dynamic item = string.IsNullOrEmpty(storeId)
+            ? Session.GetItemFromID(entryId)
+            : Session.GetItemFromID(entryId, storeId);
         try { act(item); } finally { OutlookCom.Release(item); }
     }
 
@@ -791,7 +793,8 @@ public sealed class OutlookService : IDisposable
     // ---- open ----
 
     /// Opens the item in its own inspector and returns the window handle.
-    public Task<IntPtr> OpenAsync(string entryId, string storeId) => Run(() =>
+    /// When storeId is null or empty, looks up the item in the default mailbox.
+    public Task<IntPtr> OpenAsync(string entryId, string? storeId = null) => Run(() =>
     {
         IntPtr hwnd = IntPtr.Zero;
         WithItem(entryId, storeId, item =>

@@ -260,6 +260,7 @@ public sealed partial class ViewManager
             ReleaseAll("logoff");
             _sessionReleased = true;
             StopOverlay();
+            StopTaskPipe();
         };
         const int WS_POPUP = unchecked((int)0x80000000), WS_EX_TOOLWINDOW = 0x80;
         _sessionWindow = new HwndSource(new HwndSourceParameters("Focus session")
@@ -277,6 +278,7 @@ public sealed partial class ViewManager
         StartOverview();
         StartEfficiency();
         StartOverlay();
+        StartTaskPipe();
 
         _lastFocused = active;
         // App windows that show soon after start (an app restoring its session) can take their closed tabs.
@@ -782,6 +784,7 @@ public sealed partial class ViewManager
         }
         catch (Exception ex) { Store.Log($"quit: save failed, giving windows back anyway: {ex}"); }
         StopOverlay(); // gone at once: nothing may be picked while the windows are given back
+        StopTaskPipe();
         ReleaseAll("quit"); // before any window is destroyed: see WindowGuard.EnsureUnowned
         foreach (var w in AllWindows.ToList()) w.Close(); // each disposes its pages
         _keeper?.Close(); // after the view windows: any page left in it closes with it
@@ -864,7 +867,9 @@ public sealed partial class ViewManager
 
     IntPtr SessionProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WM_ENDSESSION && wParam == IntPtr.Zero && _sessionReleased)
+        if (msg == WM_ENDSESSION && wParam != IntPtr.Zero)
+            StopTaskPipe();
+        else if (msg == WM_ENDSESSION && wParam == IntPtr.Zero && _sessionReleased)
             _sessionWindow!.Dispatcher.BeginInvoke(ReattachAfterCancelledLogoff);
         return IntPtr.Zero;
     }
@@ -939,6 +944,7 @@ public sealed partial class ViewManager
             host?.Reattached(ws, wasActive, newActive);
         }
         if (adminLeft.Count > 0) Tell($"Drag {string.Join(", ", adminLeft.Distinct())} onto the strip to add it back.");
+        ApplyTaskPipe();
     }
 
     // ───────────── Attached windows ─────────────

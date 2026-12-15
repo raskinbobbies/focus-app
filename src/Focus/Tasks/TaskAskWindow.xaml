@@ -1,0 +1,37 @@
+<!-- Focus + Task step 1: lightweight ask box for unlinked tasks. Own window (never opens the main
+     window just to ask); replaced in place if another unlinked task arrives while this one is open. -->
+<Window x:Class="FocusApp.Tasks.TaskAskWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Focus" Icon="/Assets/Focus.ico"
+        ShowInTaskbar="True" WindowStartupLocation="CenterScreen"
+        SizeToContent="WidthAndHeight" ResizeMode="NoResize" Topmost="False"
+        Background="{DynamicResource Content}" Foreground="{DynamicResource Fg}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" UseLayoutRounding="True">
+    <Window.Resources>
+        <Style x:Key="PrimaryBtn" TargetType="Button" BasedOn="{StaticResource Btn}">
+            <Setter Property="Background" Value="{DynamicResource Accent}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentFg}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+    </Window.Resources>
+    <StackPanel Margin="24,20,24,22" MaxWidth="460">
+        <TextBlock x:Name="Heading" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                   Foreground="{DynamicResource Fg}"/>
+        <TextBlock x:Name="Note" Margin="0,8,0,0" FontSize="12.5" TextWrapping="Wrap"
+                   Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+        <WrapPanel Margin="0,20,0,0" Orientation="Horizontal">
+            <Button x:Name="PrepickedBtn" Style="{StaticResource PrimaryBtn}" Margin="0,0,8,8"
+                    MaxWidth="260" Visibility="Collapsed" Click="Prepicked_Click">
+                <TextBlock x:Name="PrepickedText" TextTrimming="CharacterEllipsis"/>
+            </Button>
+            <Button x:Name="NewViewBtn" Style="{StaticResource PrimaryBtn}" Margin="0,0,8,8"
+                    Content="New view" Click="NewView_Click"/>
+            <Button x:Name="ExistingBtn" Style="{StaticResource Btn}" Margin="0,0,8,8"
+                    Content="Use an existing view ▾" Click="Existing_Click"/>
+            <Button x:Name="CancelBtn" Style="{StaticResource Btn}" Margin="0,0,0,8"
+                    Content="Not now" IsCancel="True" Click="Cancel_Click"/>
+        </WrapPanel>
+    </StackPanel>
+</Window>

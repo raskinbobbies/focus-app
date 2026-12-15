@@ -73,6 +73,9 @@ public partial class SettingsWindow : Window
         Activated += (_, _) => ShowRules(onlyIfChanged: true);
         _views.Views.CollectionChanged += ViewsChanged;
         Closed += (_, _) => _views.Views.CollectionChanged -= ViewsChanged;
+        void TaskPipeChanged() => Dispatcher.BeginInvoke(ShowTaskPipeStatus);
+        _views.TaskPipeStateChanged += TaskPipeChanged;
+        Closed += (_, _) => _views.TaskPipeStateChanged -= TaskPipeChanged;
         // Esc empties a half-typed name box first, then clears a search (and brings back the page shown before);
         // with neither, it closes the window.
         KeyDown += (_, e) =>
@@ -144,6 +147,8 @@ public partial class SettingsWindow : Window
         TitleBars.IsChecked = s.NewViewsShowTitleBars;
         NewWindowsJoin.IsChecked = s.NewWindowsJoin;
         Overlay.IsChecked = s.ShowViewOverlay;
+        TaskOpenViews.IsChecked = s.AllowTaskOpenViews;
+        ShowTaskPipeStatus();
         OverlayFullScreen.IsChecked = s.HideOverlayInFullScreen;
         OverviewKey.IsChecked = s.OverviewShortcut;
         SavePower.IsChecked = s.SaveBackgroundPower;
@@ -467,6 +472,22 @@ public partial class SettingsWindow : Window
     void Overlay_Click(object sender, RoutedEventArgs e)
     {
         if (!ViewOverlay.SetShown(Overlay.IsChecked == true)) Say("Couldn't save settings. This change lasts until Focus quits.");
+    }
+
+    void TaskOpenViews_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_views.SetAllowTaskOpenViews(TaskOpenViews.IsChecked == true)) Say("Couldn't save settings. This change lasts until Focus quits.");
+        ShowTaskPipeStatus();
+    }
+
+    void ShowTaskPipeStatus()
+    {
+        var next = Settings.Current.AllowTaskOpenViews && _views.TaskPipeBindFailed
+            ? Visibility.Visible : Visibility.Collapsed;
+        var was = TaskOpenViewsStatus.Visibility;
+        TaskOpenViewsStatus.Visibility = next;
+        if (next == Visibility.Visible && was != Visibility.Visible)
+            UIElementAutomationPeer.CreatePeerForElement(TaskOpenViewsStatus)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     void OverlayFullScreen_Click(object sender, RoutedEventArgs e)

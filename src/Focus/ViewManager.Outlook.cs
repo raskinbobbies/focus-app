@@ -21,7 +21,7 @@ public sealed partial class ViewManager
     // At most one list in flight per view; a refresh asked for meanwhile runs once when it's done.
     readonly HashSet<Guid> _mailBusy = new(), _mailAgain = new();
     // Emails being opened (by EntryId): a double-click opens one window.
-    readonly HashSet<string> _opening = new();
+    readonly HashSet<string> _opening = new(StringComparer.OrdinalIgnoreCase);
     const long MailRefreshMs = 10_000;
     // How long a deleted view's category stays reserved for its Undo (the toast lasts 10 s).
     static readonly TimeSpan UndoReserve = TimeSpan.FromSeconds(30);
@@ -223,7 +223,7 @@ public sealed partial class ViewManager
     const string NotAnswering = "Outlook isn't answering.";
 
     /// Outlook's open of an email; slow runs once (on the caller's thread) if it takes longer than OpenLimitMs.
-    static async Task<IntPtr> OpenTellingIfSlow(OutlookService svc, string entryId, string storeId, Action slow)
+    static async Task<IntPtr> OpenTellingIfSlow(OutlookService svc, string entryId, string? storeId, Action slow)
     {
         var open = svc.OpenAsync(entryId, storeId);
         if (await Task.WhenAny(open, Task.Delay(OpenLimitMs)) != open) slow();
@@ -231,7 +231,7 @@ public sealed partial class ViewManager
     }
 
     // Emails whose open has run past OpenLimitMs: a click on one says so again.
-    readonly HashSet<string> _slowOpens = new();
+    readonly HashSet<string> _slowOpens = new(StringComparer.OrdinalIgnoreCase);
 
     async Task OpenMailAsync(Workspace ws, OutlookMail mail)
     {
@@ -289,6 +289,136 @@ public sealed partial class ViewManager
             RefreshMail(ws, force: true);
         }
         finally { _opening.Remove(mail.EntryId); _slowOpens.Remove(mail.EntryId); }
+    }
+
+    const string TaskMailNoOutlook = "Couldn't open the task's email — Outlook isn't connected.";
+    const string TaskMailOpenFailed = "Outlook couldn't open the task's email.";
+
+    /// Focus + Task step 1: opens a task's email in the newly linked view (only when the link is made).
+    async void OpenTaskMail(Workspace ws, string entryId)
+    {
+        // async void: anything thrown here would reach the dispatcher and end Focus.
+        try { await OpenTaskMailAsync(ws, entryId); }
+        catch (Exception ex) { Store.Log($"[outlook] open task mail {entryId}: {ex}"); }
+    }
+
+    async Task OpenTaskMailAsync(Workspace ws, string entryId)
+    {
+        async Task FillIds(OutlookService outlook, WindowTab tab)
+        {
+            InspectorItem? ids = null;
+            try { ids = await outlook.InspectorIdsAsync(tab.Hwnd); }
+            catch (Exception ex) { Store.Log($"[outlook] task mail ids: {ex.GetType().Name}: {ex.Message}"); }
+            if (Quitting || tab.Released || FindWindowTab(tab.Hwnd) is not { } current || !ReferenceEquals(current.Tab, tab)) return;
+            tab.MailEntryId = ids?.EntryId ?? tab.MailEntryId ?? entryId;
+            tab.MailStoreId = ids?.StoreId ?? tab.MailStoreId;
+            Save();
+            MailChanged?.Invoke(current.Ws);
+        }
+
+        var existing = TaskMailRules.FindExistingMailTab(Views, ws, entryId);
+        if (existing.Kind == ExistingMailKind.InTarget) { ShowFound((ws, existing.LiveTab!)); return; }
+        if (existing.Kind is ExistingMailKind.InOtherView or ExistingMailKind.ClosedInOtherView) return;
+        ClosedTab? replaceClosed = existing.Kind == ExistingMailKind.ClosedInTarget ? existing.ClosedTab : null;
+        string? storeId = replaceClosed?.StoreId;
+
+        if (_outlook is not { IsConnected: true } svc)
+        {
+            if (replaceClosed != null) replaceClosed.State = ClosedState.NoOutlook;
+            HostWindowOf(ws)?.ShowToast(TaskMailNoOutlook);
+            return;
+        }
+        if (!_opening.Add(entryId))
+        {
+            if (_slowOpens.Contains(entryId) && _hotkeys?.IsQuietInFront() != true)
+                HostWindowOf(ws)?.ShowToast(NotAnswering);
+            return;
+        }
+        var markedOpening = false;
+        if (replaceClosed != null)
+        {
+            replaceClosed.Parked = false;
+            if (replaceClosed.State != ClosedState.Opening) { replaceClosed.State = ClosedState.Opening; markedOpening = true; }
+        }
+        try
+        {
+            IntPtr hwnd;
+            try
+            {
+                hwnd = await OpenTellingIfSlow(svc, entryId, storeId, () =>
+                {
+                    Store.Log("[outlook] open task mail: no answer in time, still waiting");
+                    _slowOpens.Add(entryId);
+                    if (!Quitting && Views.Contains(ws) && _hotkeys?.IsQuietInFront() != true)
+                        HostWindowOf(ws)?.ShowToast(NotAnswering);
+                });
+            }
+            catch (Exception ex)
+            {
+                Store.Log($"[outlook] open task mail: {ex.GetType().Name}: {ex.Message}");
+                hwnd = IntPtr.Zero;
+            }
+            // The title comes a moment after the window, and an untitled Outlook window isn't taken for an email.
+            for (var i = 0; i < 20 && hwnd != IntPtr.Zero && Native.IsWindow(hwnd) && Native.GetTitle(hwnd).Length == 0; i++)
+                await Task.Delay(100);
+            if (Quitting || !Views.Contains(ws)) return;
+            if (hwnd == IntPtr.Zero || !Native.IsWindow(hwnd))
+            {
+                if (replaceClosed != null && ws.Tabs.Contains(replaceClosed))
+                    replaceClosed.State = svc.IsConnected ? ClosedState.Missing : ClosedState.NoOutlook;
+                if (_hotkeys?.IsQuietInFront() != true) HostWindowOf(ws)?.ShowToast(TaskMailOpenFailed);
+                return;
+            }
+            // S1: re-check Hands-off / full-screen app and whether ws is still showing after the slow Outlook open.
+            var quiet = TaskMailRules.ShouldJoinQuietly(_hotkeys?.IsQuietInFront() == true, IsShowing(ws));
+            // Already a tab whose email Focus didn't know (dropped before Outlook connected): leave it where it is.
+            if (FindMailTab(t => t.Hwnd == hwnd) is { } known)
+            {
+                var needsIds = known.Tab.MailEntryId == null || known.Tab.MailStoreId == null;
+                known.Tab.MailEntryId ??= entryId;
+                known.Tab.MailStoreId ??= storeId;
+                if (known.Ws == ws && replaceClosed != null && ws.Tabs.Contains(replaceClosed))
+                {
+                    HostOf(ws)?.TabRemoving(replaceClosed);
+                    ws.Tabs.Remove(replaceClosed);
+                    Save();
+                }
+                if (known.Ws == ws && !quiet) ShowFound(known);
+                else
+                {
+                    if (!ShownRules.HostShows(HostOf(known.Ws), known.Ws, known.Tab)) HideWindow(known.Tab);
+                    HideStrays("task email was opened");
+                }
+                if (needsIds) await FillIds(svc, known.Tab);
+                else MailChanged?.Invoke(known.Ws);
+                return;
+            }
+            AddWindow(hwnd, ws, tagEmail: false, area: replaceClosed?.Area, cause: "task email was opened", manual: true, quiet: quiet);
+            if (FindWindowTab(hwnd) is { } found && found.Ws == ws)
+            {
+                if (replaceClosed != null && ws.Tabs.Contains(replaceClosed))
+                {
+                    var at = ws.Tabs.IndexOf(replaceClosed);
+                    found.Tab.Area = replaceClosed.Area;
+                    ShownRules.Back(ws, found.Tab, replaceClosed.PaneId);
+                    ShownRules.ReplaceShown(null, ws.PaneShown, replaceClosed, found.Tab);
+                    HostOf(ws)?.TabRemoving(replaceClosed);
+                    ws.Tabs.Remove(replaceClosed);
+                    var now = ws.Tabs.IndexOf(found.Tab);
+                    if (now >= 0 && at < ws.Tabs.Count && now != at) ws.Tabs.Move(now, at);
+                    HostOf(ws)?.SyncStrips(ws);
+                }
+                found.Tab.MailEntryId ??= entryId;
+                found.Tab.MailStoreId ??= storeId;
+                await FillIds(svc, found.Tab);
+            }
+        }
+        finally
+        {
+            if (markedOpening && replaceClosed is { State: ClosedState.Opening }) replaceClosed.State = ClosedState.Ready;
+            _opening.Remove(entryId);
+            _slowOpens.Remove(entryId);
+        }
     }
 
     (Workspace Ws, WindowTab Tab)? FindMailTab(Func<WindowTab, bool> match)

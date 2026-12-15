@@ -694,6 +694,12 @@ public partial class ViewWindow : Window, IViewHost
             park.Click += (_, _) => Dispatcher.BeginInvoke(() => _views.Park(ws)); // after the menu has closed
             menu.Items.Add(park);
         }
+        if (ws.LinkedTasks.Count > 0)
+        {
+            var forget = new MenuItem { Header = "Forget linked tasks" };
+            forget.Click += (_, _) => _views.ForgetLinkedTasks(ws);
+            menu.Items.Add(forget);
+        }
         // The last view can't be closed (Decision 9: the last view stays and shows its empty state).
         var close = new MenuItem { Header = "Close view", IsEnabled = _workspaces.Count > 1 };
         // After the menu has closed: closing destroys this window, the menu's owner.

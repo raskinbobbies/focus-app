@@ -324,6 +324,14 @@
         </DockPanel>
         <TextBlock Text="A small pill over every app shows the current view." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
         </StackPanel>
+        <StackPanel local:SettingRow.Id="TaskOpenViews">
+        <CheckBox x:Name="TaskOpenViews" Content="Let Task open views" Style="{StaticResource Switch}" Click="TaskOpenViews_Click"
+                  AutomationProperties.HelpText="Lets your Task app open a task's view when you press Start."/>
+        <TextBlock Text="Lets your Task app open a task's view when you press Start." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
+        <TextBlock x:Name="TaskOpenViewsStatus" Style="{StaticResource Caption}" Margin="0,-4,0,8" Visibility="Collapsed"
+                   Text="Another program is already using the Task connection. Retrying in the background."
+                   AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
         <Expander x:Name="GeneralMore" Style="{StaticResource More}" AutomationProperties.Name="More general settings">
             <StackPanel>
                 <StackPanel local:SettingRow.Id="OverlayFullScreen">

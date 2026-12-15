@@ -162,6 +162,24 @@ public sealed class Hotkeys : IDisposable
     /// Alt+` moves the open switcher's highlight: the key stays where it is meanwhile.
     public Func<bool> Cycling { get; set; } = () => false;
 
+    /// Reads the foreground window's Hands off, unknown, and full-screen state without changing hotkeys or timers.
+    /// Zero new Win32 calls on a listed or unknown window (HotkeyGate.Quiet skips FullScreenInFront for them).
+    (uint Thread, bool Own, ZSeen? Seen, bool Quiet) InspectForeground(IntPtr fg)
+    {
+        uint pid = 0;
+        var thread = fg != IntPtr.Zero ? Native.GetWindowThreadProcessId(fg, out pid) : 0;
+        var own = thread != 0 && pid == (uint)Environment.ProcessId;
+        var heldPid = _heldPids().GetValueOrDefault(fg);
+        var seen = HandsOff.LookPid(pid, heldPid); // before the thread is used
+        var held = heldPid != 0 && heldPid == pid; // a tab's or popped-out app's window: never a game
+        var quiet = HotkeyGate.Quiet(fg == IntPtr.Zero, own, held, seen, () => ViewOverlay.FullScreenInFront(fg));
+        return (thread, own, seen, quiet);
+    }
+
+    /// True while a Hands off app, an unknown app, or a full-screen window Focus doesn't hold is in front (S1).
+    /// UI-thread read with no hotkey registration or side effects.
+    public bool IsQuietInFront() => InspectForeground(Native.GetForegroundWindow()).Quiet;
+
     /// Map the key left of 1 in fg's keyboard layout (each app thread may have its own) and register
     /// Alt+it and Alt+Shift+it for that key if it changed. Cheap when nothing changed. A Focus window
     /// in front counts with Focus's own layout, except while the cycle switcher is open (Cycling): its
@@ -174,14 +192,8 @@ public sealed class Hotkeys : IDisposable
     {
         if (_window.IsDisposed) return;
         var due = Environment.TickCount64 >= _retryAt;
-        uint pid = 0;
-        var thread = fg != IntPtr.Zero ? Native.GetWindowThreadProcessId(fg, out pid) : 0;
-        var own = thread != 0 && pid == (uint)Environment.ProcessId;
-        var heldPid = _heldPids().GetValueOrDefault(fg);
-        var seen = HandsOff.LookPid(pid, heldPid); // before the thread is used
+        var (thread, own, seen, quiet) = InspectForeground(fg);
         _again.IsEnabled = seen == ZSeen.Unknown;
-        var held = heldPid != 0 && heldPid == pid; // a tab's or popped-out app's window: never a game
-        var quiet = HotkeyGate.Quiet(fg == IntPtr.Zero, own, held, seen, () => ViewOverlay.FullScreenInFront(fg));
         SetQuiet(quiet, HotkeyGate.Why(fg == IntPtr.Zero, own, seen));
         // Before the retry, so a missing Alt+Q isn't taken back while a Hands off app is in front.
         SetOverviewKey(!quiet && OverviewKeys.WantHotkey(_overviewOn, fg == IntPtr.Zero, own, seen));

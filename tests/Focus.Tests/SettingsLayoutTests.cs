@@ -24,9 +24,9 @@ public class SettingsLayoutTests
     /// Page panel, its nav name, the x:Names on it and its "Event=Handler" pairs (one per use).
     static readonly (string Panel, string Title, string[] Names, string[] Handlers)[] Layout =
     [
-        ("GeneralPage", "General", ["Looks", "Startup", "Overlay", "GeneralMore", "OverlayFullScreen", "SavePower", "Keys"],
+        ("GeneralPage", "General", ["Looks", "Startup", "Overlay", "TaskOpenViews", "TaskOpenViewsStatus", "GeneralMore", "OverlayFullScreen", "SavePower", "Keys"],
             ["Checked=Look_Checked", "Checked=Look_Checked", "Checked=Look_Checked", "Click=Startup_Click", "Click=Overlay_Click",
-             "Click=OverlayFullScreen_Click", "Click=SavePower_Click"]),
+             "Click=TaskOpenViews_Click", "Click=OverlayFullScreen_Click", "Click=SavePower_Click"]),
         ("ViewsPage", "Views & tabs", ["Areas", "Webs", "WebInBrowser", "WebBuiltIn", "ViewsMore", "TitleBars", "NewWindowsJoin"],
             ["Checked=Area_Checked", "Checked=Area_Checked", "Checked=Area_Checked", "Checked=Web_Checked", "Checked=Web_Checked",
              "Click=TitleBars_Click", "Click=NewWindowsJoin_Click"]),
@@ -171,6 +171,7 @@ public class SettingsLayoutTests
         Assert.False(s.ChangeOutlookCategories);
         Assert.True(s.SaveBackgroundPower);
         Assert.True(s.NewWindowsJoin);
+        Assert.False(s.AllowTaskOpenViews);
     }
 
     [Fact]

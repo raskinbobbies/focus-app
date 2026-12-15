@@ -80,6 +80,18 @@ public static partial class TaskLinks
     public static bool IsUntouchedDefault(bool isDefaultView, string name, int tabCount, int linkedTaskCount) =>
         isDefaultView && name == "General" && tabCount == 0 && linkedTaskCount == 0;
 
+    /// Finds the first view whose live or greyed email tabs contain mailEntryId (case-insensitive).
+    public static T? FindViewWithMail<T>(IEnumerable<T> views, Func<T, IEnumerable<string?>> mailEntryIds, string? mailEntryId)
+        where T : class
+    {
+        if (string.IsNullOrWhiteSpace(mailEntryId)) return null;
+        foreach (var view in views)
+            foreach (var id in mailEntryIds(view))
+                if (string.Equals(id, mailEntryId, StringComparison.OrdinalIgnoreCase))
+                    return view;
+        return null;
+    }
+
     static void TrimToCap(List<string> list)
     {
         if (list.Count > MaxLinksPerView)

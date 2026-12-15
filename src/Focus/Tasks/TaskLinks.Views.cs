@@ -15,4 +15,15 @@ public static partial class TaskLinks
         FilterForRestore(currentViews.Select(v => (IReadOnlyList<string>)v.LinkedTasks), savedIds);
 
     public static string CategoryNameOf(Workspace ws) => CategoryNameOf(ws.Id, ws.Name, ws.NamedFromTask);
+
+    /// Returns the first view containing a live or greyed email tab matching mailEntryId, or null.
+    public static Workspace? FindViewWithMail(IEnumerable<Workspace> views, string? mailEntryId) =>
+        FindViewWithMail(views, MailEntryIdsOf, mailEntryId);
+
+    static IEnumerable<string?> MailEntryIdsOf(Workspace ws)
+    {
+        foreach (var tab in ws.Tabs)
+            if (tab is WindowTab wt) yield return wt.MailEntryId;
+            else if (tab is ClosedTab ct) yield return ct.EntryId;
+    }
 }
