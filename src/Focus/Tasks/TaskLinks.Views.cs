@@ -8,6 +8,9 @@ public static partial class TaskLinks
 
     public static void ForgetAll(Workspace ws) => ForgetAll(ws.LinkedTasks);
 
+    public static Workspace? Unlink(IEnumerable<Workspace> views, string taskId) =>
+        Unlink(views, static v => v.LinkedTasks, taskId);
+
     public static void Deduplicate(IEnumerable<Workspace> views) =>
         Deduplicate(views.Select(v => v.LinkedTasks));
 

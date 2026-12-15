@@ -24,9 +24,10 @@ public class SettingsLayoutTests
     /// Page panel, its nav name, the x:Names on it and its "Event=Handler" pairs (one per use).
     static readonly (string Panel, string Title, string[] Names, string[] Handlers)[] Layout =
     [
-        ("GeneralPage", "General", ["Looks", "Startup", "Overlay", "TaskOpenViews", "TaskOpenViewsStatus", "GeneralMore", "OverlayFullScreen", "SavePower", "Keys"],
+        ("GeneralPage", "General", ["Looks", "Startup", "Overlay", "TaskOpenViews", "TaskOpenViewsStatus", "GeneralMore", "OverlayFullScreen", "SavePower", "SwitcherKey", "Keys"],
             ["Checked=Look_Checked", "Checked=Look_Checked", "Checked=Look_Checked", "Click=Startup_Click", "Click=Overlay_Click",
-             "Click=TaskOpenViews_Click", "Click=OverlayFullScreen_Click", "Click=SavePower_Click"]),
+             "Click=TaskOpenViews_Click", "Click=OverlayFullScreen_Click", "Click=SavePower_Click",
+             "Checked=SwitcherKey_Checked", "Checked=SwitcherKey_Checked", "Checked=SwitcherKey_Checked"]),
         ("ViewsPage", "Views & tabs", ["Areas", "Webs", "WebInBrowser", "WebBuiltIn", "ViewsMore", "TitleBars", "NewWindowsJoin"],
             ["Checked=Area_Checked", "Checked=Area_Checked", "Checked=Area_Checked", "Checked=Web_Checked", "Checked=Web_Checked",
              "Click=TitleBars_Click", "Click=NewWindowsJoin_Click"]),
@@ -166,6 +167,7 @@ public class SettingsLayoutTests
         Assert.True(s.ShowViewOverlay);
         Assert.False(s.HideOverlayInFullScreen);
         Assert.True(s.OverviewShortcut);
+        Assert.Equal(SwitcherShortcut.CtrlAltSpace, s.SwitcherShortcut);
         Assert.False(s.KeepEmailPanelOpen);
         Assert.True(s.SplitPanes);
         Assert.False(s.ChangeOutlookCategories);

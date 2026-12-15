@@ -19,18 +19,31 @@ public sealed partial class ViewManager
 
     void StartHotkeys()
     {
-        _hotkeys = new Hotkeys(HeldPids);
+        _hotkeys = new Hotkeys(HeldPids, Settings.Current.SwitcherShortcut);
         _manual.HeldPids = HeldPids; // set here, at start, as it needs the views
         _hotkeys.Pressed += OnHotkey;
         _hotkeys.Cycling = () => _switcher is { Stepping: true };
         ForegroundChanged += fg => _hotkeys?.CheckLayout(fg); // the app in front may type with another layout
         ViewOverlay.ShellFullScreen += HotkeysCheckSoon; // an app left or entered full screen in front
         ForegroundChanged += fg => _alt.Foreground(!KeysReadable(fg));
+        Settings.ReadLateMerged += () => Application.Current?.Dispatcher.BeginInvoke(() => _hotkeys?.SetSwitcherShortcut(Settings.Current.SwitcherShortcut));
         Application.Current.Exit += (_, _) => StopHotkeys();
     }
 
     /// Whether a global hotkey (a Hotkeys id) is registered now: Settings lists only the keys that work.
     public bool HotkeyRegistered(int id) => _hotkeys?.IsRegistered(id) == true;
+
+    /// True while the configured Quick Switcher shortcut is enabled but held by another app.
+    public bool SwitcherConflict => _hotkeys?.SwitcherConflict == true;
+
+    /// Settings → Quick switcher shortcut: applies at once and saves settings.json.
+    /// False if saving failed (the change still applies until Focus quits).
+    public bool SetSwitcherShortcut(SwitcherShortcut shortcut)
+    {
+        Settings.Current.SwitcherShortcut = shortcut;
+        _hotkeys?.SetSwitcherShortcut(shortcut);
+        return Settings.Current.Save();
+    }
 
     void HotkeysCheckSoon() => _hotkeys?.CheckSoon();
 

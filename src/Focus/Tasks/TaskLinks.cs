@@ -28,6 +28,22 @@ public static partial class TaskLinks
 
     public static void ForgetAll(List<string> links) => links.Clear();
 
+    /// Removes taskId from whichever view holds it (normalizing taskId) and returns that view, or null if absent.
+    public static T? Unlink<T>(IEnumerable<T> views, Func<T, List<string>> linksOf, string taskId)
+        where T : class
+    {
+        if (NormalizeId(taskId) is not { } id) return null;
+        T? found = null;
+        foreach (var view in views)
+            if (linksOf(view).RemoveAll(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase)) > 0)
+                found ??= view;
+        return found;
+    }
+
+    /// True only when the view has no remaining linked tasks, at least 2 views exist, and no quiet/full-screen app is in front.
+    public static bool ShouldOfferTidyUp(int remainingLinkedTasks, int totalViews, bool quietInFront) =>
+        remainingLinkedTasks == 0 && totalViews >= 2 && !quietInFront;
+
     /// Cleans invalid ids, removes duplicates across all views (first view wins), and caps each view at MaxLinksPerView.
     public static void Deduplicate(IEnumerable<List<string>> views)
     {

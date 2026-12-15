@@ -14,3 +14,25 @@ public static class HotkeyIds
     /// Ctrl+Alt+G: save a glitch report now.
     public const int Glitch = 500;
 }
+
+/// Settings → Quick switcher shortcut (Focus + Task step 2d): Ctrl+Alt+Space (default), Ctrl+Alt+K, or Off.
+/// Written to settings.json as its name ("CtrlAltK").
+public enum SwitcherShortcut { CtrlAltSpace, CtrlAltK, Off }
+
+/// Pure virtual-key, label, and settings parsing rules for SwitcherShortcut.
+public static class SwitcherShortcutRule
+{
+    public const uint VK_SPACE = 0x20, VK_K = 0x4B;
+
+    public static (uint Vk, string? Label) Key(SwitcherShortcut shortcut) => shortcut switch
+    {
+        SwitcherShortcut.CtrlAltSpace => (VK_SPACE, "Ctrl+Alt+Space"),
+        SwitcherShortcut.CtrlAltK => (VK_K, "Ctrl+Alt+K"),
+        _ => (0, null),
+    };
+
+    /// A name read from settings.json: one this build doesn't know (or a number) falls back to CtrlAltSpace.
+    public static SwitcherShortcut Parse(string? name) =>
+        name != null && !int.TryParse(name, out _) && Enum.TryParse<SwitcherShortcut>(name, ignoreCase: true, out var s) && Enum.IsDefined(s)
+            ? s : SwitcherShortcut.CtrlAltSpace;
+}

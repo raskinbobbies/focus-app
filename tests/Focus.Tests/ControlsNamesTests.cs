@@ -78,7 +78,8 @@ public class ControlsNamesTests
     [Fact]
     public void Settings_shows_the_list_from_what_is_registered_and_it_is_searchable()
     {
-        Assert.Contains("Keys.ItemsSource = ShortcutList.Build(_views.HotkeyRegistered, s.OverviewShortcut);", SourceText.Body(SourceText.Read("SettingsWindow.xaml.cs"), "void ShowSettings()"));
+        Assert.Contains("ShowKeys();", SourceText.Body(SourceText.Read("SettingsWindow.xaml.cs"), "void ShowSettings()"));
+        Assert.Contains("Keys.ItemsSource = ShortcutList.Build(_views.HotkeyRegistered, s.OverviewShortcut, s.SwitcherShortcut, _views.SwitcherConflict);", SourceText.Body(SourceText.Read("SettingsWindow.xaml.cs"), "void ShowKeys()"));
         Assert.Contains("public bool HotkeyRegistered(int id) => _hotkeys?.IsRegistered(id) == true;", SourceText.Read("ViewManager.GettingAround.cs"));
         Assert.Contains("public bool IsRegistered(int id) => _registered.ContainsKey(id);", SourceText.Read("Hotkeys.cs"));
         var e = SettingsIndex.All.Single(s => s.Id == "Keys");

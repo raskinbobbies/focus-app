@@ -10,6 +10,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
+using FocusApp.Tasks;
 
 namespace FocusApp;
 
@@ -95,9 +96,11 @@ public partial class ViewOverlay : Window
     // Where the pointer holds the pill, in DIPs from its top-left: the same spot on a monitor of another DPI.
     Point _grab;
     ViewOverlayList? _list;
+    TaskPillPopover? _taskPopover;
+    readonly DispatcherTimer _taskTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     bool _listApps; // the open list is the apps half's
     // The part of the pill the press was on, and whether the search was open then.
-    enum Part { None, Views, Apps, Search, Overview }
+    enum Part { None, Views, Apps, Search, Overview, Task }
     Part _downPart;
     bool _searchAtDown;
     // The search just closed for a list (TickCount64 until then): the next foreground change, the keyboard going back
@@ -156,10 +159,13 @@ public partial class ViewOverlay : Window
         };
         OverviewHalf.Invoked += () => { if (_closed || _pressed) return; CloseList(); _views.ToggleOverview("pill"); };
         OverviewHalf.ToolTipOpening += (_, _) => OverviewHalf.ToolTip = OverviewKeys.Tip(Settings.Current.OverviewShortcut);
+        TaskHalf.Invoked += () => { if (_closed || _pressed) return; ToggleTaskPopover(); };
         _views.ViewsChanged += Refresh;
         _views.RecentChanged += Refresh;
         _views.ShowingAllChanged += Refresh;
         _views.ForegroundChanged += ForegroundMoved;
+        _views.ActiveTaskChanged += RefreshTaskChip;
+        _taskTimer.Tick += (_, _) => UpdateTaskChipTimer();
         _taskbarSettle.Tick += (_, _) => TaskbarSettled();
         FullScreenRuleChanged += CheckSoon;
         Closed += (_, _) =>
@@ -169,6 +175,8 @@ public partial class ViewOverlay : Window
             _views.RecentChanged -= Refresh;
             _views.ShowingAllChanged -= Refresh;
             _views.ForegroundChanged -= ForegroundMoved;
+            _views.ActiveTaskChanged -= RefreshTaskChip;
+            _taskTimer.Stop();
             _taskbarSettle.Stop();
             _viewWheel.Stop();
             _tabWheel.Stop();
@@ -181,6 +189,7 @@ public partial class ViewOverlay : Window
             if (_appBar) { var data = AppBar(); SHAppBarMessage(ABM_REMOVE, ref data); }
         };
         Refresh();
+        RefreshTaskChip();
     }
 
     /// Placed once it has its handle and its size, then shown (Root starts see-through, so it never flashes elsewhere).
@@ -267,6 +276,7 @@ public partial class ViewOverlay : Window
         AutomationProperties.SetHelpText(this, "Click the view or the app for a list to switch. Turn the mouse wheel over either to step through them. Click Search to find a view or tab. Drag to move it.");
         RefreshApps();
         if (!_listApps) _list?.SetRows(Rows());
+        if (_views.ActiveTask is { } active && ActiveTaskDisplay.ShowPillChip(active)) _taskPopover?.Update(active);
     }
 
     /// The apps half: the view's shown tab, its icon and title; "No apps" for a view without app or web tabs.
@@ -360,6 +370,7 @@ public partial class ViewOverlay : Window
             var l = e.PointFromScreen(p);
             return l.X >= 0 && l.Y >= 0 && l.X < e.ActualWidth && l.Y < e.ActualHeight;
         }
+        if (TaskHalf.Visibility == Visibility.Visible && Within(TaskHalf, screen)) return Part.Task;
         return Within(AppsHalf, screen) ? Part.Apps : Within(ViewsHalf, screen) ? Part.Views
             : Within(SearchHalf, screen) ? Part.Search : Within(OverviewHalf, screen) ? Part.Overview : Part.None;
     }
@@ -471,6 +482,7 @@ public partial class ViewOverlay : Window
         // A divider counts as the views half, as before the search section.
         // By x only, so a divider counts as the section on its left.
         _downPart = e.GetPosition(OverviewHalf).X >= 0 ? Part.Overview : e.GetPosition(SearchHalf).X >= 0 ? Part.Search : e.GetPosition(AppsHalf).X >= 0 ? Part.Apps : Part.Views;
+        if (TaskHalf.Visibility == Visibility.Visible && e.GetPosition(TaskHalf).X >= 0) _downPart = Part.Task;
         _searchAtDown = _views.PillSearchOpen;
         _pressed = true;
         _dragging = false;
@@ -510,6 +522,7 @@ public partial class ViewOverlay : Window
         else if (e == null) return;
         else if (_downPart == Part.Search) ToggleSearch();
         else if (_downPart == Part.Overview) { CloseList(); _views.ToggleOverview("pill"); }
+        else if (_downPart == Part.Task) ToggleTaskPopover();
         else ToggleList(_downPart == Part.Apps);
     }
 
@@ -546,6 +559,7 @@ public partial class ViewOverlay : Window
     /// it; on the other half, that half's list takes its place.
     void ToggleList(bool apps)
     {
+        CloseTaskPopover();
         if (_list != null)
         {
             var same = _listApps == apps;
@@ -567,7 +581,74 @@ public partial class ViewOverlay : Window
 
     bool PillContains(Native.POINT p) => Native.GetWindowRect(_hwnd, out var r) && r.Contains(p);
 
-    void CloseList() => _list?.Dismiss();
+    void CloseList()
+    {
+        _list?.Dismiss();
+        CloseTaskPopover();
+    }
+
+    void CloseTaskPopover()
+    {
+        _taskPopover?.Dismiss();
+        _taskPopover = null;
+    }
+
+    void RefreshTaskChip()
+    {
+        if (_closed) return;
+        var active = _views.ActiveTask;
+        var show = ActiveTaskDisplay.ShowPillChip(active);
+        TaskSep.Visibility = TaskHalf.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        OverviewHalf.CornerRadius = show ? new CornerRadius(0) : new CornerRadius(0, 18, 18, 0);
+        if (!show)
+        {
+            _taskTimer.Stop();
+            CloseTaskPopover();
+            return;
+        }
+        TaskHalf.ToolTip = active!.Title;
+        AutomationProperties.SetName(TaskHalf, $"Active task: {active.Title}");
+        UpdateTaskChipTimer();
+        _taskPopover?.Update(active);
+        if (active.Mode == ActiveTaskMode.Running && !_hidden)
+        {
+            if (!_taskTimer.IsEnabled) _taskTimer.Start();
+        }
+        else
+        {
+            _taskTimer.Stop();
+        }
+    }
+
+    void UpdateTaskChipTimer()
+    {
+        var active = _views.ActiveTask;
+        if (_closed || _hidden || !ActiveTaskDisplay.ShowPillChip(active))
+        {
+            _taskTimer.Stop();
+            return;
+        }
+        TaskChipTimer.Text = ActiveTaskDisplay.FormatRemaining(active, DateTimeOffset.UtcNow);
+        if (active!.Mode != ActiveTaskMode.Running) _taskTimer.Stop();
+    }
+
+    void ToggleTaskPopover()
+    {
+        if (_taskPopover != null)
+        {
+            CloseTaskPopover();
+            return;
+        }
+        if (_views.Quitting || _views.ActiveTask is not { } active || !ActiveTaskDisplay.ShowPillChip(active)) return;
+        CloseList();
+        _list = null;
+        _keepListUntil = _views.ClosePillSearch() ? Environment.TickCount64 + KeepListMs : 0;
+        Native.GetWindowRect(_hwnd, out var r);
+        var work = Native.MonitorInfo(Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONEAREST)).rcWork;
+        var pop = _taskPopover = new TaskPillPopover(_views, active, BoxOf(r), BoxOf(work), PillInset(r), Px(GapDip), PillContains);
+        pop.Closed += (_, _) => { if (_taskPopover == pop) _taskPopover = null; };
+        pop.Open();
+    }
 
     /// Another window came to the front: the list closes (a click on another app, even an elevated one the
     /// mouse hook can't see), the pill goes back above a topmost or full-screen app that just came up, and it
@@ -632,8 +713,9 @@ public partial class ViewOverlay : Window
         if (hide != _hidden)
         {
             _hidden = hide;
-            if (hide) { CloseList(); Hide(); return; }
+            if (hide) { _taskTimer.Stop(); CloseList(); Hide(); return; }
             Show(); // ShowActivated is off
+            RefreshTaskChip();
         }
         else if (hide || _cover == IntPtr.Zero) return;
         // Shown again, or shown over a full-screen window: back on top of it (a topmost game or player may

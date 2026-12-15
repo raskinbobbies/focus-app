@@ -4,7 +4,7 @@ using System.IO.Pipes;
 
 namespace FocusApp.Tasks;
 
-/// Local current-user named pipe server for Focus + Task step 1.
+/// Local current-user named pipe server for Focus + Task (Steps 1–2a).
 /// Serves one connection at a time with a 4 KiB request cap and 2 s per-connection timeout.
 public sealed class TaskPipeServer : IDisposable
 {
@@ -12,7 +12,7 @@ public sealed class TaskPipeServer : IDisposable
     public const int BindRetryMs = 10_000;
     public const int LateDropMs = 2_000;
 
-    readonly Func<TaskRequest, long, CancellationToken, Task<byte[]?>> _handler;
+    readonly Func<TaskIncomingRequest, long, CancellationToken, Task<byte[]?>> _handler;
     readonly Action<string>? _log;
     readonly int _retryMs;
     readonly int _connectionTimeoutMs;
@@ -40,13 +40,38 @@ public sealed class TaskPipeServer : IDisposable
         Action<string>? log = null,
         int retryMs = BindRetryMs,
         int connectionTimeoutMs = ConnectionTimeoutMs)
+        : this(WrapOpenOnly(handler ?? throw new ArgumentNullException(nameof(handler))), pipeName, log, retryMs, connectionTimeoutMs)
     {
-        _handler = handler ?? throw new ArgumentNullException(nameof(handler));
+    }
+
+    /// Creates a server handling all Step 1/2a incoming requests (open-task, task-state, ...).
+    public static TaskPipeServer Create(
+        Func<TaskIncomingRequest, long, CancellationToken, Task<byte[]?>> handler,
+        string? pipeName = null,
+        Action<string>? log = null,
+        int retryMs = BindRetryMs,
+        int connectionTimeoutMs = ConnectionTimeoutMs) =>
+        new(handler ?? throw new ArgumentNullException(nameof(handler)), pipeName, log, retryMs, connectionTimeoutMs);
+
+    TaskPipeServer(
+        Func<TaskIncomingRequest, long, CancellationToken, Task<byte[]?>> handler,
+        string? pipeName,
+        Action<string>? log,
+        int retryMs,
+        int connectionTimeoutMs)
+    {
+        _handler = handler;
         PipeName = string.IsNullOrEmpty(pipeName) ? DefaultPipeName() : pipeName;
         _log = log;
         _retryMs = retryMs > 0 ? retryMs : BindRetryMs;
         _connectionTimeoutMs = connectionTimeoutMs > 0 ? connectionTimeoutMs : ConnectionTimeoutMs;
     }
+
+    static Func<TaskIncomingRequest, long, CancellationToken, Task<byte[]?>> WrapOpenOnly(
+        Func<TaskRequest, long, CancellationToken, Task<byte[]?>> openHandler) =>
+        (req, arrivedAt, ct) => req is TaskRequest open
+            ? openHandler(open, arrivedAt, ct)
+            : Task.FromResult<byte[]?>(TaskProtocol.Failed(TaskError.Unsupported));
 
     static string DefaultPipeName()
     {
@@ -160,13 +185,13 @@ public sealed class TaskPipeServer : IDisposable
         var ct = connCts.Token;
         try
         {
-            var line = await ReadLineAsync(pipe, ct).ConfigureAwait(false);
+            var line = await TaskProtocol.ReadLineAsync(pipe, ct).ConfigureAwait(false);
             if (line == null) return;
-            var (request, error) = TaskProtocol.Read(line.Value.Span);
+            var (request, error) = TaskProtocol.ReadIncoming(line.Value.Span);
             byte[]? reply;
-            if (error == TaskError.Version)
+            if (error is TaskError.Version or TaskError.Unsupported)
             {
-                reply = TaskProtocol.Failed(TaskError.Version);
+                reply = TaskProtocol.Failed(error);
             }
             else if (request == null)
             {
@@ -189,29 +214,6 @@ public sealed class TaskPipeServer : IDisposable
         {
             _log?.Invoke($"task pipe: request failed: {ex.GetType().Name}: {ex.Message}");
         }
-    }
-
-    /// Reads one '\n'-terminated request line (tolerant of '\r\n') up to TaskProtocol.MaxRequest bytes.
-    /// Returns null on EOF before '\n', empty line, or anything longer than TaskProtocol.MaxRequest.
-    static async Task<ReadOnlyMemory<byte>?> ReadLineAsync(Stream pipe, CancellationToken ct)
-    {
-        var buf = new byte[TaskProtocol.MaxRequest + 2];
-        var total = 0;
-        while (total < buf.Length)
-        {
-            var n = await pipe.ReadAsync(buf.AsMemory(total, buf.Length - total), ct).ConfigureAwait(false);
-            if (n == 0) return null;
-            var nl = Array.IndexOf(buf, (byte)'\n', total, n);
-            if (nl >= 0)
-            {
-                var len = nl;
-                if (len > 0 && buf[len - 1] == (byte)'\r') len--;
-                if (len == 0 || len > TaskProtocol.MaxRequest) return null;
-                return buf.AsMemory(0, len);
-            }
-            total += n;
-        }
-        return null;
     }
 
     public void Dispose()

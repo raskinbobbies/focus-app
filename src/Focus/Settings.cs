@@ -93,6 +93,11 @@ public sealed partial class Settings
     /// and no background last-seen pictures (OverviewKeys.BackgroundCaptures). Merged on a late read like the rest.
     public bool OverviewShortcut { get => _overviewShortcut; set => Set(ref _overviewShortcut, value); }
     bool _overviewShortcut = true;
+    /// Quick switcher global shortcut (Focus + Task step 2d): Ctrl+Alt+Space (default), Ctrl+Alt+K, or Off.
+    /// Written as its name ("CtrlAltK"). Merged on a late read like the rest.
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public SwitcherShortcut SwitcherShortcut { get => _switcherShortcut; set => Set(ref _switcherShortcut, value); }
+    SwitcherShortcut _switcherShortcut = SwitcherShortcut.CtrlAltSpace;
     /// The overlay hides while a window is full screen on its monitor (Decision 16's first rule). Off by default
     /// (owner, 2026-11-27): it stays shown, above the full-screen window.
     public bool HideOverlayInFullScreen { get => _hideOverlayInFullScreen; set => Set(ref _hideOverlayInFullScreen, value); }
@@ -321,6 +326,8 @@ public sealed partial class Settings
         root.Remove(nameof(NewTabArea));
         var look = root[nameof(Appearance)] as JsonValue;
         root.Remove(nameof(Appearance));
+        var switcherKey = root[nameof(SwitcherShortcut)] as JsonValue;
+        root.Remove(nameof(SwitcherShortcut));
         var vertical = root["Vertical"] as JsonValue;
         root.Remove("Vertical");
         var ignored = root[nameof(IgnoredApps)] as JsonArray;
@@ -353,6 +360,7 @@ public sealed partial class Settings
         else if (area == null && vertical != null && vertical.TryGetValue<bool>(out var side) && side)
             s.NewTabArea = TabArea.Left;
         if (look != null && look.TryGetValue<string>(out var lookName)) s.Appearance = ThemeRule.Parse(lookName);
+        if (switcherKey != null && switcherKey.TryGetValue<string>(out var switcherName)) s.SwitcherShortcut = SwitcherShortcutRule.Parse(switcherName);
         // Through Ignore, so "notepad", "Notepad.exe" and a full path written by hand become one entry.
         foreach (var n in ignored ?? new JsonArray())
             if (n is JsonValue v && v.TryGetValue<string>(out var a)) s.Ignore(a);

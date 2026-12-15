@@ -1,0 +1,34 @@
+<!-- Focus + Task step 2b: lightweight 1-line "Next step" note prompt. Replaced in place if opened again. -->
+<Window x:Class="FocusApp.Tasks.TaskNoteWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Next step" Icon="/Assets/Focus.ico"
+        WindowStyle="None" ShowInTaskbar="True" WindowStartupLocation="CenterScreen"
+        SizeToContent="WidthAndHeight" ResizeMode="NoResize" Topmost="False"
+        Background="{DynamicResource Content}" Foreground="{DynamicResource Fg}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" UseLayoutRounding="True">
+    <Window.Resources>
+        <Style x:Key="PrimaryBtn" TargetType="Button" BasedOn="{StaticResource Btn}">
+            <Setter Property="Background" Value="{DynamicResource Accent}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentFg}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+    </Window.Resources>
+    <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="1" MouseLeftButtonDown="Chrome_MouseLeftButtonDown">
+        <StackPanel Margin="24,20,24,20" MinWidth="360" MaxWidth="460">
+            <TextBlock x:Name="Heading" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Fg}"/>
+            <TextBlock x:Name="Subtitle" Margin="0,6,0,0" FontSize="12.5" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+            <TextBox x:Name="NoteBox" Style="{StaticResource Field}" Margin="0,14,0,0" Height="32"
+                     MaxLength="200" AcceptsReturn="False" AutomationProperties.Name="Next step note"/>
+            <StackPanel Margin="0,16,0,0" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="SkipBtn" Style="{StaticResource Btn}" Margin="0,0,8,0"
+                        Content="Skip" IsCancel="True" Click="Skip_Click"/>
+                <Button x:Name="SaveBtn" Style="{StaticResource PrimaryBtn}"
+                        Content="Save" IsDefault="True" Click="Save_Click"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

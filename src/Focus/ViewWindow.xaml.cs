@@ -1,5 +1,6 @@
 ﻿using System.Collections.ObjectModel;
 using FocusApp.Outlook;
+using FocusApp.Tasks;
 using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Automation;
@@ -58,6 +59,7 @@ public partial class ViewWindow : Window, IViewHost
         InitPaneStrips(); // and a strip per pane (ViewWindow.PaneStrips.cs)
         InitMailPanel(); // and so does the email panel (ViewWindow.MailPanel.cs)
         InitToast(); // and the toast, which floats over the content area (ViewWindow.ToastOverlay.cs)
+        InitTaskBar(); // active task bar in Row 1 (ViewWindow.TaskBar.cs)
         foreach (var bar in Bars) bar.ItemsChanged += UpdateAreas;
         foreach (var bar in Bars)
         {
@@ -96,6 +98,7 @@ public partial class ViewWindow : Window, IViewHost
         // The view's Outlook emails (4a).
         Emails.MailOpenRequested += m => { if (_ws != null) { _views.OpenMail(_ws, m); _views.EndShowAll(); } };
         Emails.MailRemoveRequested += m => { if (_ws != null) _views.RemoveMail(_ws, m); };
+        Emails.MailMakeTaskRequested += m => { if (_ws != null) _ = _views.CreateTaskFromViewAsync(_ws, TaskCreateRules.FromMail(m)); };
         Emails.MailRuleItems = MailRuleItems;
         _views.CategoryWritesChanged += Emails.ShowCategoryNote;
         Emails.SettingsAsked += () => SettingsWindow.Open(this, _views, SettingsIndex.EmailPage);
@@ -301,6 +304,7 @@ public partial class ViewWindow : Window, IViewHost
         ShowNewMail();
         _views.RefreshMail(next); // at most every 10 s per view, so flicking through views doesn't queue lists
         AddressBar.Visibility = Visibility.Collapsed; // Activate shows it again for a web tab
+        RefreshTaskBar();
         // Never a popped-out tab (Decision 19): those show as their own windows, below.
         var show = next.ActiveTab is { } a && next.Tabs.Contains(a) && !IsPopped(a) ? a : null;
         // No active tab (after a restart): the focused pane's first, so the saved focus and every pane's tab stay.
@@ -363,6 +367,7 @@ public partial class ViewWindow : Window, IViewHost
         Emails.Workspace = null;
         Pill.DataContext = null;
         AddressBar.Visibility = Visibility.Collapsed;
+        RefreshTaskBar();
         UpdateEmpty();
         ApplySidePinned();
     }
@@ -1387,6 +1392,12 @@ public partial class ViewWindow : Window, IViewHost
         // Not for an admin window (it joins only by a drop on the helper's strip) or an app a rule can't name.
         if (tabs.Count == 1 && tab is WindowTab { Released: false, IsEmail: false, Saved.ViaHelper: false } sorted && SortRules.CanRule(sorted.Process))
             SortRuleItems(menu, ws, sorted);
+        if (tabs.Count == 1 && Settings.Current.AllowTaskOpenViews)
+        {
+            var makeTask = new MenuItem { Header = "Make this a task" };
+            makeTask.Click += (_, _) => _ = _views.CreateTaskFromViewAsync(ws, TaskCreateRules.FromTab(tab));
+            menu.Items.Add(makeTask);
+        }
         menu.Items.Add(new Separator());
         // As the tab's grey button (Delete): a web tab closes, an app window goes back to the desktop. An app tab
         // also gets Close window, as its ✕ does (the app may ask to save): "close" only ever means that.

@@ -4,18 +4,30 @@ using FocusApp.Tasks;
 
 namespace FocusApp;
 
-/// Focus + Task step 1: listens on the local current-user named pipe while "Let Task open views" is on,
-/// refuses when a Hands off / full-screen app is in front, and opens a task's linked view.
+/// Focus + Task (Steps 1–2a): listens on the local current-user named pipe while "Connect with Task" is on,
+/// opens linked views on open-task, tracks active task state passively on task-state, and sends Done / Snooze /
+/// Keep going actions back to Task over Task's local pipe.
 public sealed partial class ViewManager
 {
     TaskPipeServer? _taskPipe;
     TaskAskWindow? _taskAsk;
+    TaskNoteWindow? _taskNote;
+    readonly ITaskPipeClient _taskClient = new TaskPipeClient();
+    bool _taskActionInFlight;
+    long _activeTaskSeq;
+    (string TaskId, Guid ViewId, long AtMs, Action? ToastAction)? _lastDoneTidy;
 
     /// True while the Task pipe couldn't bind because another program holds the pipe name (S7).
     public bool TaskPipeBindFailed => _taskPipe?.BindFailed == true;
 
     /// Raised when TaskPipeBindFailed changes (may fire on a background thread).
     public event Action? TaskPipeStateChanged;
+
+    /// Currently active task pushed by Task (running or ended), or null when idle / disconnected.
+    public ActiveTaskSnapshot? ActiveTask { get; private set; }
+
+    /// Raised on the UI thread whenever ActiveTask changes.
+    public event Action? ActiveTaskChanged;
 
     void StartTaskPipe()
     {
@@ -24,7 +36,7 @@ public sealed partial class ViewManager
         ApplyTaskPipe();
     }
 
-    /// Settings → Let Task open views: starts or stops the pipe immediately and saves settings.json.
+    /// Settings → Connect with Task: starts or stops the pipe immediately and saves settings.json.
     /// False if saving failed (the change still applies until Focus quits).
     public bool SetAllowTaskOpenViews(bool on)
     {
@@ -37,7 +49,7 @@ public sealed partial class ViewManager
     {
         if (!Settings.Current.AllowTaskOpenViews || Quitting) { StopTaskPipe(); return; }
         if (_taskPipe != null) return;
-        var server = _taskPipe = new TaskPipeServer(OnTaskRequestAsync, log: Store.Log);
+        var server = _taskPipe = TaskPipeServer.Create(OnTaskRequestAsync, log: Store.Log);
         server.BindStateChanged += OnTaskPipeStateChanged;
         server.Start();
         Store.Log($"task pipe: listening on {server.PipeName}");
@@ -46,6 +58,10 @@ public sealed partial class ViewManager
     void StopTaskPipe()
     {
         CloseTaskAsk();
+        CloseTaskNote();
+        _lastDoneTidy = null;
+        _activeTaskSeq++;
+        SetActiveTask(null);
         var server = _taskPipe;
         if (server == null) return;
         var wasFailed = server.BindFailed;
@@ -63,15 +79,297 @@ public sealed partial class ViewManager
         ask?.Close();
     }
 
+    void CloseTaskNote()
+    {
+        var note = _taskNote;
+        _taskNote = null;
+        note?.Close();
+    }
+
     void OnTaskPipeStateChanged() => TaskPipeStateChanged?.Invoke();
 
-    /// Dispatches a parsed open-task request to the WPF UI thread.
-    Task<byte[]?> OnTaskRequestAsync(TaskRequest req, long arrivedAt, CancellationToken ct)
+    void SetActiveTask(ActiveTaskSnapshot? next)
+    {
+        if (Equals(ActiveTask, next)) return;
+        _activeTaskSeq++;
+        ActiveTask = next;
+        ActiveTaskChanged?.Invoke();
+    }
+
+    /// Dispatches a parsed incoming Task request to the WPF UI thread.
+    Task<byte[]?> OnTaskRequestAsync(TaskIncomingRequest req, long arrivedAt, CancellationToken ct)
     {
         var dispatcher = Application.Current?.Dispatcher;
         if (dispatcher == null || dispatcher.HasShutdownStarted)
             return Task.FromResult<byte[]?>(TaskProtocol.Failed(TaskError.Quitting));
-        return dispatcher.InvokeAsync(() => HandleTaskRequest(req, arrivedAt), DispatcherPriority.Normal, ct).Task;
+        return dispatcher.InvokeAsync(() => HandleIncomingTaskRequest(req, arrivedAt), DispatcherPriority.Normal, ct).Task;
+    }
+
+    byte[]? HandleIncomingTaskRequest(TaskIncomingRequest req, long arrivedAt) => req switch
+    {
+        TaskRequest open => HandleTaskRequest(open, arrivedAt),
+        TaskStateRequest state => HandleTaskState(state, arrivedAt),
+        TaskDoneRequest done => HandleIncomingTaskDone(done, arrivedAt),
+        TaskReopenedRequest reopened => HandleTaskReopened(reopened, arrivedAt),
+        SetThemeRequest theme => HandleSetTheme(theme, arrivedAt),
+        _ => TaskProtocol.Failed(TaskError.Unsupported),
+    };
+
+    /// Passive state update from Task: never steals focus, never pops Focus forward, does not check IsQuietInFront.
+    byte[]? HandleTaskState(TaskStateRequest req, long arrivedAt)
+    {
+        var now = Environment.TickCount64;
+        if (TaskPipeServer.IsLate(arrivedAt, now))
+        {
+            Store.Log($"task pipe: dropped late task-state ({now - arrivedAt} ms)");
+            return null;
+        }
+        if (Quitting) return TaskProtocol.Failed(TaskError.Quitting);
+        if (!Settings.Current.AllowTaskOpenViews) return null;
+        SetActiveTask(ActiveTaskState.Apply(ActiveTask, req));
+        Store.Log($"task pipe: task-state {req.Mode.ToString().ToLowerInvariant()} for {req.TaskId[..8]}");
+        return TaskProtocol.Ok();
+    }
+
+    /// Marks the active task Done in Task. Never blocks the UI thread.
+    public Task CompleteActiveTaskAsync()
+    {
+        if (ActiveTask is not { } task) return Task.CompletedTask;
+        var taskId = task.TaskId;
+        return SendActiveTaskActionAsync("complete-task", TaskProtocol.CompleteTask(taskId), taskId,
+            clearOnOk: true, onOk: () => HandleTaskDone(taskId));
+    }
+
+    /// Snoozes the active task in Task using one of the 4 allowed presets. Never blocks the UI thread.
+    public Task SnoozeActiveTaskAsync(string preset)
+    {
+        if (ActiveTask is not { } task || !TaskProtocol.IsValidSnoozePreset(preset)) return Task.CompletedTask;
+        var (taskId, title) = (task.TaskId, task.Title);
+        return SendActiveTaskActionAsync("snooze-task", TaskProtocol.SnoozeTask(taskId, preset), taskId,
+            clearOnOk: true, onOk: () =>
+            {
+                if ((ActiveTask == null || ActiveTask.TaskId == taskId) && _hotkeys?.IsQuietInFront() != true)
+                    PromptNextStepNote(taskId, title, afterSnooze: true);
+            });
+    }
+
+    /// Extends the ended active task timer in Task. Never blocks the UI thread.
+    public Task KeepGoingActiveTaskAsync()
+    {
+        if (ActiveTask is not { } task) return Task.CompletedTask;
+        return SendActiveTaskActionAsync("keep-going", TaskProtocol.KeepGoing(task.TaskId), task.TaskId, clearOnOk: false);
+    }
+
+    /// Opens the single "Next step" prompt for the currently active task.
+    public void PromptActiveTaskNote()
+    {
+        if (ActiveTask is not { } task) return;
+        PromptNextStepNote(task.TaskId, task.Title, afterSnooze: false, initialNote: task.NextStep);
+    }
+
+    /// Opens or replaces the single TaskNoteWindow instance (never stacks).
+    public void PromptNextStepNote(string taskId, string title, bool afterSnooze = false, string? initialNote = null)
+    {
+        if (Quitting || !Settings.Current.AllowTaskOpenViews) return;
+        if (_taskNote == null)
+        {
+            var note = new TaskNoteWindow((id, text) => _ = AddTaskNoteAsync(id, text));
+            note.Closed += (_, _) => { if (ReferenceEquals(_taskNote, note)) _taskNote = null; };
+            _taskNote = note;
+        }
+        _taskNote.ShowPrompt(taskId, title, afterSnooze, initialNote);
+    }
+
+    /// Sends a 1-line next-step note to Task. Blank notes are ignored cleanly.
+    public async Task AddTaskNoteAsync(string taskId, string text)
+    {
+        if (Quitting || !Settings.Current.AllowTaskOpenViews) return;
+        if (TaskProtocol.CleanNote(text) is not { } cleaned) return;
+        if (TaskLinks.NormalizeId(taskId) is not { } id) return;
+        var result = await _taskClient.SendAsync(TaskProtocol.AddNote(id, cleaned));
+        if (Quitting || !Settings.Current.AllowTaskOpenViews) return;
+        if (result.Status == TaskCallStatus.Ok)
+        {
+            if (ActiveTask is { } cur && cur.TaskId == id)
+                SetActiveTask(cur with { NextStep = cleaned });
+            Tell("Saved next step.");
+            return;
+        }
+        Store.Log($"task pipe: add-note for {id[..8]} -> {result.Status}" + (result.Error != null ? $" ({result.Error})" : ""));
+        var toast = result.Status switch
+        {
+            TaskCallStatus.NotRunning => "Task isn't running.",
+            TaskCallStatus.NoAnswer => "Task didn't answer.",
+            TaskCallStatus.VersionMismatch => "Update Task or Focus.",
+            TaskCallStatus.Failed => "Couldn't save next step.",
+            _ => null,
+        };
+        if (toast != null) Tell(toast);
+    }
+
+    /// Creates a task in Task directly into Active (Step 2c) and links the returned task ID to ws.
+    /// Never steals focus; shows a quiet toast on the view's host window (or Tell fallback).
+    public async Task CreateTaskFromViewAsync(Workspace ws, TaskCreateDraft draft)
+    {
+        if (Quitting || !Settings.Current.AllowTaskOpenViews) return;
+        var payload = TaskProtocol.CreateTask(draft.Title, draft.MailEntryId, draft.Source);
+        var res = await _taskClient.SendAsync(payload);
+        if (Quitting || !Settings.Current.AllowTaskOpenViews) return;
+        var hasView = Views.Contains(ws);
+        var linked = false;
+        if (res.Status == TaskCallStatus.Ok)
+        {
+            if (res.TaskId is { } taskId && hasView && TaskLinks.Link(Views, ws, taskId))
+            {
+                linked = true;
+                Save();
+                ActiveTaskChanged?.Invoke();
+            }
+            Store.Log($"task pipe: create-task ({draft.Source}) -> {res.Result}" +
+                (res.TaskId is { Length: >= 8 } id ? $" ({id[..8]})" : ""));
+        }
+        else
+        {
+            Store.Log($"task pipe: create-task ({draft.Source}) -> {res.Status}" +
+                (res.Error != null ? $" ({res.Error})" : ""));
+        }
+        var toast = TaskCreateRules.ToastFor(res, linked);
+        if (toast == null) return;
+        if (hasView && HostWindowOf(ws) is { IsVisible: true } host)
+            host.ShowToast(toast);
+        else
+            Tell(toast);
+    }
+
+    async Task SendActiveTaskActionAsync(string op, byte[] payload, string taskId, bool clearOnOk, Action? onOk = null)
+    {
+        if (Quitting || !Settings.Current.AllowTaskOpenViews || _taskActionInFlight) return;
+        var startedSeq = _activeTaskSeq;
+        _taskActionInFlight = true;
+        TaskCallResult result;
+        try
+        {
+            result = await _taskClient.SendAsync(payload);
+        }
+        finally
+        {
+            _taskActionInFlight = false;
+        }
+        if (Quitting || !Settings.Current.AllowTaskOpenViews) return;
+        if (result.Status == TaskCallStatus.Ok)
+        {
+            if (clearOnOk && ActiveTask?.TaskId == taskId)
+                SetActiveTask(null);
+            onOk?.Invoke();
+            return;
+        }
+        if (_activeTaskSeq != startedSeq) return;
+        Store.Log($"task pipe: {op} for {taskId[..8]} -> {result.Status}" + (result.Error != null ? $" ({result.Error})" : ""));
+        var outcome = ActiveTaskState.Outcome(result, clearOnOk);
+        if (outcome.ClearActive && ActiveTask?.TaskId == taskId)
+            SetActiveTask(null);
+        if (outcome.Toast != null)
+            Tell(outcome.Toast);
+    }
+
+    byte[]? HandleIncomingTaskDone(TaskDoneRequest req, long arrivedAt)
+    {
+        var now = Environment.TickCount64;
+        if (TaskPipeServer.IsLate(arrivedAt, now))
+        {
+            Store.Log($"task pipe: dropped late task-done ({now - arrivedAt} ms)");
+            return null;
+        }
+        if (Quitting) return TaskProtocol.Failed(TaskError.Quitting);
+        if (!Settings.Current.AllowTaskOpenViews) return null;
+        HandleTaskDone(req.TaskId);
+        return TaskProtocol.Ok();
+    }
+
+    void HandleTaskDone(string taskId)
+    {
+        if (ActiveTask?.TaskId == taskId)
+            SetActiveTask(null);
+        var now = Environment.TickCount64;
+        if (_lastDoneTidy is { } prev && prev.TaskId == taskId && now - prev.AtMs < 15_000)
+            return;
+        var ws = TaskLinks.Unlink(Views, taskId);
+        if (ws == null) return;
+        Save();
+        ActiveTaskChanged?.Invoke();
+        Action? toastAction = null;
+        if (TaskLinks.ShouldOfferTidyUp(ws.LinkedTasks.Count, Views.Count, _hotkeys?.IsQuietInFront() == true))
+        {
+            var host = HostWindowOf(ws) is { IsVisible: true } visible
+                ? visible
+                : _recent.Select(HostWindowOf).FirstOrDefault(h => h is { IsVisible: true });
+            if (host != null)
+            {
+                toastAction = () => CloseViewNow(ws);
+                host.ShowToast(
+                    $"Task done — tidy up “{ws.Name}”?",
+                    "Close view", toastAction,
+                    second: CanPark(ws) ? ("Park view", () => Park(ws)) : null);
+            }
+        }
+        _lastDoneTidy = (taskId, ws.Id, now, toastAction);
+        Store.Log($"task pipe: task-done unlinked {taskId[..8]} from \"{ws.Name}\"");
+    }
+
+    byte[]? HandleTaskReopened(TaskReopenedRequest req, long arrivedAt)
+    {
+        var now = Environment.TickCount64;
+        if (TaskPipeServer.IsLate(arrivedAt, now))
+        {
+            Store.Log($"task pipe: dropped late task-reopened ({now - arrivedAt} ms)");
+            return null;
+        }
+        if (Quitting) return TaskProtocol.Failed(TaskError.Quitting);
+        if (!Settings.Current.AllowTaskOpenViews) return null;
+        if (_lastDoneTidy is { } prev && prev.TaskId == req.TaskId)
+        {
+            _lastDoneTidy = null;
+            if (prev.ToastAction != null)
+                foreach (var w in AllWindows)
+                    w.HideToast(prev.ToastAction);
+            if (Views.FirstOrDefault(v => v.Id == prev.ViewId) is { } ws)
+            {
+                TaskLinks.Link(Views, ws, req.TaskId);
+                Save();
+                ActiveTaskChanged?.Invoke();
+                Store.Log($"task pipe: task-reopened restored {req.TaskId[..8]} to \"{ws.Name}\"");
+            }
+        }
+        return TaskProtocol.Ok();
+    }
+
+    /// Best-effort theme sync from Task (Step 2d): applies and saves without echoing back to Task.
+    byte[]? HandleSetTheme(SetThemeRequest req, long arrivedAt)
+    {
+        var now = Environment.TickCount64;
+        if (TaskPipeServer.IsLate(arrivedAt, now))
+        {
+            Store.Log($"task pipe: dropped late set-theme ({now - arrivedAt} ms)");
+            return null;
+        }
+        if (Quitting) return TaskProtocol.Failed(TaskError.Quitting);
+        if (!Settings.Current.AllowTaskOpenViews) return null;
+        if (Settings.Current.Appearance != req.Appearance)
+        {
+            Settings.Current.Appearance = req.Appearance;
+            Theme.Apply();
+            Settings.Current.Save();
+            Store.Log($"task pipe: set-theme -> {req.Appearance}");
+        }
+        return TaskProtocol.Ok();
+    }
+
+    /// Best-effort theme sync to Task (Step 2d). Called ONLY when the user explicitly changes Appearance
+    /// in SettingsWindow.Look_Checked (never from Theme.Changed, UserPreferenceChanged, HighContrast, startup, or ReadLateMerged).
+    public void NotifyThemeChanged(Appearance appearance)
+    {
+        if (!Settings.Current.AllowTaskOpenViews || Quitting) return;
+        _ = _taskClient.SendAsync(TaskProtocol.SetTheme(appearance));
     }
 
     byte[]? HandleTaskRequest(TaskRequest req, long arrivedAt)
@@ -121,6 +419,7 @@ public sealed partial class ViewManager
         var ws = AddWorkspace(req.Title, namedFromTask: true);
         TaskLinks.Link(Views, ws, req.TaskId);
         Save();
+        ActiveTaskChanged?.Invoke();
         Open(ws, "task");
         OnTaskViewLinked(ws, req);
     }
@@ -130,6 +429,7 @@ public sealed partial class ViewManager
         if (Quitting || !Views.Contains(ws)) return;
         TaskLinks.Link(Views, ws, req.TaskId);
         Save();
+        ActiveTaskChanged?.Invoke();
         Open(ws, "task");
         OnTaskViewLinked(ws, req);
     }
@@ -146,6 +446,7 @@ public sealed partial class ViewManager
         if (ws.LinkedTasks.Count == 0) return;
         TaskLinks.ForgetAll(ws);
         Save();
+        ActiveTaskChanged?.Invoke();
         Store.Log($"task pipe: forgot linked tasks for \"{ws.Name}\"");
     }
 }

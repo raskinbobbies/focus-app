@@ -36,6 +36,7 @@ public sealed class Hotkeys : IDisposable
     public const int Overview = HotkeyIds.Overview;
     const uint VK_Q = 0x51;
     bool _overviewOn;
+    SwitcherShortcut _switcherShortcut;
 
     const int WM_HOTKEY = 0x0312, WM_INPUTLANGCHANGE = 0x0051, HSHELL_LANGUAGE = 8;
     const uint MOD_ALT = 0x1, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_NOREPEAT = 0x4000;
@@ -71,15 +72,19 @@ public sealed class Hotkeys : IDisposable
     /// Whether Windows gave Focus this hotkey (not another app's, not given up for AltGr). For Settings' key list.
     public bool IsRegistered(int id) => _registered.ContainsKey(id);
 
+    /// True while the configured Quick Switcher shortcut is enabled but held by another app.
+    public bool SwitcherConflict => _switcherShortcut != SwitcherShortcut.Off && _missing.Any(m => m.Id == HotkeyIds.Switcher);
+
     readonly Func<IReadOnlyDictionary<IntPtr, uint>> _heldPids;
     /// Runs only while the name of the window in front can't be read: looks again until it can, as no
     /// foreground change may come. Each look is a handle, a pid and the process list.
     readonly System.Windows.Threading.DispatcherTimer _again = new() { Interval = TimeSpan.FromMilliseconds(ExeNameCache.MaxAgeMs) };
 
     /// heldPids: the windows Focus holds, with their saved pids (HandsOff.Look).
-    public Hotkeys(Func<IReadOnlyDictionary<IntPtr, uint>> heldPids)
+    public Hotkeys(Func<IReadOnlyDictionary<IntPtr, uint>> heldPids, SwitcherShortcut switcherShortcut = SwitcherShortcut.CtrlAltSpace)
     {
         _heldPids = heldPids;
+        _switcherShortcut = switcherShortcut;
         _again.Tick += (_, _) => CheckLayout(Native.GetForegroundWindow());
         // HWND_MESSAGE: a message-only window, never shown and not in any window list.
         _window = new HwndSource(new HwndSourceParameters("Focus hotkeys") { ParentWindow = new IntPtr(-3), Width = 0, Height = 0 });
@@ -94,10 +99,14 @@ public sealed class Hotkeys : IDisposable
     /// The installed layouts CheckDigits last looked at.
     HashSet<IntPtr>? _digitLayouts;
 
-    /// The Ctrl+Alt hotkeys AltGr may type with: the digits, Space (the search) and G (a glitch report).
-    static readonly (int Id, uint Vk, string Name)[] AltGrKeys =
-        [.. Enumerable.Range(0, 10).Select(d => (DigitBase + d, VK_0 + (uint)d, $"Ctrl+Alt+{d}")),
-            (Switcher, VK_SPACE, "Ctrl+Alt+Space"), (Glitch, VK_G, "Ctrl+Alt+G")];
+    /// The Ctrl+Alt hotkeys AltGr may type with: the digits, the active quick-switcher key (if any), and G (a glitch report).
+    IEnumerable<(int Id, uint Vk, string Name)> AltGrKeys()
+    {
+        for (var d = 0; d < 10; d++) yield return (DigitBase + d, VK_0 + (uint)d, $"Ctrl+Alt+{d}");
+        if (SwitcherShortcutRule.Key(_switcherShortcut) is { Vk: > 0, Label: { } label } k)
+            yield return (Switcher, k.Vk, label);
+        yield return (Glitch, VK_G, "Ctrl+Alt+G");
+    }
 
     /// Each of AltGrKeys whose AltGr combination types nothing in any installed layout (HotkeyDigits.Blocks). Cheap
     /// when the installed layouts haven't changed. Not while quiet: looked at when the keys come back.
@@ -108,21 +117,22 @@ public sealed class Hotkeys : IDisposable
         var start = _digitLayouts == null;
         if (_digitLayouts != null && _digitLayouts.SetEquals(layouts)) return;
         _digitLayouts = layouts.ToHashSet();
+        var keys = AltGrKeys().ToArray();
         var typed = new Dictionary<uint, (IntPtr Layout, string Text)>();
-        foreach (var k in AltGrKeys)
+        foreach (var k in keys)
             if (layouts.Select(l => (Layout: l, Text: AltGrTypes(k.Vk, l))).FirstOrDefault(x => HotkeyDigits.Blocks(k.Vk, x.Text)) is { Text: { } t } x)
                 typed[k.Vk] = (x.Layout, t);
-        var taken = AltGrKeys.Where(k => _registered.ContainsKey(k.Id) || _missing.Any(m => m.Id == k.Id)).Select(k => k.Vk).ToHashSet();
-        var (giveUp, take) = HotkeyDigits.Plan(AltGrKeys.Select(k => k.Vk), taken, typed.ContainsKey);
-        foreach (var k in AltGrKeys.Where(k => giveUp.Contains(k.Vk)))
+        var taken = keys.Where(k => _registered.ContainsKey(k.Id) || _missing.Any(m => m.Id == k.Id)).Select(k => k.Vk).ToHashSet();
+        var (giveUp, take) = HotkeyDigits.Plan(keys.Select(k => k.Vk), taken, typed.ContainsKey);
+        foreach (var k in keys.Where(k => giveUp.Contains(k.Vk)))
         {
             if (_registered.Remove(k.Id)) UnregisterHotKey(_window.Handle, k.Id);
             _missing.RemoveAll(m => m.Id == k.Id);
         }
-        foreach (var k in AltGrKeys)
+        foreach (var k in keys)
             if (typed.TryGetValue(k.Vk, out var t) && (start || giveUp.Contains(k.Vk)))
                 Store.Log($"hotkey {k.Name} not registered: AltGr+{k.Name[9..]} types \"{t.Text}\" in keyboard layout {t.Layout.ToInt64():X}");
-        foreach (var k in AltGrKeys.Where(k => take.Contains(k.Vk)))
+        foreach (var k in keys.Where(k => take.Contains(k.Vk)))
             if (Register(k.Id, k.Vk, k.Name) && !start)
                 Store.Log($"hotkey {k.Name} registered: AltGr+{k.Name[9..]} types nothing in the keyboard layouts installed now");
     }
@@ -262,6 +272,37 @@ public sealed class Hotkeys : IDisposable
     {
         _overviewOn = on;
         CheckLayout(Native.GetForegroundWindow());
+    }
+
+    /// Settings → Quick switcher shortcut changed (or was read): unregisters any existing switcher key,
+    /// removes it from _missing and _quieted so Focus never fights another app for the old key, and registers
+    /// the new key if enabled, not quiet, and not blocked by AltGr.
+    public void SetSwitcherShortcut(SwitcherShortcut shortcut)
+    {
+        if (_window.IsDisposed) return;
+        var same = shortcut == _switcherShortcut;
+        _switcherShortcut = shortcut;
+        if (same && (shortcut == SwitcherShortcut.Off
+            || _registered.ContainsKey(HotkeyIds.Switcher)
+            || _missing.Any(m => m.Id == HotkeyIds.Switcher)
+            || _quieted.Any(q => q.Id == HotkeyIds.Switcher)))
+            return;
+        if (_registered.Remove(HotkeyIds.Switcher)) UnregisterHotKey(_window.Handle, HotkeyIds.Switcher);
+        _missing.RemoveAll(m => m.Id == HotkeyIds.Switcher);
+        _quieted.RemoveAll(q => q.Id == HotkeyIds.Switcher);
+        if (SwitcherShortcutRule.Key(shortcut) is not { Vk: > 0, Label: { } label } k) return;
+        var layouts = InstalledLayouts();
+        if (layouts.Select(l => (Layout: l, Text: AltGrTypes(k.Vk, l))).FirstOrDefault(x => HotkeyDigits.Blocks(k.Vk, x.Text)) is { Text: { } t } blocked)
+        {
+            Store.Log($"hotkey {label} not registered: AltGr+{label[9..]} types \"{t}\" in keyboard layout {blocked.Layout.ToInt64():X}");
+            return;
+        }
+        if (_quiet)
+        {
+            _quieted.Add((HotkeyIds.Switcher, k.Vk, MOD_CONTROL | MOD_ALT, label));
+            return;
+        }
+        Register(HotkeyIds.Switcher, k.Vk, label);
     }
 
     /// Registers Alt+Q (Register: logged once, retried while another app has it) or gives it up, retry included.

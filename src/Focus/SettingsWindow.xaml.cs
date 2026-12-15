@@ -134,6 +134,7 @@ public partial class SettingsWindow : Window
         var s = Settings.Current;
         _loading = true;
         foreach (var r in Looks.Children.OfType<RadioButton>()) r.IsChecked = (Appearance)r.Tag == s.Appearance;
+        foreach (var r in SwitcherKey.Children.OfType<RadioButton>()) r.IsChecked = (SwitcherShortcut)r.Tag == s.SwitcherShortcut;
         foreach (var r in Positions.Children.OfType<RadioButton>()) r.IsChecked = (StripEdge)r.Tag == s.StripPosition;
         foreach (var r in Areas.Children.OfType<RadioButton>()) r.IsChecked = (TabArea)r.Tag == s.NewTabArea;
         (WebInBrowser.IsEnabled && !s.BuiltInWebTabs ? WebInBrowser : WebBuiltIn).IsChecked = true;
@@ -157,7 +158,13 @@ public partial class SettingsWindow : Window
         OutlookCategories.IsChecked = s.ChangeOutlookCategories;
         Startup.IsChecked = StartWithWindows.IsOn();
         // Only the global keys Focus holds now (ShortcutList); read again on a late read of settings.json.
-        Keys.ItemsSource = ShortcutList.Build(_views.HotkeyRegistered, s.OverviewShortcut);
+        ShowKeys();
+    }
+
+    void ShowKeys()
+    {
+        var s = Settings.Current;
+        Keys.ItemsSource = ShortcutList.Build(_views.HotkeyRegistered, s.OverviewShortcut, s.SwitcherShortcut, _views.SwitcherConflict);
     }
 
     /// The pages, in Nav's order: Nav's selected item shows its page and hides the rest.
@@ -328,6 +335,14 @@ public partial class SettingsWindow : Window
         Settings.Current.Appearance = look;
         Theme.Apply();
         Persist();
+        _views.NotifyThemeChanged(look);
+    }
+
+    void SwitcherKey_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading || sender is not RadioButton { Tag: SwitcherShortcut shortcut }) return;
+        if (!_views.SetSwitcherShortcut(shortcut)) Say("Couldn't save settings. This change lasts until Focus quits.");
+        ShowKeys();
     }
 
     void Edge_Checked(object sender, RoutedEventArgs e)

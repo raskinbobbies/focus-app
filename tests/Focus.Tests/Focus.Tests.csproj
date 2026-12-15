@@ -76,10 +76,14 @@
     <Compile Include="..\..\src\Focus\TabSearch.cs" Link="Rules\TabSearch.cs" />
     <Compile Include="..\..\src\Focus\SortRules.cs" Link="Rules\SortRules.cs" />
     <Compile Include="..\..\src\Focus\Browser\*.cs" Link="Rules\%(Filename).cs" />
+    <Compile Include="..\..\src\Focus\Tasks\ActiveTaskDisplay.cs" Link="Rules\ActiveTaskDisplay.cs" />
+    <Compile Include="..\..\src\Focus\Tasks\ActiveTaskState.cs" Link="Rules\ActiveTaskState.cs" />
     <Compile Include="..\..\src\Focus\Tasks\TaskProtocol.cs" Link="Rules\TaskProtocol.cs" />
+    <Compile Include="..\..\src\Focus\Tasks\TaskCreateRules.cs" Link="Rules\TaskCreateRules.cs" />
     <Compile Include="..\..\src\Focus\Tasks\TaskLinks.cs" Link="Rules\TaskLinks.cs" />
     <Compile Include="..\..\src\Focus\Tasks\TaskMailRules.cs" Link="Rules\TaskMailRules.cs" />
     <Compile Include="..\..\src\Focus\Tasks\TaskPipeServer.cs" Link="Rules\TaskPipeServer.cs" />
+    <Compile Include="..\..\src\Focus\Tasks\TaskPipeClient.cs" Link="Rules\TaskPipeClient.cs" />
     <Compile Include="..\..\src\Focus\PlacementRules.cs" Link="Rules\PlacementRules.cs" />
     <Compile Include="..\..\src\Focus\MailAutoHide.cs" Link="Rules\MailAutoHide.cs" />
     <Compile Include="..\..\src\Focus\Outlook\MailIdRule.cs" Link="Rules\MailIdRule.cs" />

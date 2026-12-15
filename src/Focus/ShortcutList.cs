@@ -12,11 +12,21 @@ public sealed record ShortcutGroup(string Name, IReadOnlyList<ShortcutRow> Rows)
 public static class ShortcutList
 {
     /// The groups, in the order shown. A group with no lines is left out.
-    public static IReadOnlyList<ShortcutGroup> Build(Func<int, bool> registered, bool overviewShortcut)
+    public static IReadOnlyList<ShortcutGroup> Build(
+        Func<int, bool> registered,
+        bool overviewShortcut,
+        SwitcherShortcut switcherShortcut = SwitcherShortcut.CtrlAltSpace,
+        bool switcherConflict = false)
     {
         var global = new List<ShortcutRow>();
         if (registered(HotkeyIds.CycleNext)) global.Add(new("Alt+`", "Switch to the view you used last. Keep Alt down and press ` again to go further; Alt+Shift+` goes back."));
-        if (registered(HotkeyIds.Switcher)) global.Add(new("Ctrl+Alt+Space", "Search every view and tab."));
+        if (SwitcherShortcutRule.Key(switcherShortcut).Label is { } switcherLabel)
+        {
+            if (registered(HotkeyIds.Switcher))
+                global.Add(new(switcherLabel, "Search every view and tab."));
+            else if (switcherConflict)
+                global.Add(new(switcherLabel, $"{switcherLabel} is in use by another app — pick another shortcut above."));
+        }
         var digits = Enumerable.Range(1, 9).Where(d => registered(HotkeyIds.DigitBase + d)).ToList();
         if (digits.Count > 0) global.Add(new(Digits(digits), "Go to that view."));
         if (registered(HotkeyIds.DigitBase)) global.Add(new("Ctrl+Alt+0", "Show all windows."));

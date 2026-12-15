@@ -16,6 +16,8 @@ public partial class EmailPanel : TabListBase
     public event Action<OutlookMail>? MailOpenRequested;
     /// Right-click → Remove from view on a tagged email.
     public event Action<OutlookMail>? MailRemoveRequested;
+    /// Right-click → Make this a task on a tagged email (Step 2c).
+    public event Action<OutlookMail>? MailMakeTaskRequested;
 
     /// The "Settings" link on the categories-off note was clicked.
     public event Action? SettingsAsked;
@@ -117,6 +119,13 @@ public partial class EmailPanel : TabListBase
                 : System.Windows.Controls.Primitives.PlacementMode.Bottom,
         };
         menu.Items.Add(remove);
+        if (Settings.Current.AllowTaskOpenViews)
+        {
+            var ws = Workspace;
+            var makeTask = new MenuItem { Header = "Make this a task" };
+            makeTask.Click += (_, _) => { if (Workspace == ws) MailMakeTaskRequested?.Invoke(r.Mail); };
+            menu.Items.Add(makeTask);
+        }
         menu.IsOpen = true;
         if (MailRuleItems is { } more) AddRuleItems(menu, more(r.Mail));
     }

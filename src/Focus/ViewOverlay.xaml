@@ -37,6 +37,8 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <Border x:Name="ViewsHalf" Style="{StaticResource Half}" CornerRadius="18,0,0,18" Padding="14,0,10,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -86,6 +88,17 @@
                         Width="36" ToolTip="Overview of all views (Alt+Q)" AutomationProperties.Name="Overview">
                     <TextBlock Text="&#xE80A;" FontFamily="{StaticResource Glyphs}" FontSize="14" Foreground="{DynamicResource Muted}"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </local:SearchSection>
+                <Rectangle x:Name="TaskSep" Grid.Column="7" Width="1" Margin="0,9" Fill="{DynamicResource Stroke}" Visibility="Collapsed"/>
+                <!-- Active task timer chip (Step 2a-2): shown only while a task is running or ended. -->
+                <local:SearchSection x:Name="TaskHalf" Grid.Column="8" Style="{StaticResource Half}" CornerRadius="0,18,18,0"
+                        MinWidth="72" Padding="10,0,12,0" Visibility="Collapsed" ToolTip="Active task"
+                        AutomationProperties.Name="Active task">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Ellipse Width="8" Height="8" Fill="{DynamicResource Accent}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TaskChipTimer" FontSize="13" FontWeight="SemiBold"
+                                   Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
+                    </StackPanel>
                 </local:SearchSection>
             </Grid>
         </Border>

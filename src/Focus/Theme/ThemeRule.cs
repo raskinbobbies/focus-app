@@ -38,4 +38,24 @@ public static class ThemeRule
     public static Appearance Parse(string? name) =>
         name != null && !int.TryParse(name, out _) && Enum.TryParse<Appearance>(name, ignoreCase: true, out var a) && Enum.IsDefined(a)
             ? a : Appearance.MatchWindows;
+
+    /// Canonical wire name for the Task ↔ Focus set-theme message (Step 2d).
+    public static string ToWireTheme(Appearance setting) => setting switch
+    {
+        Appearance.Light => "light",
+        Appearance.Dark => "dark",
+        _ => "system",
+    };
+
+    /// Parses a canonical lowercase wire theme name ("system" | "light" | "dark").
+    public static bool TryParseWireTheme(string? wire, out Appearance setting)
+    {
+        switch (wire)
+        {
+            case "system": setting = Appearance.MatchWindows; return true;
+            case "light": setting = Appearance.Light; return true;
+            case "dark": setting = Appearance.Dark; return true;
+            default: setting = default; return false;
+        }
+    }
 }
