@@ -50,7 +50,7 @@ public partial class ViewWindow : Window, IViewHost
         ClosedPane.OpenRequested += c => { if (_ws != null) _views.Reopen(_ws, c, start: true); };
         ClosedPane.RemoveRequested += c => { if (_ws?.Tabs.Contains(c) == true) CloseTab(_ws, c); };
         // The content area shrinks when a tab strip or the rail shows, or the window resizes.
-        Host.SizeChanged += (_, _) => PositionActiveWindow();
+        Host.SizeChanged += (_, _) => { if (!_suppressHostResize) PositionActiveWindow(); };
         TopSlot.Content = _top;
         BottomSlot.Content = _bottom;
         InitSidebar(); // the left area lives in an overlay window (ViewWindow.Sidebar.cs)
@@ -306,8 +306,10 @@ public partial class ViewWindow : Window, IViewHost
         Emails.SetMail(_views.MailOf(next), _views.NewMailOf(next)); // the last list at once, then a fresh one
         ShowNewMail();
         _views.RefreshMail(next); // at most every 10 s per view, so flicking through views doesn't queue lists
+        var chromeBefore = (AddressBar.Visibility, TaskBar.Visibility);
         AddressBar.Visibility = Visibility.Collapsed; // Activate shows it again for a web tab
         RefreshTaskBar();
+        if (chromeBefore != (AddressBar.Visibility, TaskBar.Visibility)) FlushChromeLayout();
         // Never a popped-out tab (Decision 19): those show as their own windows, below.
         var show = next.ActiveTab is { } a && next.Tabs.Contains(a) && !IsPopped(a) ? a : null;
         // No active tab (after a restart): the focused pane's first, so the saved focus and every pane's tab stay.
@@ -396,7 +398,7 @@ public partial class ViewWindow : Window, IViewHost
     /// Open or raise this window. Hidden (✕, to the tray) while its monitor went away: placed again as at start, on
     /// the primary monitor (PlacementRules.ReplaceOnShow). Done once shown, so its maximised state changes as a shown
     /// window's does; it is off every screen until then.
-    public void ShowView()
+    public void ShowView(bool place = true)
     {
         var wasHidden = !IsVisible && _hwnd != IntPtr.Zero;
         Show();
@@ -408,7 +410,7 @@ public partial class ViewWindow : Window, IViewHost
             if (p.Maximized) WindowState = WindowState.Normal; // its restored place is off screen too
             ApplyPlacement(p); // maximised again there if it was
         }
-        BringToFront();
+        BringToFront(place);
     }
 
     /// ✕: hide its app windows, freeze its pages, hide the window. It stays alive
@@ -540,10 +542,15 @@ public partial class ViewWindow : Window, IViewHost
     bool _noKeyboard;
 
     // A dropped email is always visible: Select opens the email panel.
+    // The host window comes up first (no placing of the previous tab), then Select places and foregrounds the new tab
+    // in one pass: no second PositionActiveWindow, no foreground bounce Outlook -> Focus -> Outlook.
     void IViewHost.ShowAdded(Workspace target, WindowTab tab, string cause)
     {
+        if (target != _ws) SwitchTo(target, cause);
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        if (!IsVisible) Show();
+        Activate();
         Select(tab, cause: cause);
-        BringToFront();
     }
 
     void IViewHost.TabGone(Workspace ws, TabBase tab)
@@ -1128,6 +1135,20 @@ public partial class ViewWindow : Window, IViewHost
     bool ShownHere(TabBase t) =>
         _ws != null ? ShownRules.Shows(ShownLayout(), _ws.FocusedPane, _active, _ws.PaneShown, t) : t == _active;
 
+    // Set while FlushChromeLayout runs layout: Host.SizeChanged must not re-place the window mid-flush; the caller
+    // places once right after, with the measured Host.
+    bool _suppressHostResize;
+
+    /// The address bar or task bar just showed or hid: run layout now so Host's size is current for the placement that
+    /// follows, not 16 ms later by a second resize of the attached window.
+    void FlushChromeLayout()
+    {
+        if (!IsLoaded || !IsVisible) return;
+        _suppressHostResize = true;
+        try { UpdateLayout(); }
+        finally { _suppressHostResize = false; }
+    }
+
     void Activate(TabBase tab)
     {
         if (_reselecting) return;
@@ -1165,7 +1186,11 @@ public partial class ViewWindow : Window, IViewHost
                 _ = ShowWeb(w);
                 break;
             case WindowTab win:
-                AddressBar.Visibility = Visibility.Collapsed;
+                if (AddressBar.Visibility != Visibility.Collapsed)
+                {
+                    AddressBar.Visibility = Visibility.Collapsed;
+                    FlushChromeLayout();
+                }
                 win.RefreshTitle();
                 PositionActiveWindow(activate: true, focusedOnly: true);
                 break;
@@ -2723,11 +2748,12 @@ public partial class ViewWindow : Window, IViewHost
         if (ToastBar.Visibility != Visibility.Visible) ShowToast(text, duration: TimeSpan.FromSeconds(2));
     }
 
-    void BringToFront()
+    // place false: the caller selects a tab next, which places and foregrounds it (ShowAdded).
+    void BringToFront(bool place = true)
     {
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
-        PositionActiveWindow(activate: true);
+        if (place) PositionActiveWindow(activate: true);
     }
 
     // ───────────── Keyboard + shutdown ─────────────

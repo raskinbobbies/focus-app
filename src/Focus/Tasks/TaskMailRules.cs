@@ -24,6 +24,13 @@ public readonly record struct ExistingMailTab<TView, TLive, TClosed>(
 /// No WPF/COM dependency so Focus.Tests compiles this directly; TaskMailRules.Views.cs adds the Workspace overload.
 public static partial class TaskMailRules
 {
+    /// How many times a just-opened Outlook inspector is polled for its title (~2.15 s in all).
+    public const int TitlePollAttempts = 30;
+
+    /// The wait before title poll number attempt (0-based): quick at first so Focus attaches the inspector as soon as
+    /// Outlook titles it, then slower. 10 x 15 ms + 20 x 100 ms = 2150 ms, the old 20 x 100 ms plus a little.
+    public static int TitlePollDelayMs(int attempt) => attempt < 10 ? 15 : 100;
+
     /// Searches all views for an existing live or greyed email tab matching entryId (case-insensitive).
     /// Live tabs take precedence over greyed tabs, and target takes precedence over other views within each tier.
     public static ExistingMailTab<TView, TLive, TClosed> FindExistingMailTab<TView, TLive, TClosed>(

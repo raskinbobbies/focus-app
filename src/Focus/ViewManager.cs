@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Interop;
@@ -313,7 +313,8 @@ public sealed partial class ViewManager
     /// view's own window opens. Makes the window the first time. Null once Quit or a logoff has given
     /// the windows back: no window may take tabs then.
     /// cause: why, for debug.log, when it isn't just to see the view.
-    public ViewWindow? Open(Workspace ws, string? cause = null)
+    /// positionActive false: the caller selects a tab next (ShowAdded), so the window's current tab isn't placed first.
+    public ViewWindow? Open(Workspace ws, string? cause = null, bool positionActive = true)
     {
         // A deleted view (e.g. picked on the drop strip just before it auto-closed) gets no window:
         // it would never be saved, and windows attached to it would never be given back.
@@ -332,7 +333,7 @@ public sealed partial class ViewManager
             w = _main ??= new ViewWindow(this, ws, shared: true);
             w.SwitchTo(ws, cause);
         }
-        w.ShowView();
+        w.ShowView(positionActive);
         EndShowAll(); // Show all windows ends on picking a view: the others' windows hide again
         // A popped-out view's window made just now can take its windows.
         if (WatchingLate) Application.Current.Dispatcher.BeginInvoke(() => AdoptOpenWindows(), DispatcherPriority.Background);
@@ -1150,7 +1151,8 @@ public sealed partial class ViewManager
             return;
         }
         target.ActiveTab = tab;
-        if (Open(target, cause) is not IViewHost to) return;
+        // positionActive false: ShowAdded selects the new tab next, so the previous one is never placed first.
+        if (Open(target, cause, positionActive: false) is not IViewHost to) return;
         to.ShowAdded(target, tab, cause);
         if (tab.IsEmail && tagEmail) TagEmail(target, tab, existing is { } src && src.Ws != target ? src.Ws : null);
         Focused(target); // if the source view auto-closes, this is the view to stay in front

@@ -261,8 +261,8 @@ public sealed partial class ViewManager
                 hwnd = IntPtr.Zero;
             }
             // The title comes a moment after the window, and an untitled Outlook window isn't taken for an email.
-            for (var i = 0; i < 20 && hwnd != IntPtr.Zero && Native.IsWindow(hwnd) && Native.GetTitle(hwnd).Length == 0; i++)
-                await Task.Delay(100);
+            for (var i = 0; i < TaskMailRules.TitlePollAttempts && hwnd != IntPtr.Zero && Native.IsWindow(hwnd) && Native.GetTitle(hwnd).Length == 0; i++)
+                await Task.Delay(TaskMailRules.TitlePollDelayMs(i));
             if (!Views.Contains(ws)) return;
             if (hwnd == IntPtr.Zero || !Native.IsWindow(hwnd))
             {
@@ -379,8 +379,8 @@ public sealed partial class ViewManager
                 hwnd = IntPtr.Zero;
             }
             // The title comes a moment after the window, and an untitled Outlook window isn't taken for an email.
-            for (var i = 0; i < 20 && hwnd != IntPtr.Zero && Native.IsWindow(hwnd) && Native.GetTitle(hwnd).Length == 0; i++)
-                await Task.Delay(100);
+            for (var i = 0; i < TaskMailRules.TitlePollAttempts && hwnd != IntPtr.Zero && Native.IsWindow(hwnd) && Native.GetTitle(hwnd).Length == 0; i++)
+                await Task.Delay(TaskMailRules.TitlePollDelayMs(i));
             if (Quitting || !Views.Contains(ws)) return;
             if (hwnd == IntPtr.Zero || !Native.IsWindow(hwnd))
             {
