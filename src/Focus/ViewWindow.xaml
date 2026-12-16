@@ -4,7 +4,7 @@
         xmlns:local="clr-namespace:FocusApp"
         Title="Focus" Icon="/Assets/Focus.ico" Width="1280" Height="820" MinWidth="980" MinHeight="400"
         Background="{DynamicResource Content}" Foreground="{DynamicResource Fg}"
-        FontFamily="Segoe UI" FontSize="13">
+        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -23,13 +23,14 @@
             <!-- 4 + 28 + 4: no higher than the tab strip (37.3), so the row keeps its height. -->
             <Grid DockPanel.Dock="Left" Margin="8,4" VerticalAlignment="Center">
                 <Button x:Name="Pill" Foreground="{DynamicResource Fg}" Click="Pill_Click" PreviewMouseLeftButtonDown="Pill_PreviewMouseLeftButtonDown"
-                        ContextMenuOpening="Pill_ContextMenuOpening" KeyboardNavigation.TabIndex="1"
-                        FocusVisualStyle="{StaticResource FocusRingRound}"
+                        ContextMenuOpening="Pill_ContextMenuOpening" PreviewGotKeyboardFocus="Pill_PreviewGotKeyboardFocus"
+                        LostKeyboardFocus="Pill_LostKeyboardFocus" KeyboardNavigation.TabIndex="1"
+                        FocusVisualStyle="{x:Null}"
                         AutomationProperties.Name="{Binding Name, StringFormat='View: {0}'}"
                         AutomationProperties.HelpText="Opens the view menu. Turn the mouse wheel over it to switch views. F2 renames; Shift+F10 for colour and Close view."
                         ToolTip="Views (scroll to switch views, double-click or F2 to rename, right-click for colour and Close view)">
                     <Button.ContextMenu>
-                        <ContextMenu/>
+                        <ContextMenu Closed="PillContextMenu_Closed"/>
                     </Button.ContextMenu>
                     <Button.Template>
                         <ControlTemplate TargetType="Button">

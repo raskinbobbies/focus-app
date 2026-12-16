@@ -77,6 +77,7 @@ public partial class ViewWindow : Window, IViewHost
         // Shown again (opened, or the first show): show the active tab.
         IsVisibleChanged += (_, _) => { if (IsVisible) Resume(); };
         Loaded += (_, _) => Resume();
+        PreviewMouseDown += (_, _) => ClearPillFocusRing();
         _views.ShowingAllChanged += ShowStepOut;
         Closed += (_, _) => _views.ShowingAllChanged -= ShowStepOut;
         // The wheel over the view pill steps through views like the view overlay's views half (ViewWheel). Only
@@ -162,11 +163,13 @@ public partial class ViewWindow : Window, IViewHost
         };
         Activated += (_, _) =>
         {
+            ClearPillFocusRing();
             (_active as WindowTab)?.RefreshTitle();
             // Focus is in front: its active tab goes above any admin window shown behind it.
             if (HoldsAdminWindows()) RaiseShown(); // every pane's shown window
             if (_ws != null) { _views.Focused(_ws); _views.RefreshMail(_ws); } // read/unread may have changed
         };
+        Deactivated += (_, _) => ClearPillFocusRing();
         HwndSource.FromHwnd(_hwnd).AddHook(WndProc);
         RemoveCaption(); // after the hook: it answers the frame change
         InitThumbnails(); // taskbar thumbnail and Peek show the view (ViewWindow.Thumbnail.cs)
@@ -585,6 +588,26 @@ public partial class ViewWindow : Window, IViewHost
     Point _pillPressPos;
     bool _renaming;
     bool _renameByKeyboard;
+    bool _pillKeyboardNav;
+
+    Style? PillFocusRing() => TryFindResource("FocusRingPill") as Style;
+
+    void ClearPillFocusRing()
+    {
+        _pillKeyboardNav = false;
+        Pill.FocusVisualStyle = null;
+    }
+
+    void Pill_PreviewGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        var show = PillFocusRule.ShowRingOnFocus(_pillKeyboardNav);
+        _pillKeyboardNav = false;
+        Pill.FocusVisualStyle = show ? PillFocusRing() : null;
+    }
+
+    void Pill_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => ClearPillFocusRing();
+
+    void PillContextMenu_Closed(object sender, RoutedEventArgs e) => ClearPillFocusRing();
 
     void Pill_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -653,6 +676,7 @@ public partial class ViewWindow : Window, IViewHost
             menu.IsOpen = false;
             BeginRename();
         };
+        menu.Closed += (_, _) => ClearPillFocusRing();
         menu.IsOpen = true;
     }
 
@@ -805,15 +829,12 @@ public partial class ViewWindow : Window, IViewHost
         if (PillFocusRule.HandBackToPill(RenameBox.IsKeyboardFocusWithin)) FocusPillQuietly(PillFocusRule.ShowRing(_renameByKeyboard));
     }
 
-    /// Focus goes back to the pill (not lost to the window), but the ring only draws for a keyboard start. WPF
-    /// builds the ring while Focus() runs, so the style is off for that call and back right after.
+    /// Focus goes back to the pill (not lost to the window), showing the ring only for a keyboard start.
     void FocusPillQuietly(bool showRing)
     {
-        var ring = Pill.FocusVisualStyle;
-        // Back straight after, even if Focus() throws: WPF reads the style while Focus() runs (review-273 F1, F2).
-        if (!showRing) Pill.FocusVisualStyle = null;
-        try { Pill.Focus(); }
-        finally { if (!showRing) Pill.FocusVisualStyle = ring; }
+        _pillKeyboardNav = showRing;
+        Pill.FocusVisualStyle = showRing ? PillFocusRing() : null;
+        Pill.Focus();
     }
 
     void RenameBox_KeyDown(object sender, KeyEventArgs e)
@@ -1435,6 +1456,7 @@ public partial class ViewWindow : Window, IViewHost
             off.Click += (_, _) => HandsOffApp(exe);
             menu.Items.Add(off);
         }
+        menu.Closed += (_, _) => ClearPillFocusRing();
         menu.IsOpen = true;
     }
 
@@ -1768,7 +1790,11 @@ public partial class ViewWindow : Window, IViewHost
     }
 
     long _addMenuClosedAt; // Environment.TickCount64 when the + menu last closed
-    void AddMenu_Closed(object sender, RoutedEventArgs e) => _addMenuClosedAt = Environment.TickCount64;
+    void AddMenu_Closed(object sender, RoutedEventArgs e)
+    {
+        _addMenuClosedAt = Environment.TickCount64;
+        ClearPillFocusRing();
+    }
 
     /// "Add open window…": the window picker. Opened after the + menu has finished closing, so the
     /// closing menu doesn't take the new one (or its keyboard focus) down with it.
@@ -1821,6 +1847,7 @@ public partial class ViewWindow : Window, IViewHost
             menu.Items.Add(item);
         }
         if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "No other windows open", IsEnabled = false });
+        menu.Closed += (_, _) => ClearPillFocusRing();
         menu.IsOpen = true;
     }
 
@@ -2708,6 +2735,8 @@ public partial class ViewWindow : Window, IViewHost
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        var alt = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+        _pillKeyboardNav = PillFocusRule.IsTabNavigation(e.Key == Key.Tab, ctrl, alt);
         if (ctrl && e.Key == Key.T) { NewWebTab(); e.Handled = true; }
         else if (ctrl && e.Key == Key.W && _active != null && _ws != null) { CloseTab(_ws, _active); e.Handled = true; }
         else if (ctrl && e.Key == Key.L && _active is WebTab) { AddressBar.Focus(); AddressBar.SelectAll(); e.Handled = true; }

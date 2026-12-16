@@ -29,6 +29,17 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <!-- For the view pill in TopRow (28 px high inside a 4 px vertical margin): -2 margin stays inside TopRow. -->
+    <Style x:Key="FocusRingPill">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Border Margin="-2" BorderThickness="2" CornerRadius="16" BorderBrush="{DynamicResource Accent}"
+                            SnapsToDevicePixels="True"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
     <!-- Tabs and rows: drawn on the item's own edge, since a tab strip's scroller would clip a ring
          outside it. -->

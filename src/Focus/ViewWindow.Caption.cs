@@ -19,7 +19,7 @@ namespace FocusApp;
 /// treat it as a normal window.
 public partial class ViewWindow
 {
-    const int WM_NCCALCSIZE = 0x0083, WM_NCHITTEST = 0x0084, WM_NCMOUSEMOVE = 0x00A0, WM_NCLBUTTONDOWN = 0x00A1,
+    const int WM_NCCALCSIZE = 0x0083, WM_NCHITTEST = 0x0084, WM_NCACTIVATE = 0x0086, WM_NCMOUSEMOVE = 0x00A0, WM_NCLBUTTONDOWN = 0x00A1,
         WM_NCLBUTTONUP = 0x00A2, WM_NCLBUTTONDBLCLK = 0x00A3, WM_NCMOUSELEAVE = 0x02A2, WM_MOUSEMOVE = 0x0200,
         WM_DPICHANGED = 0x02E0, WM_DISPLAYCHANGE = 0x007E;
     const int HTCLIENT = 1, HTCAPTION = 2, HTLEFT = 10, HTRIGHT = 11, HTTOP = 12, HTTOPLEFT = 13, HTTOPRIGHT = 14,
@@ -33,9 +33,13 @@ public partial class ViewWindow
     readonly ToolTip _maxTip = new() { Placement = PlacementMode.Bottom };
     System.Windows.Threading.DispatcherTimer? _maxTipTimer;
 
-    /// Called from OnSourceInitialized after the hook is in: makes Windows ask WM_NCCALCSIZE again.
+    /// Called from OnSourceInitialized after the hook is in: extends the DWM frame 1 px at the top (removing
+    /// Windows 11's 1 px non-client seam while keeping Left/Right/Bottom = 0 for native resize borders) and
+    /// makes Windows ask WM_NCCALCSIZE again.
     void RemoveCaption()
     {
+        var margins = new MARGINS { Left = 0, Right = 0, Top = 1, Bottom = 0 };
+        DwmExtendFrameIntoClientArea(_hwnd, ref margins);
         Native.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0,
             SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
         MaxButton.ToolTip = _maxTip; // for keyboard focus; the pointer opens it in SetMaxHot
@@ -63,6 +67,11 @@ public partial class ViewWindow
                 return true;
             case WM_NCHITTEST:
                 result = (IntPtr)HitTest(lParam);
+                return true;
+            // lParam = -1 updates activation state without repainting the legacy non-client caption border/line
+            // across TopRow (when minimized, let DefWindowProc run normally).
+            case WM_NCACTIVATE when !Native.IsIconic(_hwnd):
+                result = DefWindowProc(_hwnd, WM_NCACTIVATE, wParam, new IntPtr(-1));
                 return true;
             case WM_NCMOUSEMOVE:
                 SetMaxHot(wParam.ToInt64() == HTMAXBUTTON);
@@ -253,6 +262,10 @@ public partial class ViewWindow
     [StructLayout(LayoutKind.Sequential)]
     struct APPBARDATA { public int cbSize; public IntPtr hWnd; public uint uCallbackMessage; public uint uEdge; public Native.RECT rc; public IntPtr lParam; }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct MARGINS { public int Left, Right, Top, Bottom; }
+
+    [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS margins);
     [DllImport("user32.dll")] static extern IntPtr DefWindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int index, uint dpi);
     [DllImport("user32.dll")] static extern bool TrackMouseEvent(ref TRACKMOUSEEVENT t);
