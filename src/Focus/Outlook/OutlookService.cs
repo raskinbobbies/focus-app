@@ -307,7 +307,7 @@ public sealed class OutlookService : IDisposable
         Raise(ConnectionChanged, true);
         // After the UI's first lists (posted when it sees ConnectionChanged), so they aren't queued behind it.
         var gen = _sweepGen;
-        var later = new DispatcherTimer(SweepDelay, DispatcherPriority.Background, null, _com);
+        var later = new DispatcherTimer(DispatcherPriority.Background, _com) { Interval = SweepDelay };
         later.Tick += (_, _) => { later.Stop(); if (gen == _sweepGen) StartSweep(); };
         later.Start();
     }
