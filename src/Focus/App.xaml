@@ -83,6 +83,13 @@
                 <DataTrigger Binding="{Binding PoppedOut}" Value="True">
                     <Setter TargetName="Popped" Property="Visibility" Value="Visible"/>
                 </DataTrigger>
+                <!-- A hidden floating popup (e.g. tucked-away email): dimmed so it's obvious whether it's exposed. -->
+                <DataTrigger Binding="{Binding PopHidden}" Value="True">
+                    <Setter TargetName="Title" Property="Opacity" Value="0.6"/>
+                    <Setter TargetName="Icon" Property="Opacity" Value="0.6"/>
+                    <Setter TargetName="Glyph" Property="Opacity" Value="0.6"/>
+                    <Setter TargetName="Popped" Property="Opacity" Value="0.6"/>
+                </DataTrigger>
                 <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
                     <Setter TargetName="GiveBack" Property="Visibility" Value="Visible"/>
                     <Setter TargetName="Close" Property="Visibility" Value="Visible"/>

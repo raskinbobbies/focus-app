@@ -8,20 +8,43 @@ namespace Focus.Tests;
 /// Decision 19: which tabs pop out, where the window goes, and the saved place.
 public class PopOutRuleTests
 {
-    [Fact]
-    public void AnAppWindowCanPopOut() =>
-        Assert.Null(PopOutRule.Refusal(appWindow: true, email: false, released: false, admin: false));
+    [Theory]
+    [InlineData(false)] // a regular app window
+    [InlineData(true)]  // an Outlook email window (floating popup by default)
+    public void AnAppOrEmailWindowCanPopOut(bool email) =>
+        Assert.Null(PopOutRule.Refusal(appWindow: true, email, released: false, admin: false));
 
     [Theory]
     [InlineData(false, false, false)] // a web tab or a closed tab
-    [InlineData(true, true, false)]   // an email item
+    [InlineData(false, true, false)]  // a closed email tab
     [InlineData(true, false, true)]   // already given back
+    [InlineData(true, true, true)]    // email already given back
     public void OnlyHeldAppWindowsPopOut(bool appWindow, bool email, bool released) =>
         Assert.Equal("Only app windows can pop out", PopOutRule.Refusal(appWindow, email, released, admin: false));
 
-    [Fact]
-    public void AnAdminWindowCantPopOutYet() =>
-        Assert.Equal("Admin windows can't pop out yet", PopOutRule.Refusal(appWindow: true, email: false, released: false, admin: true));
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAdminWindowCantPopOutYet(bool email) =>
+        Assert.Equal("Admin windows can't pop out yet", PopOutRule.Refusal(appWindow: true, email, released: false, admin: true));
+
+    [Theory]
+    [InlineData(true, false, true)]   // ordinary Outlook email floats by default
+    [InlineData(true, true, false)]   // elevated/admin email cannot pop out yet
+    [InlineData(false, false, false)] // ordinary non-email app window docks in content area
+    [InlineData(false, true, false)]  // elevated non-email app window
+    public void ShouldFloatByDefault_CoversEmailAndAdmin(bool isEmail, bool admin, bool expected) =>
+        Assert.Equal(expected, PopOutRule.ShouldFloatByDefault(isEmail, admin));
+
+    [Theory]
+    [InlineData(true, false, false, true)]   // popped out, not shown yet, not user-hidden -> show
+    [InlineData(true, false, true, false)]   // popped out, user-hidden -> stay hidden
+    [InlineData(true, true, false, false)]   // popped out, already shown -> no-op
+    [InlineData(true, true, true, false)]    // popped out, hidden -> stay hidden
+    [InlineData(false, false, false, false)] // docked tab -> not a popped-out show
+    [InlineData(false, false, true, false)]  // docked tab
+    public void ShouldShowPopped_CoversAllStates(bool poppedOut, bool popShown, bool popHidden, bool expected) =>
+        Assert.Equal(expected, PopOutRule.ShouldShowPopped(poppedOut, popShown, popHidden));
 
     static readonly (int, int, int, int) Primary = (0, 0, 1920, 1040); // a work area above a 40 px taskbar
     static readonly (int, int, int, int) NoBorders = (0, 0, 0, 0);

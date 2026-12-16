@@ -69,6 +69,7 @@ public partial class EmailPanel : TabListBase
 
     protected override ListBox List => Emails;
     protected override bool Accepts(TabBase tab) => tab.IsEmail;
+    protected override bool DeferClickOnly(TabBase tab) => tab is WindowTab { PoppedOut: true };
 
     protected override void OnWorkspaceChanged()
     {

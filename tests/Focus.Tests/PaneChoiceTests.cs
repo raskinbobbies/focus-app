@@ -158,7 +158,7 @@ public class PaneChoiceTests
     public void EmailPanel_PickTakesTheFocusedPane()
     {
         var text = Read("ViewWindow.xaml.cs");
-        var pick = text.IndexOf("if (list == Emails && _ws != null) ShownRules.EmailPicked(_ws, t);", StringComparison.Ordinal);
+        var pick = text.IndexOf("if (list == Emails && _ws != null && !IsPopped(t)) ShownRules.EmailPicked(_ws, t);", StringComparison.Ordinal);
         Assert.True(pick > 0 && pick < text.IndexOf("Activate(t);", pick, StringComparison.Ordinal));
     }
 

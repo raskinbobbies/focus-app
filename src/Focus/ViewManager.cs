@@ -937,10 +937,13 @@ public sealed partial class ViewManager
                 fresh.MailEntryId ??= old.MailEntryId;
                 fresh.MailStoreId ??= old.MailStoreId;
                 fresh.FilePath ??= old.FilePath;
+                fresh.PoppedOut = old.PoppedOut;
+                fresh.PopRect = old.PopRect;
+                fresh.PopHidden = old.PopHidden;
                 var onScreen = ShownRules.HostShows(host, ws, old); // in any pane of the view the host shows
                 ShownRules.Replace(ws, old, fresh);
-                if (wasActive == old) newActive = fresh;
-                if (!host!.IsShown || !onScreen) fresh.Hide();
+                if (wasActive == old && !fresh.PoppedOut) newActive = fresh;
+                if (!host!.IsShown || (!onScreen && !(fresh.PoppedOut && !fresh.PopHidden && host.CurrentView == ws))) fresh.Hide();
             }
             host?.Reattached(ws, wasActive, newActive);
         }
@@ -1141,8 +1144,16 @@ public sealed partial class ViewManager
         if (area is { } a) tab.Area = a;
         ShownRules.JoinedFrom(target, tab, opener); // never a pane of the view it came from; a greyed tab's place wins below
         if (!TakePlaceholder(target, tab, out var wasActive, out var onScreen)) target.Tabs.Add(tab);
+        if (PopOutRule.ShouldFloatByDefault(tab.IsEmail, tab.Saved.ViaHelper)) tab.PoppedOut = true;
         if (quiet)
         {
+            if (tab.PoppedOut)
+            {
+                if (host.CurrentView == target && host.IsShown) tab.PopHidden = true;
+                HideWindow(tab);
+                HideStrays("restore");
+                return;
+            }
             // It took the place of the greyed tab that was shown: it is the shown tab now, as after Adopt.
             if (wasActive && !ShownRules.ShowsInOtherPane(target, tab)) target.ActiveTab = tab;
             if (onScreen) ShowRestored(host, target, tab, cause);
@@ -1150,7 +1161,7 @@ public sealed partial class ViewManager
             HideStrays("restore");
             return;
         }
-        target.ActiveTab = tab;
+        if (!tab.PoppedOut) target.ActiveTab = tab;
         // positionActive false: ShowAdded selects the new tab next, so the previous one is never placed first.
         if (Open(target, cause, positionActive: false) is not IViewHost to) return;
         to.ShowAdded(target, tab, cause);

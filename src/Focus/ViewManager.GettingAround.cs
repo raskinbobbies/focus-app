@@ -286,7 +286,7 @@ public sealed partial class ViewManager
         ShowingAllChanged?.Invoke();
     }
 
-    /// t is shown in a pane of ws, or popped out of it (Decision 19), in a host that is on screen and showing ws.
+    /// t is shown in a pane of ws, or popped out (and not hidden) of it (Decision 19), in a host that is on screen and showing ws.
     bool OnScreen(Workspace ws, WindowTab t) =>
-        HostOf(ws) is { IsShown: true } h && h.CurrentView == ws && (ShownRules.HostShows(h, ws, t) || t.PoppedOut);
+        HostOf(ws) is { IsShown: true } h && h.CurrentView == ws && (ShownRules.HostShows(h, ws, t) || (t.PoppedOut && !t.PopHidden));
 }

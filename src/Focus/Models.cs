@@ -20,13 +20,16 @@ public abstract class TabBase : INotifyPropertyChanged
     /// back until Restart helper re-adopts it. The tab shows dimmed, and its tooltip says so.
     public bool HelperStopped { get => _helperStopped; set { if (_helperStopped == value) return; _helperStopped = value; OnChanged(); OnChanged(nameof(Tip)); } }
     public string Tip => _helperStopped ? $"{_title}\nAdmin helper stopped: click the tab to restart it."
-        : _poppedOut ? $"{_title}\nPopped out: click to bring it to the front" : _title;
+        : _poppedOut && IsEmail ? $"{_title}\n{(PopHidden ? "Hidden popup: click to show" : "Floating popup: click to hide")}"
+        : _poppedOut ? $"{_title}\n{(PopHidden ? "Popped out (hidden): click to show" : "Popped out: click to bring it to the front")}" : _title;
     bool _poppedOut;
     /// An app window popped out of the content area into its own window that stays in the view (Decision 19):
     /// a normal app window (title bar, frame, no crop), still owned by the view window, so it hides, minimises
     /// and is given back with the view. Its tab brings it to the front instead of showing it in the content
     /// area. Only WindowTab sets it.
     public bool PoppedOut { get => _poppedOut; set { if (_poppedOut == value) return; _poppedOut = value; OnChanged(); OnChanged(nameof(Tip)); } }
+    /// A popped-out window tucked away (hidden) by the user for this session; only WindowTab sets it.
+    public virtual bool PopHidden { get => false; set { } }
     ImageSource? _icon;
     /// App icon or favicon; null shows the fallback glyph.
     public ImageSource? Icon { get => _icon; set { if (_icon == value) return; _icon = value; OnChanged(); } }
@@ -187,6 +190,15 @@ public sealed class WindowTab : TabBase
     /// Focus showed it as a popped-out window and hasn't hidden it since: where it is now is the user's place
     /// for it, not where Show all windows put it (its original place).
     public bool PopShown { get; set; }
+
+    bool _popHidden;
+    /// Tucked away (hidden) by the user while popped out (in-memory per session): stays hidden on view switch
+    /// and restore until exposed again. Still owned by the view and given back cleanly on close, Quit, or crash.
+    public override bool PopHidden
+    {
+        get => _popHidden;
+        set { if (_popHidden == value) return; _popHidden = value; OnChanged(); OnChanged(nameof(Tip)); }
+    }
 
     /// Popped out and showing as a normal window: remember where it is now. Returns the remembered place.
     public PixelRect? RememberPop()

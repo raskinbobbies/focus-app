@@ -128,7 +128,7 @@ partial class ViewWindow
                         && !Native.IsIconic(t.Hwnd) && TabShowRules.Above(order, t.Hwnd, shown))
                         LogLimited(_leftLog, $"admin window over the shown tab {when} after a switch: {TabLabel(t)}{InFront(t.Hwnd)}", t);
                 }
-                else if (TabShowRules.LeftShowing(meant, t.GivenBack, t.PoppedOut && v == ws, admin: false,
+                else if (TabShowRules.LeftShowing(meant, t.GivenBack, t.PoppedOut && !t.PopHidden && v == ws, admin: false,
                              () => HandsOff.WindowOrUnknown(t.Hwnd), () => Native.IsWindowVisible(t.Hwnd)))
                     LogLimited(_leftLog, $"left showing {when} after a switch: {TabLabel(t)}{(v == ws ? "" : " of another view")}, "
                         + $"{(Native.IsIconic(t.Hwnd) ? "minimised" : "not minimised")}, "

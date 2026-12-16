@@ -12,12 +12,20 @@ public static class PopOutRule
     /// A first pop-out goes this far in from the content area's top-left corner.
     public const int Offset = 48;
 
-    /// Why a tab can't pop out, or null when it can. Only app windows: web tabs are pages inside Focus and
-    /// email items live in the email panel. Admin windows aren't yet: every move goes through the helper.
+    /// Why a tab can't pop out, or null when it can. Only held app windows (including Outlook email windows):
+    /// web tabs are pages inside Focus. Admin windows aren't yet: every move goes through the helper.
     public static string? Refusal(bool appWindow, bool email, bool released, bool admin) =>
-        !appWindow || email || released ? "Only app windows can pop out"
+        !appWindow || released ? "Only app windows can pop out"
         : admin ? "Admin windows can't pop out yet"
         : null;
+
+    /// Outlook email windows open as floating popups within the Focus view by default (unless elevated/admin).
+    public static bool ShouldFloatByDefault(bool isEmail, bool admin) => isEmail && !admin;
+
+    /// A popped-out window should be shown on view switch / restore / end of Show all only when it isn't
+    /// already shown and wasn't tucked away (hidden) by the user.
+    public static bool ShouldShowPopped(bool poppedOut, bool popShown, bool popHidden) =>
+        poppedOut && !popShown && !popHidden;
 
     public static bool Usable((int X, int Y, int W, int H) r) =>
         r.W >= MinSize && r.H >= MinSize && r.W <= MaxSize && r.H <= MaxSize;

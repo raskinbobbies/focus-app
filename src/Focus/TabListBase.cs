@@ -52,6 +52,9 @@ public abstract class TabListBase : UserControl
 
     /// Ctrl/Shift+click picks tabs (the tab bars); otherwise the clicks act as plain ones (the email panel).
     protected virtual bool CanPick => false;
+    /// Popped-out tabs in the email panel handle clicks on release (Clicked) without firing SelectionChanged/Activated
+    /// on mouse-down, so a 1-click hide/expose toggle fires once per click even if already selected, and drags don't toggle.
+    protected virtual bool DeferClickOnly(TabBase tab) => false;
     /// Set on the tab bars: a drag can then carry the selection and drop it on another area. Without it
     /// (the email panel) a drag only reorders or gives back.
     public ITabDragHost? DragHost { get; set; }
@@ -115,7 +118,7 @@ public abstract class TabListBase : UserControl
 
     protected void Wire(ListBox list)
     {
-        list.SelectionChanged += (_, _) => { if (list == List && list.SelectedItem is TabBase t) { if (t == _press) _pressShown = true; Activated?.Invoke(t); } };
+        list.SelectionChanged += (_, _) => { if (list == List && list.SelectedItem is TabBase t && !DeferClickOnly(t)) { if (t == _press) _pressShown = true; Activated?.Invoke(t); } };
         list.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnButton));
         list.PreviewMouseDown += OnMouseDown;
         list.PreviewMouseMove += OnMouseMove;
@@ -171,10 +174,10 @@ public abstract class TabListBase : UserControl
                 e.Handled = true;
                 PickRequested?.Invoke(tab, ModifierKeys.Control);
             }
-            else if (key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None && tab.IsClosed)
+            else if (key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None && (tab.IsClosed || DeferClickOnly(tab)))
             {
                 e.Handled = true;
-                Clicked?.Invoke(tab);
+                if (!e.IsRepeat) Clicked?.Invoke(tab);
             }
         };
         // Capture lost to something else (Alt+Tab, a dialog) ends the drag. The event bubbles,
@@ -323,6 +326,7 @@ public abstract class TabListBase : UserControl
         // placed or brought forward) unless it's let go without a drag.
         _deferSelect = CanPick && tab.IsPicked && DragHost?.DragTabs(tab).Count > 1;
         if (_deferSelect) e.Handled = true;
+        else if (DeferClickOnly(tab)) { e.Handled = true; item.Focus(); }
         _press = Keyboard.Modifiers == ModifierKeys.None ? tab : null;
         PressStarted?.Invoke();
         (_pressWasSelected, _pressShown) = (((ListBox)sender).SelectedItem == tab, false);
@@ -385,7 +389,7 @@ public abstract class TabListBase : UserControl
             return;
         }
         // Like a browser: the tab you dragged is the one shown after the drop.
-        if (select && tab != null && list == List && list.Items.Contains(tab)) SelectAs(tab, "drag");
+        if (select && tab != null && list == List && list.Items.Contains(tab) && !DeferClickOnly(tab)) SelectAs(tab, "drag");
         Reordered?.Invoke();
     }
 }

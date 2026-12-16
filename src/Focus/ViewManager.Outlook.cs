@@ -399,8 +399,16 @@ public sealed partial class ViewManager
                 known.Tab.MailStoreId ??= storeId;
                 if (known.Ws == ws && replaceClosed != null && ws.Tabs.Contains(replaceClosed))
                 {
-                    HostOf(ws)?.TabRemoving(replaceClosed);
-                    ws.Tabs.Remove(replaceClosed);
+                    if (known.Tab.PoppedOut && HostOf(ws) is { } host && host.CurrentView == ws && ShownRules.HostShows(host, ws, replaceClosed))
+                    {
+                        host.TabGone(ws, replaceClosed);
+                        if (!quiet) host.ShowPopped(known.Tab, front: true);
+                    }
+                    else
+                    {
+                        HostOf(ws)?.TabRemoving(replaceClosed);
+                        ws.Tabs.Remove(replaceClosed);
+                    }
                     Save();
                 }
                 if (known.Ws == ws && !quiet) ShowFound(known);
@@ -421,11 +429,17 @@ public sealed partial class ViewManager
                     var at = ws.Tabs.IndexOf(replaceClosed);
                     found.Tab.Area = replaceClosed.Area;
                     ShownRules.Back(ws, found.Tab, replaceClosed.PaneId);
-                    ShownRules.ReplaceShown(null, ws.PaneShown, replaceClosed, found.Tab);
-                    HostOf(ws)?.TabRemoving(replaceClosed);
-                    ws.Tabs.Remove(replaceClosed);
+                    if (!found.Tab.PoppedOut) ShownRules.ReplaceShown(null, ws.PaneShown, replaceClosed, found.Tab);
+                    var clearedClosed = found.Tab.PoppedOut && HostOf(ws) is { } host && host.CurrentView == ws && ShownRules.HostShows(host, ws, replaceClosed);
+                    if (clearedClosed) HostOf(ws)!.TabGone(ws, replaceClosed);
+                    else
+                    {
+                        HostOf(ws)?.TabRemoving(replaceClosed);
+                        ws.Tabs.Remove(replaceClosed);
+                    }
                     var now = ws.Tabs.IndexOf(found.Tab);
                     if (now >= 0 && at < ws.Tabs.Count && now != at) ws.Tabs.Move(now, at);
+                    if (clearedClosed && !quiet) HostOf(ws)?.ShowPopped(found.Tab, front: true);
                     HostOf(ws)?.SyncStrips(ws);
                 }
                 found.Tab.MailEntryId ??= entryId;
@@ -451,7 +465,7 @@ public sealed partial class ViewManager
 
     void ShowFound((Workspace Ws, WindowTab Tab) f)
     {
-        ShownRules.EmailPicked(f.Ws, f.Tab); // the focused pane (review M2)
+        if (!f.Tab.PoppedOut) ShownRules.EmailPicked(f.Ws, f.Tab); // the focused pane (review M2)
         if (Open(f.Ws, "its email was opened") is IViewHost h) h.ShowTab(f.Ws, f.Tab, "its email was opened");
     }
 

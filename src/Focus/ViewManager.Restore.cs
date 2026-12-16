@@ -128,17 +128,23 @@ public sealed partial class ViewManager
         ShownRules.Back(ws, f.Tab, tab.PaneId); // the closed tab's pane, else the first
         // Another pane that showed the closed tab shows the window now (before the removal forgets the entry).
         var otherPane = ShownRules.ShowsInOtherPane(ws, tab);
-        ShownRules.ReplaceShown(null, ws.PaneShown, tab, f.Tab);
-        HostOf(ws)?.TabRemoving(tab);
-        ws.Tabs.Remove(tab);
+        if (!f.Tab.PoppedOut) ShownRules.ReplaceShown(null, ws.PaneShown, tab, f.Tab);
+        var clearClosed = f.Tab.PoppedOut && host != null && host.CurrentView == ws && ShownRules.HostShows(host, ws, tab);
+        if (clearClosed) host!.TabGone(ws, tab);
+        else
+        {
+            HostOf(ws)?.TabRemoving(tab);
+            ws.Tabs.Remove(tab);
+        }
         var now = ws.Tabs.IndexOf(f.Tab);
         if (now >= 0 && at < ws.Tabs.Count && now != at) ws.Tabs.Move(now, at);
-        if (quiet && wasActive)
+        if (quiet && wasActive && !f.Tab.PoppedOut)
         {
             if (!otherPane) ws.ActiveTab = f.Tab; // shown when you come back to the view
             if (hostShows) ShowRestored(host!, ws, f.Tab, "restore");
             if (!hostShows || !host!.IsShown) HideWindow(f.Tab);
         }
+        if (clearClosed && !quiet) host!.ShowPopped(f.Tab, front: true);
         if (quiet) HideStrays("restore");
         PopOutAgain(ws, f.Tab, tab.Pop);
         if (tab.IsEmail) MailChanged?.Invoke(ws); // it leaves "In Outlook" now that it's open

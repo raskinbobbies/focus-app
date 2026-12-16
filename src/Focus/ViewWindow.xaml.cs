@@ -331,7 +331,7 @@ public partial class ViewWindow : Window, IViewHost
         list.Activated += t =>
         {
             if (_syncingStrips) return;
-            if (list == Emails && _ws != null) ShownRules.EmailPicked(_ws, t); // the focused pane (review M2)
+            if (list == Emails && _ws != null && !IsPopped(t)) ShownRules.EmailPicked(_ws, t); // the focused pane (review M2)
             Activate(t);
             _views.EndShowAll();
         };
@@ -346,6 +346,12 @@ public partial class ViewWindow : Window, IViewHost
         {
             ClearPicks(); // a plain click picks just that tab, as it shows it
             _anchor = t;
+            if (list == Emails && t is WindowTab { PoppedOut: true } popped)
+            {
+                TogglePoppedVisible(popped);
+                _views.EndShowAll();
+                return;
+            }
             // Shown in an unfocused pane: still selected in its strip, so no selection change shows it (review-256 Low 3).
             if (_ws != null && ShownRules.OtherPaneOf(_ws, t) is { } pane) FocusPane(pane);
             if (t is ClosedTab c && _ws != null) _views.Reopen(_ws, c);
@@ -445,7 +451,10 @@ public partial class ViewWindow : Window, IViewHost
         if (!_views.ShowingAll)
             foreach (var v in _views.Views.Where(v => _views.HostWindowOf(v) == this).ToList())
                 foreach (var t in v.Tabs.OfType<WindowTab>())
+                {
                     if (t != _active && !(v == _ws && (t.PoppedOut || ShownHere(t)))) HideWindow(t);
+                    else if (v == _ws && t.PoppedOut && t.PopHidden) HidePopped(t);
+                }
         if (_active is WebTab w) _ = ShowWeb(w);
         else PositionActiveWindow();
         ShowPoppedWindows();
@@ -531,6 +540,12 @@ public partial class ViewWindow : Window, IViewHost
 
     void IViewHost.ShowTab(Workspace ws, TabBase tab, string cause)
     {
+        if (tab is WindowTab { PoppedOut: true } popped)
+        {
+            if (popped.IsEmail) MailShown("an email popup was shown", () => Emails.Shown = true);
+            ExposePoppedPopup(popped);
+            return;
+        }
         // A quiet restore while this window is behind another Focus window: laid out, never given the keyboard.
         var outer = _noKeyboard;
         _noKeyboard = cause == StrayRule.BehindCause;
@@ -541,15 +556,24 @@ public partial class ViewWindow : Window, IViewHost
     // Set while ShowTab shows a tab with StrayRule.BehindCause: PositionActiveWindow takes no keyboard then.
     bool _noKeyboard;
 
-    // A dropped email is always visible: Select opens the email panel.
-    // The host window comes up first (no placing of the previous tab), then Select places and foregrounds the new tab
-    // in one pass: no second PositionActiveWindow, no foreground bounce Outlook -> Focus -> Outlook.
+    // A dropped email is always visible: Select opens the email panel (floating emails open as popups without
+    // replacing _active). The host window comes up first (no placing of the previous tab), then the new tab is
+    // placed and foregrounded in one pass: no second PositionActiveWindow, no foreground bounce.
     void IViewHost.ShowAdded(Workspace target, WindowTab tab, string cause)
     {
         if (target != _ws) SwitchTo(target, cause);
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         if (!IsVisible) Show();
         Activate();
+        if (tab.PoppedOut)
+        {
+            tab.PopHidden = false;
+            if (tab.IsEmail) MailShown("a floating email opened", () => Emails.Shown = true);
+            PlacePopped(tab, ContentRect());
+            ShowPopped(tab, front: true);
+            UpdateEmpty();
+            return;
+        }
         Select(tab, cause: cause);
     }
 
@@ -580,9 +604,11 @@ public partial class ViewWindow : Window, IViewHost
     {
         if (ws != _ws) return; // a view not on screen here: its windows stay hidden until it's switched to
         _active = null;
-        var select = newActive ?? (wasActive is WindowTab ? null : wasActive) ?? _ws.ActiveTab ?? _ws.Tabs.FirstOrDefault();
+        var select = newActive ?? (wasActive is WindowTab ? null : wasActive)
+            ?? (_ws.ActiveTab is { } a && !IsPopped(a) ? a : null) ?? _ws.Tabs.FirstOrDefault(t => !IsPopped(t));
         foreach (var bar in Bars) bar.Select(null);
         Select(select, cause: "re-attached after a cancelled logoff");
+        ShowPoppedWindows(place: true);
         UpdateEmpty();
     }
 
@@ -929,6 +955,13 @@ public partial class ViewWindow : Window, IViewHost
     void Select(TabBase? t, bool remember = true, string cause = "Focus")
     {
         if (t == null) return;
+        if (t is WindowTab { PoppedOut: true } popped)
+        {
+            if (popped.IsEmail && remember) MailShown("an email tab was shown", () => Emails.Shown = true);
+            else if (popped.IsEmail) MailShown("an email tab was shown by Focus", Emails.Reveal);
+            ExposePoppedPopup(popped);
+            return;
+        }
         if (t.IsEmail && remember) MailShown("an email tab was shown", () => Emails.Shown = true);
         else if (t.IsEmail) MailShown("an email tab was shown by Focus", Emails.Reveal);
         var outer = _selectCause;
@@ -1155,7 +1188,7 @@ public partial class ViewWindow : Window, IViewHost
         // A popped-out tab (Decision 19) brings its own window to the front; the content area keeps its tab.
         if (tab is WindowTab { PoppedOut: true } popped)
         {
-            ShowPopped(popped, front: true);
+            ExposePoppedPopup(popped);
             Dispatcher.BeginInvoke(Reselect);
             return;
         }
@@ -1435,10 +1468,20 @@ public partial class ViewWindow : Window, IViewHost
         move.Items.Add(add);
         menu.Items.Add(move);
         AddSplitWithItems(menu, ws, tab, tabs);
-        // Decision 19: Pop out / Pop back in, for one app window (not a web tab or an email item).
-        if (tabs.Count == 1 && tab is WindowTab { IsEmail: false } app)
+        // Decision 19 + floating emails: Hide/Show popup and Pop out / Pop back in for any held app or email window.
+        if (tabs.Count == 1 && tab is WindowTab app)
         {
-            var why = app.PoppedOut ? null : PopOutRule.Refusal(appWindow: true, email: false, app.GivenBack, app.Saved.ViaHelper);
+            if (app.PoppedOut)
+            {
+                var vis = new MenuItem { Header = IsPopupVisible(app) ? "Hide popup" : "Show popup" };
+                vis.Click += (_, _) => Dispatcher.BeginInvoke(() =>
+                {
+                    if (_ws != ws || !ws.Tabs.Contains(app)) return;
+                    TogglePoppedVisible(app);
+                });
+                menu.Items.Add(vis);
+            }
+            var why = app.PoppedOut ? null : PopOutRule.Refusal(appWindow: true, app.IsEmail, app.GivenBack, app.Saved.ViaHelper);
             var pop = new MenuItem { Header = app.PoppedOut ? "Pop back in" : "Pop out", IsEnabled = why == null, ToolTip = why };
             ToolTipService.SetShowOnDisabled(pop, true);
             pop.Click += (_, _) => Dispatcher.BeginInvoke(() =>
