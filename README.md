@@ -26,7 +26,7 @@ Focus keeps each task in its own tidy workspace without replacing the apps you a
 Put the apps and web pages for a project into one view, then split the view side by side or top to bottom whenever you want to compare a spreadsheet against a document or keep reference notes open beside your work. Each pane keeps its own tab strip, and Focus follows light or dark mode automatically.
 
 <p>
-  <img src="docs/screenshots/workspace-dark.png" alt="Focus in dark mode showing the Website Redesign view with app tabs, web tabs, an address bar, and the Task bar leading with a prominent countdown timer badge alongside the running task and Done, Snooze and Note buttons" width="760">
+  <img src="docs/screenshots/workspace-light.png" alt="Focus in light mode showing the Website Redesign view with app tabs, web tabs, an address bar, and the Task bar leading with a prominent countdown timer badge alongside the running task and Done, Snooze and Note buttons" width="760">
 </p>
 
 ### 2. Pull windows in with a drag
@@ -41,7 +41,7 @@ Jump between projects without touching the taskbar:
 - Use the optional **floating view switcher** pill at the edge of any app to switch views, pick tabs, or search with a click.
 
 <p>
-  <img src="docs/screenshots/quick-switcher-dark.png" alt="Floating view switcher pill with a Task timer chip above the Quick switcher, listing active views, a parked view, and their number keys" width="540">
+  <img src="docs/screenshots/quick-switcher-light.png" alt="Floating view switcher pill with a Task timer chip above the Quick switcher in light mode, listing active views, a parked view, and their number keys" width="540">
 </p>
 
 ### 4. Keep task emails beside your work, and park finished views
