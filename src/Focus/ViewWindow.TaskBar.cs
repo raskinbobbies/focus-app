@@ -1,12 +1,13 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using FocusApp.Tasks;
 
 namespace FocusApp;
 
-/// Slim 32 px active-task bar inside Row 1 of ViewWindow (Step 2a-2).
+/// Slim 36 px active-task bar inside Row 1 of ViewWindow (Step 2a-2).
 public partial class ViewWindow
 {
     readonly DispatcherTimer _taskTimer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -57,6 +58,7 @@ public partial class ViewWindow
         TaskNextStepText.Text = hasNext ? active.NextStep : "";
         TaskNextStepText.ToolTip = hasNext ? active.NextStep : null;
         TaskKeepGoingButton.Visibility = active.Mode == ActiveTaskMode.Ended ? Visibility.Visible : Visibility.Collapsed;
+        StyleTaskTimerBadge(active.Mode == ActiveTaskMode.Ended);
         TaskBar.Visibility = Visibility.Visible;
         UpdateTaskBarTimer();
 
@@ -68,6 +70,18 @@ public partial class ViewWindow
         {
             _taskTimer.Stop();
         }
+    }
+
+    /// Running: subtle badge with an accent outline and Fg digits. Ended (Time's up): solid accent badge, AccentFg.
+    void StyleTaskTimerBadge(bool ended)
+    {
+        TaskTimerBadge.SetResourceReference(Border.BackgroundProperty, ended ? "Accent" : "SubtleDeep");
+        TaskTimerBadge.SetResourceReference(Border.BorderBrushProperty, "Accent");
+        TaskTimerDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, ended ? "AccentFg" : "Accent");
+        TaskTimerText.SetResourceReference(TextBlock.ForegroundProperty, ended ? "AccentFg" : "Fg");
+        var label = ended ? "Time's up" : "Time left";
+        TaskTimerBadge.ToolTip = label;
+        AutomationProperties.SetName(TaskTimerBadge, label);
     }
 
     void UpdateTaskBarTimer()

@@ -94,7 +94,26 @@ public class TaskStep2aUiTests
         Assert.DoesNotContain(topRow.Descendants(), e => (string?)e.Attribute(x + "Name") == "TaskBar");
 
         var taskBar = doc.Descendants(p + "Border").Single(e => (string?)e.Attribute(x + "Name") == "TaskBar");
-        Assert.Equal("32", (string?)taskBar.Attribute("Height"));
+        Assert.Equal("36", (string?)taskBar.Attribute("Height"));
+        var badge = taskBar.Descendants(p + "Border").Single(e => (string?)e.Attribute(x + "Name") == "TaskTimerBadge");
+        Assert.Equal("12", (string?)badge.Attribute("CornerRadius"));
+        Assert.Equal("24", (string?)badge.Attribute("Height"));
+        Assert.Equal("9,0", (string?)badge.Attribute("Padding"));
+        Assert.Equal("0,0,10,0", (string?)badge.Attribute("Margin"));
+        Assert.Equal("1", (string?)badge.Attribute("BorderThickness"));
+        var timerText = badge.Descendants(p + "TextBlock").Single(e => (string?)e.Attribute(x + "Name") == "TaskTimerText");
+        Assert.Equal("14", (string?)timerText.Attribute("FontSize"));
+        Assert.Equal("Bold", (string?)timerText.Attribute("FontWeight"));
+        Assert.Equal("Tabular", (string?)timerText.Attribute("Typography.NumeralAlignment"));
+        var timerDot = badge.Descendants(p + "Ellipse").Single(e => (string?)e.Attribute(x + "Name") == "TaskTimerDot");
+        Assert.Equal("7", (string?)timerDot.Attribute("Width"));
+        Assert.Equal("7", (string?)timerDot.Attribute("Height"));
+        foreach (var el in new[] { badge, timerText, timerDot })
+            foreach (var a in el.Attributes().Where(a => a.Name.LocalName is "Background" or "BorderBrush" or "Foreground" or "Fill"))
+                Assert.StartsWith("{DynamicResource ", a.Value);
+        Assert.Contains("TaskTitleText", taskBar.Descendants().Select(e => (string?)e.Attribute(x + "Name")));
+        Assert.Contains("TaskNextSep", taskBar.Descendants().Select(e => (string?)e.Attribute(x + "Name")));
+        Assert.Contains("TaskNextStepText", taskBar.Descendants().Select(e => (string?)e.Attribute(x + "Name")));
         Assert.Equal("Collapsed", (string?)taskBar.Attribute("Visibility"));
         foreach (var btnName in new[] { "TaskKeepGoingButton", "TaskDoneButton", "TaskSnoozeButton", "TaskNoteButton" })
         {
@@ -111,6 +130,12 @@ public class TaskStep2aUiTests
         Assert.Contains("IsVisibleChanged -= TaskBarVisibleChanged;", barCode);
         Assert.Contains("_taskTimer.Stop();", barCode);
         Assert.Contains("CloseTaskSnoozeMenu();", barCode);
+        var style = SourceText.Body(barCode, "void StyleTaskTimerBadge(");
+        Assert.Contains("ended ? \"Accent\" : \"SubtleDeep\"", style);
+        Assert.Contains("ended ? \"AccentFg\" : \"Accent\"", style);
+        Assert.Contains("ended ? \"AccentFg\" : \"Fg\"", style);
+        Assert.Contains("AutomationProperties.SetName(TaskTimerBadge", style);
+        Assert.Contains("StyleTaskTimerBadge(", SourceText.Body(barCode, "void RefreshTaskBar("));
         Assert.Contains("Closed += (_, _) => DisposeTaskBar();", barCode);
 
         var viewCode = SourceText.Read("ViewWindow.xaml.cs");

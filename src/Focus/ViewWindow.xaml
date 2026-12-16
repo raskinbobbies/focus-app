@@ -1,4 +1,4 @@
-﻿<Window x:Class="FocusApp.ViewWindow"
+<Window x:Class="FocusApp.ViewWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:FocusApp"
@@ -133,9 +133,9 @@
                     BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,1,0"/>
 
             <DockPanel Grid.Column="1">
-                <!-- Active task bar (Step 2a): slim 32 px bar in Row 1 (never TopRow), shown only when the
+                <!-- Active task bar (Step 2a): slim 36 px bar in Row 1 (never TopRow), shown only when the
                      active task is linked to this view. -->
-                <Border x:Name="TaskBar" DockPanel.Dock="Top" Height="32" Visibility="Collapsed"
+                <Border x:Name="TaskBar" DockPanel.Dock="Top" Height="36" Visibility="Collapsed"
                         Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Stroke}"
                         BorderThickness="0,1,0,1" Padding="10,0,8,0" SnapsToDevicePixels="True">
                     <DockPanel LastChildFill="True">
@@ -171,13 +171,19 @@
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Ellipse Grid.Column="0" Width="8" Height="8" Fill="{DynamicResource Accent}"
-                                     Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <Border x:Name="TaskTimerBadge" Grid.Column="0" CornerRadius="12" Height="24" Padding="9,0"
+                                    Margin="0,0,10,0" VerticalAlignment="Center" BorderThickness="1" SnapsToDevicePixels="True"
+                                    Background="{DynamicResource SubtleDeep}" BorderBrush="{DynamicResource Accent}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Ellipse x:Name="TaskTimerDot" Width="7" Height="7" Margin="0,0,6,0"
+                                             VerticalAlignment="Center" Fill="{DynamicResource Accent}"/>
+                                    <TextBlock x:Name="TaskTimerText" FontSize="14" FontWeight="Bold"
+                                               Foreground="{DynamicResource Fg}" Typography.NumeralAlignment="Tabular"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
                             <TextBlock x:Name="TaskTitleText" Grid.Column="1" FontWeight="SemiBold"
                                        Foreground="{DynamicResource Fg}" TextTrimming="CharacterEllipsis"
-                                       VerticalAlignment="Center"/>
-                            <TextBlock x:Name="TaskTimerText" Grid.Column="2" Margin="10,0,0,0" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Muted}" Typography.NumeralAlignment="Tabular"
                                        VerticalAlignment="Center"/>
                             <TextBlock x:Name="TaskNextSep" Grid.Column="3" Text="·" Margin="8,0"
                                        Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Visibility="Collapsed"/>
