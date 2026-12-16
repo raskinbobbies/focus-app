@@ -26,7 +26,7 @@ Focus keeps each task in its own tidy workspace without replacing the apps you a
 Put the apps and web pages for a project into one view, then split the view side by side or top to bottom whenever you want to compare a spreadsheet against a document or keep reference notes open beside your work. Each pane keeps its own tab strip, and Focus follows light or dark mode automatically.
 
 <p>
-  <img src="docs/screenshots/workspace-dark.png" alt="Focus in dark mode showing the Website Redesign view with app tabs, web tabs, an address bar, and the slim Task bar with a running task, its timer, and Done, Snooze and Note buttons" width="760">
+  <img src="docs/screenshots/workspace-dark.png" alt="Focus in dark mode showing the Website Redesign view with app tabs, web tabs, an address bar, and the Task bar leading with a prominent countdown timer badge alongside the running task and Done, Snooze and Note buttons" width="760">
 </p>
 
 ### 2. Pull windows in with a drag
@@ -45,7 +45,7 @@ Jump between projects without touching the taskbar:
 </p>
 
 ### 4. Keep task emails beside your work, and park finished views
-Open the **Email panel** on the right side of any view to see emails for that project via local Classic Outlook and open any message straight into a tab. When you are done with a project for now, **park the view** to move it out of your active list without losing its web tabs or split layout — and bring it back whenever you pick the project up again.
+Open the **Email panel** on the right side of any view to see emails for that project via local Classic Outlook. Clicking any message opens it as a **movable, resizable floating popup** tied to that view — never taking over your whole workspace — with **1-click hide and expose** from the Email panel (or right-click **Pop back in** if you ever want an email full-pane). When you are done with a project for now, **park the view** to move it out of your active list without losing its web tabs or split layout — and bring it back whenever you pick the project up again.
 
 ### 5. Stay out of the way when you game or present
 Focus never touches full-screen apps or anything on your **Hands off** list (such as games and anti-cheat software). Apps on the Hands off list are treated as if they don't exist — Focus never inspects their process, watches them, or draws over them.
@@ -60,8 +60,8 @@ Focus never touches full-screen apps or anything on your **Hands off** list (suc
 
 Focus works standalone, and also pairs with its companion app [Task](https://github.com/raskinbobbies/task-app) (local-first inbox triage and focus timer for Windows). Turn on **Connect with Task** in **Settings → General** (off by default), and the two apps talk over a local, current-user-only connection that never leaves your PC. Then:
 
-- **Start a task in Task** and Focus opens or creates that task's view, with its email ready as a tab.
-- **A slim Task bar** (and a small timer chip on the floating switcher) shows your running task. Mark it **Done**, **Snooze** it, hit **Keep going** when time is up, or jot a **Next-step note** — all without leaving Focus.
+- **Launch a task in Focus** from Task and Focus opens or creates that task's view, with its email opened as a floating popup inside the view.
+- **The Task bar** leads with a prominent countdown timer badge (paired with a floating timer chip on the switcher) alongside **Done**, **Snooze**, **Keep going** when time is up, and **Note** — all without leaving Focus.
 - **Right-click any tab or email** and choose **Make this a task**.
 - **Light and dark mode** stay in sync automatically, and **Suggest name** names a view using Task's local AI.
 
