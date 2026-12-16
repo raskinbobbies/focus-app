@@ -173,7 +173,7 @@ public class OverviewKeysTests
         var open = Body(vm, "public void ToggleOverview(string how)");
         Assert.Contains("_overviewOpened = true;\n        ApplyOverviewSetting();", open);
         Assert.Single(Regex.Matches(vm, @"_overviewOpened = true"));
-        Assert.Contains("Deactivated += (_, _) => { if (!_closed && !_leaving) { _landed = null; Close(); } };", Read("OverviewWindow.cs"));
+        Assert.Contains("Deactivated += (_, _) => { if (!_closed && !_leaving && !_closingView) { _landed = null; Close(); } };", Read("OverviewWindow.cs"));
         // A capture that throws ends its version, on the UI thread (the catch may run on a pool thread).
         var capture = Read("LastSeen.cs");
         var failed = capture[capture.LastIndexOf("catch (Exception ex)", StringComparison.Ordinal)..];

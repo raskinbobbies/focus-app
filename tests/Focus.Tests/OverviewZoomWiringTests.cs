@@ -100,7 +100,7 @@ public class OverviewZoomWiringTests
         Assert.True(at >= 0);
         Assert.Equal(1, Count(code, "Deactivated +="));
         var handler = code[at..code.IndexOf('\n', at)];
-        Assert.Contains("{ if (!_closed && !_leaving) { _landed = null; Close(); } }", handler);
+        Assert.Contains("{ if (!_closed && !_leaving && !_closingView) { _landed = null; Close(); } }", handler);
         // _landed is set only by a landing and cleared only on a deactivate and once it has run.
         Assert.Equal(1, Count(code, "_landed = () =>"));
         Assert.Equal(2, Count(code, "_landed = null;"));

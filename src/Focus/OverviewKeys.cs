@@ -58,4 +58,7 @@ public static class OverviewKeys
     /// What a click picks: the view of the tile or pane under it (9a switches to the view as it was; landing on the
     /// pane is 9b), or null: empty space, back to the view it was opened from.
     public static string? PickedView(OvLand? land) => land?.ViewId;
+
+    /// A view can only be closed when at least two views exist (the last view stays open).
+    public static bool CanCloseView(int totalViews) => totalViews >= 2;
 }

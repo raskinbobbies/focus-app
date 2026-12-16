@@ -3,6 +3,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -31,6 +32,7 @@ sealed class OverviewWindow : Window
     readonly Workspace? _from;
     readonly Func<TabBase, bool> _shown;
     readonly Action<Workspace, Guid?> _pick;
+    readonly Action<Workspace>? _close;
     /// The tiles in world units; the camera is its RenderTransform. The stage clips it to the window.
     readonly Canvas _world = new();
     readonly Grid _stage = new() { ClipToBounds = true };
@@ -51,29 +53,31 @@ sealed class OverviewWindow : Window
     Action? _landed;
     string _filter = "";
     int _at, _cols = 1;
-    bool _closed, _leaving, _drawQueued;
+    bool _closed, _leaving, _drawQueued, _closingView;
     internal bool Leaving => _leaving || _closed;
 
     /// Opens the overview over host, closing one already open. views: in grid order, watched. from: selected first.
     /// shown: on screen as it opened (only those can be live). pick: switch to that view, once closed.
     internal static OverviewWindow Open(Window host, ObservableCollection<Workspace> views, Workspace? from,
-        Func<TabBase, bool> shown, Action<Workspace, Guid?> pick)
+        Func<TabBase, bool> shown, Action<Workspace, Guid?> pick, Action<Workspace>? close = null)
     {
         if (Current is { _leaving: false } open) open.Close();
-        var w = new OverviewWindow(host, views, from, shown, pick);
+        var w = new OverviewWindow(host, views, from, shown, pick, close);
         Current = w;
         w.Show();
         if (!w._closed && !w.IsActive) w.Activate(); // it takes the keys; Deactivated closes it
         return w;
     }
 
-    OverviewWindow(Window host, ObservableCollection<Workspace> views, Workspace? from, Func<TabBase, bool> shown, Action<Workspace, Guid?> pick)
+    OverviewWindow(Window host, ObservableCollection<Workspace> views, Workspace? from, Func<TabBase, bool> shown,
+        Action<Workspace, Guid?> pick, Action<Workspace>? close = null)
     {
         _host = host;
         _all = views;
         _from = from;
         _shown = shown;
         _pick = pick;
+        _close = close;
         Owner = host;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -93,10 +97,10 @@ sealed class OverviewWindow : Window
         KeyDown += (_, e) => { if (Press(Map(e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key), null)) e.Handled = true; };
         TextInput += (_, e) => { if (Press(OvKey.None, e.Text)) e.Handled = true; };
         Loaded += (_, _) => ZoomOut();
-        MouseLeftButtonUp += (_, e) => Click(e.GetPosition(_stage));
+        MouseLeftButtonUp += (_, e) => { if (!FromCloseButton(e.OriginalSource)) Click(e.GetPosition(_stage)); };
         // Switching away (Alt+Tab, a click on another app) leaves the overview: it never stays on top of that app.
         // A landing cut short by the switch drops its view switch: Focus never takes the front back from that app.
-        Deactivated += (_, _) => { if (!_closed && !_leaving) { _landed = null; Close(); } };
+        Deactivated += (_, _) => { if (!_closed && !_leaving && !_closingView) { _landed = null; Close(); } };
         Closing += (_, _) => _leaving = true; // a deactivate from here on mustn't Close again (WPF throws)
     }
 
@@ -250,10 +254,50 @@ sealed class OverviewWindow : Window
         return t;
     }
 
+    void CloseView(Workspace view)
+    {
+        if (_closed || _leaving || _landing || _close == null || !OverviewKeys.CanCloseView(_all.Count)) return;
+        _closingView = true;
+        try { _close(view); }
+        finally { _closingView = false; }
+        if (!_closed && !_leaving && _host.IsVisible && !IsActive) Activate();
+    }
+
+    static bool FromCloseButton(object? source)
+    {
+        for (var cur = source as DependencyObject; cur != null;
+            cur = cur is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(cur) : LogicalTreeHelper.GetParent(cur))
+            if (cur is Button) return true;
+        return false;
+    }
+
+    FrameworkElement Header(Workspace view)
+    {
+        var name = Text(view.Name, "Fg");
+        name.VerticalAlignment = VerticalAlignment.Center;
+        if (_close == null || !OverviewKeys.CanCloseView(_all.Count)) return name;
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.Children.Add(name);
+        var close = new Button
+        {
+            Width = 20, Height = 20, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(4, 0, 0, 0), Focusable = false, ToolTip = "Close view",
+        };
+        close.SetResourceReference(StyleProperty, "TabCloseBtn");
+        AutomationProperties.SetName(close, $"Close {view.Name}");
+        close.MouseLeftButtonUp += (_, e) => e.Handled = true;
+        close.Click += (_, e) => { e.Handled = true; CloseView(view); };
+        Grid.SetColumn(close, 1);
+        row.Children.Add(close);
+        return row;
+    }
+
     void DrawView(Workspace view, OvRect tile, OvRect window, bool selected)
     {
         var labelRect = new OvRect(tile.X, tile.Y - LabelH, tile.W, LabelH);
-        Put(Text(view.Name, "Fg"), labelRect);
+        Put(Header(view), labelRect);
         var frame = new Border { CornerRadius = new CornerRadius(6) };
         frame.SetResourceReference(Border.BackgroundProperty, "Surface");
         _frames.Add(frame);

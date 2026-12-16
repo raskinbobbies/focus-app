@@ -109,6 +109,6 @@ public sealed partial class ViewManager
         {
             // Landed on a pane (9b): that view, then that pane focused in its window.
             if (Views.Contains(ws) && Open(ws, "overview") is { } w && pane is { } p) w.LandOnPane(p);
-        });
+        }, CloseViewNow);
     }
 }
