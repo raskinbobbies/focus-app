@@ -1711,13 +1711,18 @@ public partial class ViewWindow : Window, IViewHost
     {
         EmptyHint.Visibility = _ws?.Tabs.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
         ClosedPane.Show(_active is ClosedTab c && _ws?.Tabs.Contains(c) == true ? c : null);
-        // No view at all (the last one closed): nothing for the buttons to add to.
-        EmptyTitle.Text = _ws == null ? "No views" : "This view is empty";
-        EmptyLine.Text = _ws == null ? "Drag any window onto the drop strip to start a view."
-            : "Drag a window onto the drop strip, or add one here.";
-        EmptyButtons.Visibility = _ws == null ? Visibility.Collapsed : Visibility.Visible;
+        // No view at all (the last one closed): offer "Create new view" instead of tab-add actions.
+        var noViews = _ws == null;
+        EmptyTitle.Text = noViews ? "No views yet" : "This view is empty";
+        EmptyLine.Text = noViews
+            ? "Create a view to group your tabs, apps, and emails — or drag any window onto the drop strip."
+            : "Add a web tab or open window, or drag any window onto the drop strip.";
+        NoViewsButtons.Visibility = noViews ? Visibility.Visible : Visibility.Collapsed;
+        EmptyButtons.Visibility = noViews ? Visibility.Collapsed : Visibility.Visible;
         if (_ws?.Tabs.Count is 0 or null) AddressBar.Visibility = Visibility.Collapsed;
     }
+
+    void NewViewEmpty_Click(object sender, RoutedEventArgs e) => _views.NewView();
 
     // ───────────── Tab layout, email panel ─────────────
 
