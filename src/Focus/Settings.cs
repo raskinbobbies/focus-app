@@ -94,11 +94,11 @@ public sealed partial class Settings
     /// and no background last-seen pictures (OverviewKeys.BackgroundCaptures). Merged on a late read like the rest.
     public bool OverviewShortcut { get => _overviewShortcut; set => Set(ref _overviewShortcut, value); }
     bool _overviewShortcut = true;
-    /// Quick switcher global shortcut (Focus + Task step 2d): Ctrl+Alt+Space (default), Ctrl+Alt+K, or Off.
+    /// Quick switcher global shortcut: Ctrl+Alt+K (default, deconflicted from Task's Ctrl+Alt+Space), Ctrl+Alt+Space, or Off.
     /// Written as its name ("CtrlAltK"). Merged on a late read like the rest.
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public SwitcherShortcut SwitcherShortcut { get => _switcherShortcut; set => Set(ref _switcherShortcut, value); }
-    SwitcherShortcut _switcherShortcut = SwitcherShortcut.CtrlAltSpace;
+    SwitcherShortcut _switcherShortcut = SwitcherShortcut.CtrlAltK;
     /// Check GitHub Releases for updates automatically on startup. On by default.
     public bool CheckForUpdates { get => _checkForUpdates; set => Set(ref _checkForUpdates, value); }
     bool _checkForUpdates = true;

@@ -16,7 +16,7 @@ Right-click any tab to split a view side by side or top to bottom. Each pane kee
 
 ## Switching views
 
-- `Ctrl+Alt+Space`: open the **Quick switcher** to search across every view and tab (rebind to `Ctrl+Alt+K` or turn off in **Settings**).
+- `Ctrl+Alt+K`: open the **Quick switcher** to search across every view and tab (rebind to `Ctrl+Alt+Space` or turn off in **Settings**).
 - `Alt+Q`: open the **All Views overview** to inspect layouts, jump into a pane, or close a view with `×`.
 - ``Alt+` `` / ``Alt+Shift+` ``: cycle through recent views, or press `Ctrl+Alt+1…9` to jump by number.
 - Scroll on the view pill in the top bar—or use the optional **floating view switcher** pill at the edge of any window—for quick switching.

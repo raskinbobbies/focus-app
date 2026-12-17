@@ -34,13 +34,13 @@ public class ControlsNamesTests
 
         var on = ShortcutList.Build(All, overviewShortcut: true);
         Assert.Equal(["Anywhere", "In a view", "Mouse"], on.Select(g => g.Name));
-        Assert.Equal(["Alt+`", "Ctrl+Alt+Space", "Ctrl+Alt+1–9", "Ctrl+Alt+0", "Alt+Q", "Ctrl+Alt+G"], on[0].Rows.Select(r => r.Keys));
+        Assert.Equal(["Alt+`", "Ctrl+Alt+K", "Ctrl+Alt+1–9", "Ctrl+Alt+0", "Alt+Q", "Ctrl+Alt+G"], on[0].Rows.Select(r => r.Keys));
     }
 
     [Fact]
     public void Each_global_key_follows_its_own_registration()
     {
-        Assert.Equal(["Ctrl+Alt+Space"], Keys(ShortcutList.Build(id => id == HotkeyIds.Switcher, false)).Take(1));
+        Assert.Equal(["Ctrl+Alt+K"], Keys(ShortcutList.Build(id => id == HotkeyIds.Switcher, false)).Take(1));
         Assert.Equal(["Alt+`"], Keys(ShortcutList.Build(id => id == HotkeyIds.CycleNext, false)).Take(1));
         Assert.Equal(["Ctrl+Alt+0"], Keys(ShortcutList.Build(id => id == HotkeyIds.DigitBase, false)).Take(1));
         Assert.Equal(["Ctrl+Alt+G"], Keys(ShortcutList.Build(id => id == HotkeyIds.Glitch, false)).Take(1));

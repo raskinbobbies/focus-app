@@ -45,10 +45,10 @@ public class TaskStep2dTests
     [InlineData("""{"SwitcherShortcut":true}""")]
     [InlineData("""{"SwitcherShortcut":null}""")]
     [InlineData("""{}""")]
-    public void Settings_SwitcherShortcut_falls_back_leniently_to_CtrlAltSpace(string json)
+    public void Settings_SwitcherShortcut_falls_back_leniently_to_CtrlAltK(string json)
     {
         var parsed = Settings.Parse(json);
-        Assert.Equal(SwitcherShortcut.CtrlAltSpace, parsed.SwitcherShortcut);
+        Assert.Equal(SwitcherShortcut.CtrlAltK, parsed.SwitcherShortcut);
     }
 
     [Fact]

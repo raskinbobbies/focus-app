@@ -31,8 +31,9 @@ public static class SwitcherShortcutRule
         _ => (0, null),
     };
 
-    /// A name read from settings.json: one this build doesn't know (or a number) falls back to CtrlAltSpace.
+    /// A name read from settings.json: one this build doesn't know (or a number) falls back to CtrlAltK
+    /// (deconflicted from Task's Ctrl+Alt+Space Quick capture).
     public static SwitcherShortcut Parse(string? name) =>
         name != null && !int.TryParse(name, out _) && Enum.TryParse<SwitcherShortcut>(name, ignoreCase: true, out var s) && Enum.IsDefined(s)
-            ? s : SwitcherShortcut.CtrlAltSpace;
+            ? s : SwitcherShortcut.CtrlAltK;
 }

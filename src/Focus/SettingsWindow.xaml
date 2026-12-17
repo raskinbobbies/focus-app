@@ -799,8 +799,8 @@
         <TextBlock Text="Quick switcher shortcut" Style="{StaticResource Heading}" Margin="0,16,0,6"/>
         <TextBlock Text="Search every view and tab from anywhere." Style="{StaticResource Line}"/>
         <WrapPanel x:Name="SwitcherKey" Orientation="Horizontal" Margin="0,0,0,2" AutomationProperties.Name="Quick switcher shortcut">
-            <RadioButton Content="Ctrl+Alt+Space" Tag="{x:Static local:SwitcherShortcut.CtrlAltSpace}" Style="{StaticResource Segment}" GroupName="SwitcherKey" Checked="SwitcherKey_Checked"/>
             <RadioButton Content="Ctrl+Alt+K" Tag="{x:Static local:SwitcherShortcut.CtrlAltK}" Style="{StaticResource Segment}" GroupName="SwitcherKey" Checked="SwitcherKey_Checked"/>
+            <RadioButton Content="Ctrl+Alt+Space" Tag="{x:Static local:SwitcherShortcut.CtrlAltSpace}" Style="{StaticResource Segment}" GroupName="SwitcherKey" Checked="SwitcherKey_Checked"/>
             <RadioButton Content="Off" Tag="{x:Static local:SwitcherShortcut.Off}" Style="{StaticResource Segment}" GroupName="SwitcherKey" Checked="SwitcherKey_Checked"/>
         </WrapPanel>
         </StackPanel>

@@ -15,7 +15,7 @@ public static class ShortcutList
     public static IReadOnlyList<ShortcutGroup> Build(
         Func<int, bool> registered,
         bool overviewShortcut,
-        SwitcherShortcut switcherShortcut = SwitcherShortcut.CtrlAltSpace,
+        SwitcherShortcut switcherShortcut = SwitcherShortcut.CtrlAltK,
         bool switcherConflict = false)
     {
         var global = new List<ShortcutRow>();

@@ -81,7 +81,7 @@ public sealed class Hotkeys : IDisposable
     readonly System.Windows.Threading.DispatcherTimer _again = new() { Interval = TimeSpan.FromMilliseconds(ExeNameCache.MaxAgeMs) };
 
     /// heldPids: the windows Focus holds, with their saved pids (HandsOff.Look).
-    public Hotkeys(Func<IReadOnlyDictionary<IntPtr, uint>> heldPids, SwitcherShortcut switcherShortcut = SwitcherShortcut.CtrlAltSpace)
+    public Hotkeys(Func<IReadOnlyDictionary<IntPtr, uint>> heldPids, SwitcherShortcut switcherShortcut = SwitcherShortcut.CtrlAltK)
     {
         _heldPids = heldPids;
         _switcherShortcut = switcherShortcut;

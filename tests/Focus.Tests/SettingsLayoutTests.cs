@@ -261,7 +261,7 @@ public class SettingsLayoutTests
         Assert.True(s.ShowViewOverlay);
         Assert.False(s.HideOverlayInFullScreen);
         Assert.True(s.OverviewShortcut);
-        Assert.Equal(SwitcherShortcut.CtrlAltSpace, s.SwitcherShortcut);
+        Assert.Equal(SwitcherShortcut.CtrlAltK, s.SwitcherShortcut);
         Assert.False(s.KeepEmailPanelOpen);
         Assert.True(s.SplitPanes);
         Assert.False(s.ChangeOutlookCategories);
