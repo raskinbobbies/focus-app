@@ -382,7 +382,7 @@ public partial class ViewOverlay : Window
     void Wheel(bool apps, int delta)
     {
         if (_closed || _views.Quitting || _pressed) return; // pressed: a click or a drag is under way
-        if (apps ? _tabWheel.Turn(delta) : _viewWheel.Turn(delta)) CloseList();
+        if (apps ? _tabWheel.Turn(delta) : _viewWheel.Turn(delta)) CloseList("wheel");
     }
 
     /// The view's tabs in tab-bar order, passing emails and greyed tabs (PillWheel.IsStop). The switch is a
@@ -579,7 +579,7 @@ public partial class ViewOverlay : Window
         var work = Native.MonitorInfo(Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONEAREST)).rcWork;
         var inset = PillInset(r);
         _listApps = apps;
-        var l = _list = new ViewOverlayList(apps ? "Apps" : "Views", apps ? TabRows() : Rows(), BoxOf(r), BoxOf(work), inset, Px(GapDip), PillContains);
+        var l = _list = new ViewOverlayList(apps ? "Apps" : "Views", apps ? TabRows() : Rows(), BoxOf(r), BoxOf(work), inset, Px(GapDip), PillContains, delta => Wheel(apps, delta));
         l.Closed += (_, _) => { if (_list == l) { _list = null; _listOpenedOverFg = IntPtr.Zero; } };
         l.Open();
     }
@@ -815,6 +815,7 @@ sealed class ViewOverlayList : Window
     readonly Box _pill, _work;
     readonly int _pillInset, _gap;
     readonly Func<Native.POINT, bool> _onPill;
+    readonly Action<int>? _onWheel;
     AltReleaseWatch? _watch;
     IntPtr _hwnd;
     bool _closing;
@@ -822,13 +823,14 @@ sealed class ViewOverlayList : Window
 
     /// pill: the pill window's rectangle; work: its monitor's work area; pillInset: its card's left edge from
     /// its window's (pixels).
-    public ViewOverlayList(string name, List<SwitcherItem> rows, Box pill, Box work, int pillInset, int gap, Func<Native.POINT, bool> onPill)
+    public ViewOverlayList(string name, List<SwitcherItem> rows, Box pill, Box work, int pillInset, int gap, Func<Native.POINT, bool> onPill, Action<int>? onWheel = null)
     {
         _pill = pill;
         _work = work;
         _pillInset = pillInset;
         _gap = gap;
         _onPill = onPill;
+        _onWheel = onWheel;
         Title = name;
         AutomationProperties.SetName(this, name);
         WindowStyle = WindowStyle.None;
@@ -867,7 +869,26 @@ sealed class ViewOverlayList : Window
         _root.RenderTransform = new TranslateTransform();
         Content = _root;
         SetRows(rows);
+        PreviewMouseWheel += (_, e) =>
+        {
+            if (_closing || _onWheel == null || e.Delta == 0 || !PillWheel.ShouldDismissListOnWheel(ScrollableHeight())) return;
+            e.Handled = true;
+            _onWheel(e.Delta);
+        };
         Closed += (_, _) => { _closing = true; StopWatching(); };
+    }
+
+    double ScrollableHeight() => FindScrollViewer(_list)?.ScrollableHeight ?? 0;
+
+    static ScrollViewer? FindScrollViewer(DependencyObject root)
+    {
+        for (int i = 0, n = VisualTreeHelper.GetChildrenCount(root); i < n; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is ScrollViewer sv) return sv;
+            if (FindScrollViewer(child) is { } found) return found;
+        }
+        return null;
     }
 
     public void SetRows(List<SwitcherItem> rows) => _list.ItemsSource = rows;

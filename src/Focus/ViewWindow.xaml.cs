@@ -32,6 +32,8 @@ public partial class ViewWindow : Window, IViewHost
     Workspace? _ws;
     IntPtr _hwnd;
     bool _destroying;
+    ViewWheel? _pillWheel;
+    bool _pillWheelClosed;
 
     /// The shared main window (switches views, placement in ViewManager.MainPlacement), not a popped-out one.
     public bool Shared { get; }
@@ -83,15 +85,17 @@ public partial class ViewWindow : Window, IViewHost
         if (shared)
         {
             var closed = false;
-            var wheel = new ViewWheel(_views, Dispatcher, () => closed, "view pill", () => _ws);
+            var wheel = _pillWheel = new ViewWheel(_views, Dispatcher, () => closed, "view pill", () => _ws);
             Pill.PreviewMouseWheel += (_, e) =>
             {
                 e.Handled = true;
                 // Pressed: a click is under way. Renaming: the name box sits over the pill.
-                if (!closed && !_views.Quitting && !Pill.IsPressed && !_renaming) wheel.Turn(e.Delta);
+                if (!Pill.IsPressed) TurnPillWheel(e.Delta);
             };
             Pill.MouseLeave += (_, _) => wheel.Leave();
-            Closed += (_, _) => { closed = true; wheel.Stop(); };
+            if (Pill.ContextMenu is { } ctx)
+                ctx.PreviewMouseWheel += (_, we) => DismissMenuOnWheel(ctx, we);
+            Closed += (_, _) => { closed = _pillWheelClosed = true; wheel.Stop(); };
         }
         ShowStepOut();
     }
@@ -553,6 +557,20 @@ public partial class ViewWindow : Window, IViewHost
         && Math.Abs(screen.X - _pillPressPos.X) * 2 <= Native.GetSystemMetrics(Native.SM_CXDOUBLECLK)
         && Math.Abs(screen.Y - _pillPressPos.Y) * 2 <= Native.GetSystemMetrics(Native.SM_CYDOUBLECLK);
 
+    void TurnPillWheel(int delta)
+    {
+        if (!_pillWheelClosed && !_views.Quitting && !_renaming) _pillWheel?.Turn(delta);
+    }
+
+    /// Scrolling while a pill menu is open dismisses it and immediately steps views in the same direction.
+    void DismissMenuOnWheel(ContextMenu menu, MouseWheelEventArgs we)
+    {
+        if (_pillWheel == null || _pillWheelClosed || _views.Quitting || _renaming || we.Delta == 0) return;
+        we.Handled = true;
+        menu.IsOpen = false;
+        Dispatcher.BeginInvoke(() => TurnPillWheel(we.Delta));
+    }
+
     /// The view menu: every view (dot, name, ✕ on hover, tab count; this one checked), then + New view.
     /// Built on each open so names, colours and counts are always current.
     void Pill_Click(object sender, RoutedEventArgs e)
@@ -605,6 +623,7 @@ public partial class ViewWindow : Window, IViewHost
             menu.IsOpen = false;
             BeginRename();
         };
+        menu.PreviewMouseWheel += (_, we) => DismissMenuOnWheel(menu, we);
         menu.Closed += (_, _) => ClearPillFocusRing();
         menu.IsOpen = true;
     }
@@ -1486,6 +1505,7 @@ public partial class ViewWindow : Window, IViewHost
             menu.Items.Add(new Separator());
             menu.Items.Add(more);
         }
+        menu.PreviewMouseWheel += (_, we) => DismissMenuOnWheel(menu, we);
         menu.Closed += (_, _) => ClearPillFocusRing();
         menu.IsOpen = true;
     }
@@ -1838,6 +1858,7 @@ public partial class ViewWindow : Window, IViewHost
             menu.Items.Add(item);
         }
         if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "No other windows open", IsEnabled = false });
+        menu.PreviewMouseWheel += (_, we) => DismissMenuOnWheel(menu, we);
         menu.Closed += (_, _) => ClearPillFocusRing();
         menu.IsOpen = true;
     }

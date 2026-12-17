@@ -51,6 +51,10 @@ public static class PillWheel
     /// row brings it (ViewManager.Open), whichever pill the wheel turns over.
     public static bool IsViewStop(bool parked) => !parked;
 
+    /// Whether turning the wheel over the floating pill's open list dismisses it and steps views/tabs instead
+    /// of scrolling the list: true when all rows fit (no vertical scroll range, allowing sub-pixel DPI rounding).
+    public static bool ShouldDismissListOnWheel(double scrollableHeight) => scrollableHeight <= 0.5;
+
     /// A tab the wheel stops at: an app, email or web tab of the tab bars. Not a greyed closed tab (stepping onto
     /// it would start the app or open the file) or an admin tab whose helper stopped (its click restarts the helper).
     /// The list still offers those, and picking one there does what a click does.

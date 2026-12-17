@@ -195,6 +195,48 @@ public class PillWheelTests
         }
     }
 
+    [Theory]
+    [InlineData(0.0, true)]
+    [InlineData(-1.0, true)]
+    [InlineData(0.5, true)]
+    [InlineData(0.51, false)]
+    [InlineData(38.0, false)]
+    [InlineData(200.0, false)]
+    public void ShouldDismissListOnWheel_OnlyWhenListDoesNotNeedVerticalScrolling(double scrollableHeight, bool expected) =>
+        Assert.Equal(expected, ShouldDismissListOnWheel(scrollableHeight));
+
+    [Fact]
+    public void PillMenusAndOverlayList_DismissAndStepViewsOnMouseWheel()
+    {
+        var window = SourceText.Read("ViewWindow.xaml.cs");
+        var pillClick = SourceText.Body(window, "void Pill_Click(");
+        Assert.Contains("menu.PreviewMouseWheel += (_, we) => DismissMenuOnWheel(menu, we);", pillClick);
+
+        var ctor = SourceText.Body(window, "public ViewWindow(");
+        Assert.Contains("ctx.PreviewMouseWheel += (_, we) => DismissMenuOnWheel(ctx, we);", ctor);
+
+        var dismiss = SourceText.Body(window, "void DismissMenuOnWheel(");
+        Assert.Contains("we.Handled = true;", dismiss);
+        Assert.Contains("menu.IsOpen = false;", dismiss);
+        Assert.Contains("Dispatcher.BeginInvoke(() => TurnPillWheel(we.Delta));", dismiss);
+
+        var turn = SourceText.Body(window, "void TurnPillWheel(");
+        Assert.Contains("if (!_pillWheelClosed && !_views.Quitting && !_renaming) _pillWheel?.Turn(delta);", turn);
+
+        var overlay = SourceText.Read("ViewOverlay.xaml.cs");
+        var wheel = SourceText.Body(overlay, "void Wheel(");
+        Assert.Contains("if (apps ? _tabWheel.Turn(delta) : _viewWheel.Turn(delta)) CloseList(\"wheel\");", wheel);
+
+        var toggleList = SourceText.Body(overlay, "void ToggleList(");
+        Assert.Contains("delta => Wheel(apps, delta)", toggleList);
+
+        var listClass = SourceText.Body(overlay, "sealed class ViewOverlayList : Window");
+        Assert.Contains("PreviewMouseWheel += (_, e) =>", listClass);
+        Assert.Contains("!PillWheel.ShouldDismissListOnWheel(ScrollableHeight())", listClass);
+        Assert.Contains("e.Handled = true;", listClass);
+        Assert.Contains("_onWheel(e.Delta);", listClass);
+    }
+
     // A source file with its // comments (and so their text) removed.
     static string Code(string file) => Regex.Replace(Read(file), @"//[^\n]*", "");
 
