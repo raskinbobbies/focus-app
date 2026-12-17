@@ -628,7 +628,7 @@ public partial class ViewWindow : Window, IViewHost
         menu.IsOpen = true;
     }
 
-    /// Right-click: Rename, Colour ▸ palette, Split right/down, [Park view,] Close view.
+    /// Right-click: Rename, Colour ▸ palette, Split right/down, [Park view,] Close view[, Close view and windows].
     void Pill_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         if (_ws is not { } ws) { e.Handled = true; return; }
@@ -638,7 +638,7 @@ public partial class ViewWindow : Window, IViewHost
     }
 
     /// This view's options, in the pill's right-click menu: Rename, Colour ▸ palette,
-    /// Split right/down, [Park view,] Close view.
+    /// Split right/down, [Park view,] Close view[, Close view and windows].
     void AddViewOptions(ItemsControl menu, Workspace ws, bool withPark)
     {
         var rename = new MenuItem { Header = "Rename", InputGestureText = "F2" };
@@ -691,6 +691,20 @@ public partial class ViewWindow : Window, IViewHost
         // After the menu has closed: closing destroys this window, the menu's owner.
         close.Click += (_, _) => Dispatcher.BeginInvoke(CloseThisView);
         menu.Items.Add(close);
+        if (CloseViewWindowsRule.ShowMenuItem(ws.Tabs.Any(t => t is WindowTab { CanCloseWindow: true, Released: false })))
+        {
+            var closeAll = new MenuItem
+            {
+                Header = CloseNames.CloseViewAndWindows,
+                IsEnabled = _workspaces.Count > 1,
+                ToolTip = _workspaces.Count > 1
+                    ? "Close this view and politely close its app windows (apps prompt for unsaved work)"
+                    : "The last view can't be closed",
+            };
+            ToolTipService.SetShowOnDisabled(closeAll, true);
+            closeAll.Click += (_, _) => Dispatcher.BeginInvoke(() => _ = _views.CloseViewAndWindowsAsync(ws));
+            menu.Items.Add(closeAll);
+        }
     }
 
     /// A view menu row: dot and name, then a ✕ that closes that view (Decision 11). The ✕ shows on
@@ -1626,6 +1640,12 @@ public partial class ViewWindow : Window, IViewHost
 
     /// Red ✕. Its tab is shown only if a first check passes (RedX).
     void CloseWindow(WindowTab w) => _views.CloseWindow(w, () => Select(w, cause: "its window is closing"));
+
+    /// Show a window tab when Close view and windows asks its app to close (so any "save?" prompt is visible).
+    internal void SelectWindowForClose(WindowTab w)
+    {
+        if (_ws != null && _ws.Tabs.Contains(w)) Select(w, cause: "its window is closing");
+    }
 
     void HideWindow(WindowTab t)
     {

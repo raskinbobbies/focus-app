@@ -1275,6 +1275,47 @@ public sealed partial class ViewManager
         CloseWithUndo(ws, tabs, $"“{ws.Name}” closed.");
     }
 
+    /// Close view and windows: politely ask every open app window in ws to close (through CloseWindow / RedX /
+    /// CloseAsk so apps prompt to save unsaved work and Hands off / Excel single-workbook rules still apply),
+    /// then close the view only if none remain open.
+    public async Task CloseViewAndWindowsAsync(Workspace ws)
+    {
+        if (!CloseViewWindowsRule.CanRun(Quitting, WindowGuard.Releasing, Views.Contains(ws), Views.Count)) return;
+        if (!_closingWithWindows.Add(ws)) return;
+        try
+        {
+            var windows = ws.Tabs.OfType<WindowTab>().Where(t => t.CanCloseWindow && !t.Released).ToList();
+            if (windows.Count == 0)
+            {
+                CloseViewNow(ws);
+                return;
+            }
+            Store.Log($"close view and windows \"{ws.Name}\": asking {windows.Count} window(s) to close");
+            foreach (var w in windows)
+            {
+                if (!CloseViewWindowsRule.CanRun(Quitting, WindowGuard.Releasing, Views.Contains(ws), Views.Count)) break;
+                if (!ws.Tabs.Contains(w) || w.Released) continue;
+                CloseWindow(w, () => HostWindowOf(ws)?.SelectWindowForClose(w));
+            }
+            var waited = 0;
+            while (waited < CloseViewWindowsRule.MaxWaitMs
+                && CloseViewWindowsRule.CanRun(Quitting, WindowGuard.Releasing, Views.Contains(ws), Views.Count)
+                && ws.Tabs.Any(t => t is WindowTab { CanCloseWindow: true, Released: false }))
+            {
+                await Task.Delay(CloseViewWindowsRule.PollIntervalMs);
+                waited += CloseViewWindowsRule.PollIntervalMs;
+            }
+            var remaining = ws.Tabs.Count(t => t is WindowTab { CanCloseWindow: true, Released: false });
+            if (CloseViewWindowsRule.ShouldFinishCloseView(Quitting, WindowGuard.Releasing, Views.Contains(ws), Views.Count, remaining))
+                CloseViewNow(ws);
+            else if (Views.Contains(ws) && remaining > 0)
+                Store.Log($"close view and windows \"{ws.Name}\": kept view open ({remaining} window(s) still open)");
+        }
+        catch (Exception ex) { Store.Log($"close view and windows \"{ws.Name}\": {ex}"); }
+        finally { _closingWithWindows.Remove(ws); }
+    }
+    readonly HashSet<Workspace> _closingWithWindows = [];
+
     /// Delete ws (release its tabs, then forget it; a popped-out view's window is destroyed) and offer
     /// Undo: a toast in the previous view, brought forward if ws was on screen; otherwise in the most
     /// recent window already open, so Focus doesn't jump in front; with no window open, a tray balloon.
