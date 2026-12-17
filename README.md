@@ -1,95 +1,82 @@
 # Focus
 
-**Keep every window, web page, and email for one task together — and everything else out of your way.**
-
-Focus is a Windows desktop workspace app that groups the apps, web tabs, and Outlook emails for one project into a single **focus view**, presented as tabs inside one window. Switch views and Focus hides the other tasks' windows and pauses their web tabs; close a tab or quit Focus and every app returns to your desktop untouched.
+Group the Windows apps, browser tabs, and Outlook emails for one project into a single tabbed window. Switch to another project and Focus hides the rest; close a tab or quit Focus and every app returns to your desktop untouched.
 
 <p>
-  <img src="docs/screenshots/workspace-split-light.png" alt="Focus in light mode showing the Q3 Budget view with a spreadsheet and a document in side-by-side split panes, plus the Outlook email panel on the right" width="760">
+  <a href="https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/focus-standalone.mp4">
+    <img src="docs/ads/focus-standalone-poster.png" alt="Watch the Focus 30-second demo: drag open windows into a view, add a web tab, split panes side by side, and switch between views" width="760">
+  </a><br>
+  <a href="https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/focus-standalone.mp4">▶ Watch 30s demo (MP4)</a>
 </p>
 
-## Why Focus?
+## Views and split panes
 
-Most work doesn't live in one app. A single project usually means a spreadsheet, a Word doc, two or three browser pages, and an email thread — times four different projects open at once. By mid-morning your taskbar is packed, Alt+Tab turns into guesswork, and switching tasks means hunting down five windows every time.
+Drag any open window by its title bar to bring up a drop strip at the edge of the screen, then drop it onto a view or **+ New view**. Press `Ctrl+T` to open a web tab inside the same view; background web tabs suspend automatically to save memory. Press `Ctrl+W` to release a window tab back to your desktop without closing the app, and if Focus ever crashes, the next launch restores any hidden windows.
 
-Focus keeps each task in its own tidy workspace without replacing the apps you already use:
-
-- **One view per task instead of a wall of windows.** Group native Windows apps, web pages, and Outlook emails under a named, colour-coded view. Only the task in front of you stays on screen.
-- **No lock-in and no lost windows.** Closing a window tab returns the app to your desktop without closing it. Quitting Focus returns every window, and after a crash the next launch recovers anything Focus had hidden.
-- **Built for real work and personal PCs.** Everything stays local on your computer, background web tabs are suspended to save memory, and a strict **Hands off** list keeps Focus away from games and full-screen apps.
-
----
-
-## A day with Focus
-
-### 1. Group a project into one view — and split panes when you need them
-Put the apps and web pages for a project into one view, then split the view side by side or top to bottom whenever you want to compare a spreadsheet against a document or keep reference notes open beside your work. Each pane keeps its own tab strip, and Focus follows light or dark mode automatically.
+Right-click any tab to split a view side by side or top to bottom. Each pane keeps its own tab strip, and Focus follows Windows light or dark mode automatically.
 
 <p>
-  <img src="docs/screenshots/workspace-light.png" alt="Focus in light mode showing the Website Redesign view with app tabs, web tabs, an address bar, and the Task bar leading with a prominent countdown timer badge alongside the running task and Done, Snooze and Note buttons" width="760">
+  <img src="docs/screenshots/workspace-light.png" alt="Focus in light mode showing the Website Redesign view with app tabs, web tabs, and an address bar" width="760">
 </p>
 
-### 2. Pull windows in with a drag
-Drag any open window by its title bar and a **drop strip** appears at the edge of your screen. Drop the window onto an existing view — or onto **+ New view** — to pull it straight into Focus. Press **`Ctrl+T`** to open a new web tab right inside the current view, or use **`Ctrl+W`** to return a window tab to your desktop.
+## Switching views
 
-### 3. Switch tasks in a second
-Jump between projects without touching the taskbar:
-
-- Press **`Ctrl+Alt+Space`** to open the **Quick switcher** and search every view and tab across Focus. You can change this shortcut to `Ctrl+Alt+K`, or turn it off, in **Settings**.
-- Press **`Alt+Q`** for the **All Views overview**: see every view's layout at a glance, jump straight into any pane, or close a view right there with its **`×`**.
-- Hold **`` Alt+` ``** (or **`` Alt+Shift+` ``**) to cycle through recently used views, or press **`Ctrl+Alt+1…9`** to jump straight to a view.
-- Use the optional **floating view switcher** pill at the edge of any app to switch views, pick tabs, or search with a click.
+- `Ctrl+Alt+Space`: open the **Quick switcher** to search across every view and tab (rebind to `Ctrl+Alt+K` or turn off in **Settings**).
+- `Alt+Q`: open the **All Views overview** to inspect layouts, jump into a pane, or close a view with `×`.
+- ``Alt+` `` / ``Alt+Shift+` ``: cycle through recent views, or press `Ctrl+Alt+1…9` to jump by number.
+- Scroll on the view pill in the top bar—or use the optional **floating view switcher** pill at the edge of any window—for quick switching.
 
 <p>
-  <img src="docs/screenshots/quick-switcher-light.png" alt="Floating view switcher pill with a Task timer chip above the Quick switcher in light mode, listing active views, a parked view, and their number keys" width="540">
+  <img src="docs/screenshots/quick-switcher-light.png" alt="Floating view switcher pill with a Task timer chip above the Quick switcher listing active views, a parked view, and number shortcuts" width="540">
 </p>
 
-### 4. Keep task emails beside your work, and park finished views
-Open the **Email panel** on the right side of any view to see emails for that project via local Classic Outlook. Clicking any message opens it as a **movable, resizable floating popup** tied to that view — never taking over your whole workspace — with **1-click hide and expose** from the Email panel (or right-click **Pop back in** if you ever want an email full-pane). When you are done with a project for now, **park the view** to move it out of your active list without losing its web tabs or split layout — and bring it back whenever you pick the project up again.
+## Outlook emails and parked views
 
-### 5. Stay out of the way when you game or present
-Focus never touches full-screen apps or anything on your **Hands off** list (such as games and anti-cheat software). Apps on the Hands off list are treated as if they don't exist — Focus never inspects their process, watches them, or draws over them.
+Project emails from local Classic Outlook appear right alongside your app and web tabs. Clicking an email tab opens a movable, resizable floating popup tied to that view, with one-click hide and show from the tab (or right-click **Dock in view** to pin it full-pane).
+
+When you pause a project, **park the view** to move it out of your active list while keeping its web tabs and split layout intact for later.
+
+## Hands off
+
+Focus ignores full-screen apps and anything on your **Hands off** list, including games and anti-cheat software. Excluded processes are never inspected, watched, or drawn over.
 
 <p>
-  <img src="docs/screenshots/settings-handsoff-light.png" alt="Focus Settings with its left-hand page list, showing the Hands off page and a list of excluded game and full-screen apps" width="660">
+  <img src="docs/screenshots/settings-handsoff-light.png" alt="Focus Settings showing the Hands off page with excluded game and full-screen apps" width="660">
 </p>
-
----
 
 ## Works with Task
 
-Focus works standalone, and also pairs with its companion app [Task](https://github.com/raskinbobbies/task-app) (local-first inbox triage and focus timer for Windows). Turn on **Connect with Task** in **Settings → General** (off by default), and the two apps talk over a local, current-user-only connection that never leaves your PC. Then:
+Focus runs on its own, and pairs with [Task](https://github.com/raskinbobbies/task-app) (local-first inbox triage and focus timer for Windows). Turn on **Connect with Task** in **Settings → General** (off by default—enabling it in either app links both) to connect them over a local, current-user-only pipe:
 
-- **Launch a task in Focus** from Task and Focus opens or creates that task's view, with its email opened as a floating popup inside the view.
-- **The Task bar** leads with a prominent countdown timer badge (paired with a floating timer chip on the switcher) alongside **Done**, **Snooze**, **Keep going** when time is up, and **Note** — all without leaving Focus.
-- **Right-click any tab or email** and choose **Make this a task**.
-- **Light and dark mode** stay in sync automatically, and **Suggest name** names a view using Task's local AI.
+<p>
+  <a href="https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/task-focus-combined.mp4">
+    <img src="docs/ads/task-focus-combined-poster.png" alt="Watch the Task and Focus 25-second combined workflow demo" width="760">
+  </a><br>
+  <a href="https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/task-focus-combined.mp4">▶ Watch 25s Task + Focus workflow (MP4)</a>
+</p>
 
-See the [Focus + Task guide](https://github.com/raskinbobbies/task-app/blob/main/docs/FOCUS-AND-TASK.md) for the full workflow and setup.
+- Launching a task from Task opens or creates its Focus view with its email as a floating popup.
+- The active countdown timer badge and **Done**, **Snooze**, **Keep going** (when time runs out), and **Note** buttons sit inline in the top bar.
+- Right-click any tab or email and pick **Make this a task**.
+- Light/dark mode stays in sync, and **Suggest name** uses Task's local AI to name a view.
 
----
+Setup and workflow details: [Focus + Task guide](https://github.com/raskinbobbies/task-app/blob/main/docs/FOCUS-AND-TASK.md).
 
-## Your data stays on your PC
+## Local storage and privacy
 
-Focus is built so you can use it with real work documents and email without sending anything to a server:
+Views, layouts, and settings stay in `%LOCALAPPDATA%\Focus` on your PC, with no accounts, cloud sync, or telemetry. Classic Outlook access is read-only by default: Outlook category tagging resets to **off** on every launch unless you enable it in **Settings → Email & Outlook**. Focus never edits your files.
 
-- **100% local.** Your views, layouts, and settings live in `%LOCALAPPDATA%\Focus` on your PC. There are no accounts, no cloud sync, no analytics, and no telemetry.
-- **Outlook is read-only by default.** Focus reads email lists through local Classic Outlook on your machine. Outlook category tagging starts turned **off** every time Focus launches and stays off unless you explicitly turn it on in **Settings → Email & Outlook**.
-- **Your apps stay yours.** Focus never modifies your files and never closes an app when you remove its tab or quit Focus.
+## Install
 
----
+Requires 64-bit Windows 10 or Windows 11. Classic Outlook for Windows is optional and only needed for Outlook email tabs ("New Outlook" does not expose the local Outlook COM interface).
 
-## What you need
+Install via PowerShell (no admin rights or .NET install required):
 
-- **Windows 10 or Windows 11 (64-bit)** (Windows-only desktop app).
-- **Classic Outlook for Windows** (optional — only needed if you use the Email panel; "New Outlook" does not expose the local Outlook interface).
-- **Light or dark mode** (matches Windows or set manually) and a quiet **system tray** icon with optional start at sign-in.
+```powershell
+irm https://raskinbobbies.github.io/install-focus.ps1 | iex
+```
 
-## Availability
-
-Focus is a personal open-source project. Pre-built, portable preview downloads (`Focus-win-x64.zip`) are available on [GitHub Releases](https://github.com/raskinbobbies/focus-app/releases): extract the zip and run `Focus.exe` — no .NET or admin rights needed. These are unsigned personal builds, so Windows SmartScreen may ask you to choose **More info → Run anyway**. Or build `Focus.exe` yourself from source (see below).
-
----
+Or download the portable `Focus-win-x64.zip` from [GitHub Releases](https://github.com/raskinbobbies/focus-app/releases), extract it, and run `Focus.exe`. Because builds are unsigned personal releases, Windows SmartScreen may ask you to pick **More info → Run anyway**.
 
 <details>
 <summary><strong>For developers: build from source and run tests</strong></summary>
