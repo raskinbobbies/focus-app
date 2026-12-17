@@ -41,7 +41,6 @@
     <Compile Include="..\..\src\Focus\DividerRules.cs" Link="Rules\DividerRules.cs" />
     <Compile Include="..\..\src\Focus\PaneDrop.cs" Link="Rules\PaneDrop.cs" />
     <Compile Include="..\..\src\Focus\SettingsMerge.cs" Link="Rules\SettingsMerge.cs" />
-    <Compile Include="..\..\src\Focus\SettingsMore.cs" Link="Rules\SettingsMore.cs" />
     <Compile Include="..\..\src\Focus\SettingsIndex.cs" Link="Rules\SettingsIndex.cs" />
     <!-- Never Settings.App.cs, whose hooks write to Focus's log and show a message. -->
     <Compile Include="..\..\src\Focus\Settings.cs" Link="Rules\Settings.cs" />

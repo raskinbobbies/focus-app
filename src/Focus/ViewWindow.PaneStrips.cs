@@ -74,7 +74,7 @@ partial class ViewWindow
         var more = new Button
         {
             Style = (Style)FindResource("IconBtn"), Content = "", Width = 28, Height = 28,
-            Margin = new Thickness(2, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "Split or close this pane",
+            Margin = new Thickness(2, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "Add, split, or close this pane",
         };
         more.Click += (_, _) => PaneMenu(id, more);
         var top = new DockPanel { Height = PaneRules.StripDip - 2 };
@@ -127,6 +127,7 @@ partial class ViewWindow
         _active = null;
         ws.ActiveTab = null;
         foreach (var bar in Bars) bar.Select(null);
+        SyncEmailSelection();
         AddressBar.Visibility = Visibility.Collapsed;
         UpdateEmpty();
     }
@@ -254,12 +255,19 @@ partial class ViewWindow
         foreach (var v in Host.Children.OfType<WebView2>()) v.Margin = m;
     }
 
-    /// The ⋯ menu: Split right, Split down (greyed where PaneRules.Menu says no), Close pane.
+    /// The ⋯ menu: New web tab, Add open window…, Focus this pane, Split right, Split down (greyed where PaneRules.Menu says no), Close pane.
     void PaneMenu(Guid id, FrameworkElement at)
     {
         if (ShownLayout() is not Split layout || !_strips.TryGetValue(id, out var s)) return;
         var (right, down, close) = PaneRules.Menu(layout, id, s.Frame.ActualWidth, s.Frame.ActualHeight);
         var menu = new ContextMenu { PlacementTarget = at, Placement = PlacementMode.Bottom };
+        menu.Items.Add(MenuRow("New web tab", true, () => { FocusPane(id); NewWebTab(); }));
+        menu.Items.Add(MenuRow("Add open window…", true, () =>
+        {
+            FocusPane(id);
+            Dispatcher.BeginInvoke(() => ShowWindowPicker(at), System.Windows.Threading.DispatcherPriority.Input);
+        }));
+        menu.Items.Add(new Separator());
         // From the keyboard too, an empty pane can be focused (review-256 Low 6).
         menu.Items.Add(MenuRow("Focus this pane", id != ShownRules.PaneOf(layout, _ws?.FocusedPane ?? Guid.Empty), () => FocusPane(id)));
         menu.Items.Add(MenuRow("Split right", right, () => SplitPane(id, SplitDir.Horizontal)));

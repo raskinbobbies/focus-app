@@ -63,6 +63,10 @@ public class ControlsNamesTests
         var rows = ShortcutList.Build(All, true).SelectMany(g => g.Rows).ToList();
         Assert.All(rows, r => { Assert.False(string.IsNullOrWhiteSpace(r.Keys)); Assert.EndsWith(".", r.Does); });
         Assert.Equal(rows.Count, rows.Select(r => r.Keys).Distinct().Count());
+        Assert.DoesNotContain(rows, r => r.Does.Contains("email panel", StringComparison.OrdinalIgnoreCase));
+        var pillRightClick = rows.Single(r => r.Keys == "Right-click the view name");
+        Assert.Contains("rename, colour, split, park, close", pillRightClick.Does);
+        Assert.DoesNotContain("title bars", pillRightClick.Does, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -83,7 +87,7 @@ public class ControlsNamesTests
         Assert.Contains("public bool HotkeyRegistered(int id) => _hotkeys?.IsRegistered(id) == true;", SourceText.Read("ViewManager.GettingAround.cs"));
         Assert.Contains("public bool IsRegistered(int id) => _registered.ContainsKey(id);", SourceText.Read("Hotkeys.cs"));
         var e = SettingsIndex.All.Single(s => s.Id == "Keys");
-        Assert.Equal((6, "Keyboard & mouse", false), (e.Page, e.Title, e.InMore));
+        Assert.Equal((5, "Keyboard & mouse", false), (e.Page, e.Title, e.InMore));
         foreach (var word in new[] { "keyboard", "shortcut", "hotkey", "mouse", "wheel", "middle", "ctrl", "f2", "esc" })
             Assert.Contains("Keys", SettingsIndex.Search(word).Select(h => h.Entry.Id));
     }
@@ -95,11 +99,24 @@ public class ControlsNamesTests
     {
         var row = Xaml("ViewWindow.xaml");
         Assert.DoesNotContain(row.Descendants(), e => (string?)e.Attribute(X + "Name") is "EmailButton" or "EmailBadge");
-        // Every stop in the window-wide group has its own index (the pill and its rename box share 1: only one shows).
+        // Every stop in the window-wide group has its own index (the pill and its rename box share 1: only one shows),
+        // moving strictly left-to-right across TopRow before Row 1 (AddressBar, Reload).
         var stops = row.Descendants().Select(e => (Name: (string?)e.Attribute(X + "Name"), Index: (string?)e.Attribute(Tab)))
             .Where(s => s.Index != null && s.Name != "RenameBox").Select(s => s.Index!).ToList();
         Assert.Equal(stops.Count, stops.Distinct().Count());
-        Assert.Equal("6", (string?)Named(row, "OverviewButton").Attribute(Tab));
+        int TabOf(string name) => int.Parse((string)Named(row, name).Attribute(Tab)!);
+        Assert.True(TabOf("Pill") < TabOf("AddButton"));
+        Assert.True(TabOf("AddButton") < TabOf("EmailTabs"));
+        Assert.True(TabOf("EmailTabs") < TabOf("TaskKeepGoingButton"));
+        Assert.True(TabOf("TaskKeepGoingButton") < TabOf("TaskDoneButton"));
+        Assert.True(TabOf("TaskDoneButton") < TabOf("TaskSnoozeButton"));
+        Assert.True(TabOf("TaskSnoozeButton") < TabOf("TaskNoteButton"));
+        Assert.True(TabOf("TaskNoteButton") < TabOf("PopButton"));
+        Assert.True(TabOf("PopButton") < TabOf("OverviewButton"));
+        Assert.True(TabOf("OverviewButton") < TabOf("MaxButton"));
+        Assert.True(TabOf("MaxButton") < TabOf("AddressBar"));
+        Assert.Equal("Switch view · scroll to step · right-click to rename, colour, split, park, or close",
+            (string?)Named(row, "Pill").Attribute("ToolTip"));
     }
 
     [Fact]
@@ -185,7 +202,7 @@ public class ControlsNamesTests
         Assert.Equal(["Don't add automatically", "Hands off (never touch)"], SettingsIndex.All.Where(e => e.Id is "Ignored" or "HandsOffRows").Select(e => e.Title));
         // The old name still finds the first list; the page and its nav name stay "Hands off".
         Assert.Contains("Ignored", SettingsIndex.Search("ignored").Select(h => h.Entry.Id));
-        Assert.Equal("Hands off", SettingsIndex.Pages[8]);
+        Assert.Equal("Hands off", SettingsIndex.Pages[7]);
     }
 
     static bool Under(XElement e, string rowId) =>

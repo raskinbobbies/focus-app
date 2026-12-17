@@ -1,4 +1,4 @@
-<!-- The settings page (build plan item 6, PR 6a; settings revamp PR 1, owner 2026-12-03): a left list of 9 pages,
+<!-- The settings page (build plan item 6, PR 6a; settings revamp PR 1, owner 2026-12-03): a left list of 8 pages,
      each a panel on the right that the list shows. One window; opening it again brings it forward.
      Every change is saved at once (Settings.Current), so there's no OK or Cancel.
      SettingsLayoutTests pins which page each control sits on. -->
@@ -522,12 +522,11 @@
                      PreviewMouseLeftButtonDown="Nav_PreviewMouseLeftButtonDown">
                 <ListBoxItem Content="General"/>
                 <ListBoxItem Content="Views &amp; tabs"/>
-                <ListBoxItem Content="Split panes &amp; overview"/>
                 <ListBoxItem Content="Rules"/>
                 <ListBoxItem Content="Apps &amp; windows"/>
                 <ListBoxItem Content="Email &amp; Outlook"/>
                 <ListBoxItem Content="Shortcuts"/>
-                <ListBoxItem Content="Updates"/>
+                <ListBoxItem Content="Updates &amp; diagnostics"/>
                 <ListBoxItem Margin="0,16,0,0" AutomationProperties.Name="Hands off">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#xEA18;" FontFamily="{StaticResource Glyphs}" FontSize="14" Margin="0,1,8,0"
@@ -586,6 +585,17 @@
         </DockPanel>
         <TextBlock Text="A small pill over every app shows the current view." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
         </StackPanel>
+        <StackPanel local:SettingRow.Id="OverlayFullScreen" Margin="24,8,0,0">
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Hide floating view switcher in full-screen apps"
+                    AutomationProperties.HelpText="Off: the pill stays over full-screen videos, games and browsers. On: it hides while an app is full screen on its monitor.">
+                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+            </Button>
+            <CheckBox x:Name="OverlayFullScreen" Content="Hide floating view switcher in full-screen apps" Style="{StaticResource Switch}" Click="OverlayFullScreen_Click"
+                      AutomationProperties.HelpText="Off: the pill stays over full-screen videos, games and browsers. On: it hides while an app is full screen on its monitor."/>
+        </DockPanel>
+        <TextBlock Text="Hides the pill while an app is full screen." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
+        </StackPanel>
         <StackPanel local:SettingRow.Id="TaskOpenViews">
         <DockPanel>
             <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Connect with Task"
@@ -602,17 +612,6 @@
         </StackPanel>
         <Expander x:Name="GeneralMore" Style="{StaticResource More}" AutomationProperties.Name="More general settings">
             <StackPanel>
-                <StackPanel local:SettingRow.Id="OverlayFullScreen">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Hide floating view switcher in full-screen apps"
-                            AutomationProperties.HelpText="Off: the pill stays over full-screen videos, games and browsers. On: it hides while an app is full screen on its monitor.">
-                        <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
-                    </Button>
-                    <CheckBox x:Name="OverlayFullScreen" Content="Hide floating view switcher in full-screen apps" Style="{StaticResource Switch}" Click="OverlayFullScreen_Click"
-                              AutomationProperties.HelpText="Off: the pill stays over full-screen videos, games and browsers. On: it hides while an app is full screen on its monitor."/>
-                </DockPanel>
-                <TextBlock Text="Hides the pill while an app is full screen." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
-                </StackPanel>
                 <StackPanel local:SettingRow.Id="SavePower">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Save power for apps in background views"
@@ -633,7 +632,7 @@
         <StackPanel Orientation="Horizontal">
             <TextBlock Text="New tabs go to" Style="{StaticResource Heading}" Margin="0,16,0,6"/>
             <Button Style="{StaticResource InfoTip}" Margin="6,0,0,6" VerticalAlignment="Bottom" AutomationProperties.Name="About: New tabs go to"
-                    AutomationProperties.HelpText="The tab area a new tab joins. Right-click any tab and pick Move to for another area.">
+                    AutomationProperties.HelpText="The tab area a new tab joins. Right-click any tab and pick Tab bar to move it to another area.">
                 <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
             </Button>
         </StackPanel>
@@ -658,26 +657,7 @@
             <RadioButton x:Name="WebBuiltIn" Content="Built-in" Style="{StaticResource Segment}" GroupName="Web" Checked="Web_Checked"/>
         </StackPanel>
         </StackPanel>
-        <Expander x:Name="ViewsMore" Style="{StaticResource More}" AutomationProperties.Name="More views and tabs settings">
-            <StackPanel>
-                <StackPanel local:SettingRow.Id="NewWindowsJoin">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: New windows join their view"
-                            AutomationProperties.HelpText="On: a window an app in a view opens (a pop-up, a dialog, another document) joins that view as a tab. Off: it opens on the desktop, unless a rule on the Rules page matches it. A rule on the Rules page that matches a new window sorts it first and wins over this.">
-                        <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
-                    </Button>
-                    <CheckBox x:Name="NewWindowsJoin" Content="New windows join their view" Style="{StaticResource Switch}" Click="NewWindowsJoin_Click"
-                              AutomationProperties.HelpText="On: a window an app in a view opens joins that view as a tab. Off: it opens on the desktop, unless a rule on the Rules page matches it."/>
-                </DockPanel>
-                <TextBlock Text="A window opened from an app in a view joins that view." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
-                </StackPanel>
-            </StackPanel>
-        </Expander>
-        </StackPanel>
-        <StackPanel x:Name="SplitPage" AutomationProperties.Name="Split panes &amp; overview">
-        <TextBlock Text="Split panes &amp; overview" Style="{StaticResource PageTitle}"/>
-        <Border Height="12"/>
-        <StackPanel local:SettingRow.Id="SplitPanes">
+        <StackPanel local:SettingRow.Id="SplitPanes" Margin="0,16,0,0">
         <DockPanel>
             <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Split panes"
                     AutomationProperties.HelpText="On: a view saved with split panes shows one window in each pane. Off: it shows as one pane, and its split is kept for when you turn this on.">
@@ -686,19 +666,19 @@
             <CheckBox x:Name="SplitPanes" Content="Split panes" Style="{StaticResource Switch}" Click="SplitPanes_Click"
                       AutomationProperties.HelpText="On: a view saved with split panes shows one window in each pane. Off: it shows as one pane, and its split is kept for when you turn this on."/>
         </DockPanel>
-        <TextBlock Text="Show a view as several panes. Split from a tab's right-click menu (Split right with this tab) or from the view name's right-click menu. Turning this off hides those entries."
+        <TextBlock Text="Show a view as several panes. Split from a tab's right-click menu (Split → Split right) or from the view name's right-click menu. Turning this off hides those entries."
                    Style="{StaticResource Line}" Margin="0,-4,0,8"/>
         </StackPanel>
-        <StackPanel local:SettingRow.Id="OverviewKey">
+        <StackPanel local:SettingRow.Id="NewWindowsJoin">
         <DockPanel>
-            <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Overview shortcut (Alt+Q)"
-                    AutomationProperties.HelpText="Alt+Q shows all views at once. While on, Focus takes Alt+Q from every app (Office uses it for its Search box), except a Hands off app in front, and, once you have opened the overview, keeps a picture of each shown app about once a minute. The buttons open the overview either way.">
+            <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: New windows join their view"
+                    AutomationProperties.HelpText="On: a window an app in a view opens (a pop-up, a dialog, another document) joins that view as a tab. Off: it opens on the desktop, unless a rule on the Rules page matches it. A rule on the Rules page that matches a new window sorts it first and wins over this.">
                 <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
             </Button>
-            <CheckBox x:Name="OverviewKey" Content="Overview shortcut (Alt+Q)" Style="{StaticResource Switch}" Click="OverviewKey_Click"
-                      AutomationProperties.HelpText="Alt+Q shows all views at once. While on, Focus takes Alt+Q from every app (Office uses it for its Search box), except a Hands off app in front, and, once you have opened the overview, keeps a picture of each shown app about once a minute. The buttons open the overview either way."/>
+            <CheckBox x:Name="NewWindowsJoin" Content="New windows join their view" Style="{StaticResource Switch}" Click="NewWindowsJoin_Click"
+                      AutomationProperties.HelpText="On: a window an app in a view opens joins that view as a tab. Off: it opens on the desktop, unless a rule on the Rules page matches it."/>
         </DockPanel>
-        <TextBlock Text="Alt+Q shows all your views at once." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
+        <TextBlock Text="A window opened from an app in a view joins that view." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
         </StackPanel>
         </StackPanel>
         <StackPanel x:Name="RulesPage" AutomationProperties.Name="Rules">
@@ -780,11 +760,8 @@
             <RadioButton Content="Bottom" Tag="{x:Static local:StripEdge.Bottom}" Style="{StaticResource Segment}" GroupName="Edge" Checked="Edge_Checked"/>
         </WrapPanel>
         </StackPanel>
-        <Expander x:Name="AppsMore" Style="{StaticResource More}" AutomationProperties.Name="More apps and windows settings">
-            <!-- Opens itself while the helper needs an update or has a problem, or admin windows are hidden
-                 (SettingsMore.AppsOpensItself, from ShowHelper). -->
-            <StackPanel local:SettingRow.Id="HelperState">
-        <TextBlock Text="Admin apps" Style="{StaticResource Heading}" Margin="0,4,0,6"/>
+        <StackPanel local:SettingRow.Id="HelperState">
+        <TextBlock Text="Admin apps" Style="{StaticResource Heading}"/>
         <TextBlock Text="Lets Focus hold windows of apps that run as administrator." Style="{StaticResource Line}" Margin="0,0,0,2"/>
         <TextBlock x:Name="HelperState" Style="{StaticResource Caption}" Margin="0,0,0,8"/>
         <WrapPanel Orientation="Horizontal">
@@ -798,8 +775,7 @@
         <TextBlock x:Name="HiddenAdminState" Style="{StaticResource Caption}" Margin="0,12,0,8" Visibility="Collapsed"/>
         <Button x:Name="HiddenAdminButton" Content="Show hidden admin windows" Style="{StaticResource Btn}" HorizontalAlignment="Left"
                 Visibility="Collapsed" Click="HiddenAdmin_Click"/>
-            </StackPanel>
-        </Expander>
+        </StackPanel>
         </StackPanel>
         <StackPanel x:Name="EmailPage" AutomationProperties.Name="Email &amp; Outlook">
         <TextBlock Text="Email &amp; Outlook" Style="{StaticResource PageTitle}"/>
@@ -807,11 +783,11 @@
         <StackPanel local:SettingRow.Id="OutlookCategories">
         <DockPanel>
             <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Let Focus change Outlook categories"
-                    AutomationProperties.HelpText="On: Focus adds a &quot;Focus: view name&quot; category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as tabs. You can't add emails to the email panel, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts.">
+                    AutomationProperties.HelpText="On: Focus adds a &quot;Focus: view name&quot; category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as compact email tabs on the right of the top bar with floating popups, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts.">
                 <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
             </Button>
             <CheckBox x:Name="OutlookCategories" Content="Let Focus change Outlook categories" Style="{StaticResource Switch}" Click="OutlookCategories_Click"
-                      AutomationProperties.HelpText="On: Focus adds a &quot;Focus: view name&quot; category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as tabs. You can't add emails to the email panel, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts."/>
+                      AutomationProperties.HelpText="On: Focus adds a &quot;Focus: view name&quot; category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as compact email tabs on the right of the top bar with floating popups, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts."/>
         </DockPanel>
         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,-4,0,8"
                    Text="Off each time Focus starts. While off, Focus adds, removes and renames no Outlook category; emails still open as tabs."/>
@@ -827,6 +803,17 @@
             <RadioButton Content="Ctrl+Alt+K" Tag="{x:Static local:SwitcherShortcut.CtrlAltK}" Style="{StaticResource Segment}" GroupName="SwitcherKey" Checked="SwitcherKey_Checked"/>
             <RadioButton Content="Off" Tag="{x:Static local:SwitcherShortcut.Off}" Style="{StaticResource Segment}" GroupName="SwitcherKey" Checked="SwitcherKey_Checked"/>
         </WrapPanel>
+        </StackPanel>
+        <StackPanel local:SettingRow.Id="OverviewKey" Margin="0,12,0,0">
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Overview shortcut (Alt+Q)"
+                    AutomationProperties.HelpText="Alt+Q shows all views at once. While on, Focus takes Alt+Q from every app (Office uses it for its Search box), except a Hands off app in front, and, once you have opened the overview, keeps a picture of each shown app about once a minute. The buttons open the overview either way.">
+                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+            </Button>
+            <CheckBox x:Name="OverviewKey" Content="Overview shortcut (Alt+Q)" Style="{StaticResource Switch}" Click="OverviewKey_Click"
+                      AutomationProperties.HelpText="Alt+Q shows all views at once. While on, Focus takes Alt+Q from every app (Office uses it for its Search box), except a Hands off app in front, and, once you have opened the overview, keeps a picture of each shown app about once a minute. The buttons open the overview either way."/>
+        </DockPanel>
+        <TextBlock Text="Alt+Q shows all your views at once." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
         </StackPanel>
         <!-- Read-only (SettingsWindow.ShowKeys, ShortcutList): every key and gesture; global keys only if registered. -->
         <StackPanel local:SettingRow.Id="Keys">
@@ -857,8 +844,8 @@
         </ItemsControl>
         </StackPanel>
         </StackPanel>
-        <StackPanel x:Name="UpdatesPage" AutomationProperties.Name="Updates">
-        <TextBlock Text="Updates" Style="{StaticResource PageTitle}"/>
+        <StackPanel x:Name="UpdatesPage" AutomationProperties.Name="Updates &amp; diagnostics">
+        <TextBlock Text="Updates &amp; diagnostics" Style="{StaticResource PageTitle}"/>
         <Border Height="12"/>
         <StackPanel local:SettingRow.Id="CheckUpdates" AutomationProperties.Name="Updates">
         <CheckBox x:Name="CheckUpdates" Content="Check for updates automatically" Style="{StaticResource Switch}" Click="CheckUpdates_Click"

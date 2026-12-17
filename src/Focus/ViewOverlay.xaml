@@ -40,7 +40,8 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Border x:Name="ViewsHalf" Style="{StaticResource Half}" CornerRadius="18,0,0,18" Padding="14,0,10,0">
+                <Border x:Name="ViewsHalf" Style="{StaticResource Half}" CornerRadius="18,0,0,18" Padding="14,0,10,0"
+                        ToolTip="Click for views · scroll to switch · drag to move">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Ellipse Width="12" Height="12" Fill="{Binding Colour}" VerticalAlignment="Center"/>
                         <!-- Fixed widths: the pill keeps its size and its halves stay put under the pointer while the wheel switches. -->
@@ -52,7 +53,8 @@
                     </StackPanel>
                 </Border>
                 <Rectangle Grid.Column="1" Width="1" Margin="0,9" Fill="{DynamicResource Stroke}"/>
-                <Border x:Name="AppsHalf" Grid.Column="2" Style="{StaticResource Half}" Padding="10,0,12,0">
+                <Border x:Name="AppsHalf" Grid.Column="2" Style="{StaticResource Half}" Padding="10,0,12,0"
+                        ToolTip="Click for tabs · scroll to switch · drag to move">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Grid Width="16" Height="16" VerticalAlignment="Center">
                             <Image x:Name="AppIcon" Width="16" Height="16" RenderOptions.BitmapScalingMode="HighQuality"/>

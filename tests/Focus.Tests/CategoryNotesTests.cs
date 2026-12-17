@@ -42,8 +42,8 @@ public class CategoryNotesTests
     public void CategoryWritesSwitchUpdatesServiceAndRaisesChanged()
     {
         var index = Read("SettingsIndex.cs");
-        Assert.Contains("public const int EmailPage = 5;", index);
-        Assert.Contains("new(\"OutlookCategories\", 5,", index);
+        Assert.Contains("public const int EmailPage = 4;", index);
+        Assert.Contains("new(\"OutlookCategories\", 4,", index);
         // Raised after the setting and the service's gate have changed.
         var set = Body(Read("ViewManager.Outlook.cs"), "public void SetCategoryWrites(bool on)");
         int assign = set.IndexOf("ChangeOutlookCategories = on;", StringComparison.Ordinal),

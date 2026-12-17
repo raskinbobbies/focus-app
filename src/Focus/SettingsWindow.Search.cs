@@ -25,7 +25,7 @@ public partial class SettingsWindow
     List<(FrameworkElement Row, string Id)>? _rows;
 
     /// Each page's More section, by the page's place in Nav.
-    (int Page, Expander More)[] Mores => [(0, GeneralMore), (1, ViewsMore), (4, AppsMore)];
+    (int Page, Expander More)[] Mores => [(0, GeneralMore)];
 
     /// Every setting's row panel, in page order (found once: the XAML's tree doesn't change).
     List<(FrameworkElement Row, string Id)> Rows()

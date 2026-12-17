@@ -156,7 +156,7 @@ public sealed class Tray : IBalloons, IDisposable
         // Admin windows an earlier session left hidden (WindowGuard.RestoreOrphans): the offer again, until shown.
         if (!Native.SelfElevated && WindowGuard.HiddenAdminOrphanCount is var hidden and > 0)
         {
-            var show = new MenuItem { Header = "Show hidden admin windows…", InputGestureText = hidden.ToString() };
+            var show = new MenuItem { Header = $"Show hidden admin windows ({hidden})…" };
             AutomationProperties.SetHelpText(show, hidden == 1 ? "1 hidden admin window" : $"{hidden} hidden admin windows");
             show.Click += (_, _) => Later(() => _views.OfferHiddenAdminOrphans(asked: true));
             _menu.Items.Add(show);

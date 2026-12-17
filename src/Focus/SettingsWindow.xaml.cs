@@ -157,6 +157,7 @@ public partial class SettingsWindow : Window
         ShowRules();
         NewWindowsJoin.IsChecked = s.NewWindowsJoin;
         Overlay.IsChecked = s.ShowViewOverlay;
+        OverlayFullScreen.IsEnabled = s.ShowViewOverlay;
         TaskOpenViews.IsChecked = s.AllowTaskOpenViews;
         ShowTaskPipeStatus();
         OverlayFullScreen.IsChecked = s.HideOverlayInFullScreen;
@@ -178,7 +179,7 @@ public partial class SettingsWindow : Window
     }
 
     /// The pages, in Nav's order: Nav's selected item shows its page and hides the rest.
-    StackPanel[] Pages => [GeneralPage, ViewsPage, SplitPage, RulesPage, AppsPage, EmailPage, ShortcutsPage, UpdatesPage, HandsOffPage];
+    StackPanel[] Pages => [GeneralPage, ViewsPage, RulesPage, AppsPage, EmailPage, ShortcutsPage, UpdatesPage, HandsOffPage];
 
     /// A page picked in the left list (click, arrows, Home/End): shown at once, from its top. Nothing is ever left
     /// unselected, so one page always shows. The problem line belongs to the page it was said on: cleared.
@@ -494,7 +495,9 @@ public partial class SettingsWindow : Window
 
     void Overlay_Click(object sender, RoutedEventArgs e)
     {
-        if (!ViewOverlay.SetShown(Overlay.IsChecked == true)) Say("Couldn't save settings. This change lasts until Focus quits.");
+        var shown = Overlay.IsChecked == true;
+        OverlayFullScreen.IsEnabled = shown;
+        if (!ViewOverlay.SetShown(shown)) Say("Couldn't save settings. This change lasts until Focus quits.");
     }
 
     void TaskOpenViews_Click(object sender, RoutedEventArgs e)
@@ -521,6 +524,7 @@ public partial class SettingsWindow : Window
     void OverviewKey_Click(object sender, RoutedEventArgs e)
     {
         if (!_views.SetOverviewShortcut(OverviewKey.IsChecked == true)) Say("Couldn't save settings. This change lasts until Focus quits.");
+        ShowKeys();
     }
 
     void NewWindowsJoin_Click(object sender, RoutedEventArgs e)
@@ -613,9 +617,6 @@ public partial class SettingsWindow : Window
         HiddenAdminState.Text = n == 0 ? "" : $"{(n == 1 ? "An admin window from an earlier session" : $"{n} admin windows from an earlier session")} may still be hidden. "
             + $"Showing {(n == 1 ? "it" : "them")} starts the admin helper (again, if it's running). {AdminHelper.CheckPrompt}";
         HiddenAdminState.Visibility = HiddenAdminButton.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
-        // More stays closed unless something there needs attention; it never closes on its own once opened.
-        if (SettingsMore.AppsOpensItself(s is HelperInstall.State.Mismatch or HelperInstall.State.Unsafe or HelperInstall.State.NoPin, n))
-            AppsMore.IsExpanded = true;
     }
 
     void HiddenAdmin_Click(object sender, RoutedEventArgs e)

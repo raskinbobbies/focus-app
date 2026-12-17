@@ -35,12 +35,16 @@ public class TabMenuTests
     }
 
     [Fact]
-    public void SplitSubmenuGroupsSplitActionsWithPanesOrTabBar_AndFallsBackToDirectTabBar()
+    public void TabBar_is_top_level_sibling_to_Split_in_single_pane_views_and_omitted_for_emails()
     {
         var tabMenu = Body(Read("ViewWindow.xaml.cs"), "void TabMenu(");
         Assert.Contains("var split = new MenuItem { Header = \"Split\" };", tabMenu);
-        Assert.Contains("if (split.Items.Count > 0)\n                {\n                    split.Items.Add(new Separator());\n                    split.Items.Add(bar);\n                }\n                else\n                {\n                    menu.Items.Add(bar);\n                }", tabMenu);
+        Assert.Contains("if (!PaneMoveItems(split, ws, tabs))", tabMenu);
+        Assert.Contains("if (!tabs.Any(t => t.IsEmail))", tabMenu);
         Assert.Contains("if (split.Items.Count > 0) menu.Items.Add(split);", tabMenu);
+        Assert.Contains("if (bar != null) menu.Items.Add(bar);", tabMenu);
+        Assert.DoesNotContain("split.Items.Add(bar);", tabMenu);
+        Assert.Contains("CloseNames.DeleteItem(tabs.Count, tabs.Count(t => t.CanCloseWindow), tabs.Count(t => t.IsClosed))", tabMenu);
 
         var splitItems = Body(Read("ViewWindow.PaneStrips.cs"), "void AddSplitWithItems(");
         Assert.Contains("(\"Split right\", SplitDir.Horizontal, right)", splitItems);

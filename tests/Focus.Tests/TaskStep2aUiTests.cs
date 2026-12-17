@@ -120,8 +120,7 @@ public class TaskStep2aUiTests
         var pillGridIndex = topChildren.FindIndex(e => e.Descendants().Any(d => (string?)d.Attribute(x + "Name") == "Pill"));
         var badge = topRow.Elements(p + "Border").Single(e => (string?)e.Attribute(x + "Name") == "TaskTimerBadge");
         var badgeIndex = topChildren.IndexOf(badge);
-        var popIndex = topChildren.FindIndex(e => (string?)e.Attribute(x + "Name") == "PopButton");
-        Assert.True(pillGridIndex >= 0 && badgeIndex == pillGridIndex + 1 && popIndex == badgeIndex + 1);
+        Assert.True(pillGridIndex >= 0 && badgeIndex == pillGridIndex + 1);
 
         Assert.Equal("Left", (string?)badge.Attribute("DockPanel.Dock"));
         Assert.Equal("Collapsed", (string?)badge.Attribute("Visibility"));
@@ -143,12 +142,33 @@ public class TaskStep2aUiTests
             foreach (var a in el.Attributes().Where(a => a.Name.LocalName is "Background" or "BorderBrush" or "Foreground" or "Fill"))
                 Assert.StartsWith("{DynamicResource ", a.Value);
 
+        var captionPanelIndex = topChildren.FindIndex(e => e.Descendants().Any(d => (string?)d.Attribute(x + "Name") == "MaxButton"));
+        var chromeCluster = topRow.Elements(p + "StackPanel").Single(e => (string?)e.Attribute(x + "Name") == "ChromeCluster");
+        var chromeClusterIndex = topChildren.IndexOf(chromeCluster);
         var actions = topRow.Elements(p + "StackPanel").Single(e => (string?)e.Attribute(x + "Name") == "TaskActionsPanel");
-        var overviewPanelIndex = topChildren.FindIndex(e => e.Descendants().Any(d => (string?)d.Attribute(x + "Name") == "OverviewButton"));
         var actionsIndex = topChildren.IndexOf(actions);
+        var emailStrip = topRow.Elements(p + "StackPanel").Single(e => (string?)e.Attribute(x + "Name") == "EmailStrip");
+        var emailStripIndex = topChildren.IndexOf(emailStrip);
+        var addButtonIndex = topChildren.FindIndex(e => (string?)e.Attribute(x + "Name") == "AddButton");
         var topSlotIndex = topChildren.FindIndex(e => (string?)e.Attribute(x + "Name") == "TopSlot");
-        // In WPF DockPanel, a Dock="Right" element placed after Overview/Email/Add docks visually to its left.
-        Assert.True(overviewPanelIndex >= 0 && actionsIndex == overviewPanelIndex + 1 && topSlotIndex == actionsIndex + 1);
+        // In WPF DockPanel, right-docked elements appear in reverse XAML order (far right → beside TopSlot):
+        // Caption → ChromeCluster (PopButton + OverviewButton) → TaskActionsPanel → EmailStrip → AddButton → TopSlot.
+        Assert.True(captionPanelIndex == badgeIndex + 1
+            && chromeClusterIndex == captionPanelIndex + 1
+            && actionsIndex == chromeClusterIndex + 1
+            && emailStripIndex == actionsIndex + 1
+            && addButtonIndex == emailStripIndex + 1
+            && topSlotIndex == addButtonIndex + 1);
+        Assert.Equal("Right", (string?)chromeCluster.Attribute("DockPanel.Dock"));
+        var chromeButtons = chromeCluster.Elements(p + "Button").Select(b => (string?)b.Attribute(x + "Name") ?? "").ToArray();
+        Assert.Equal(["PopButton", "OverviewButton"], chromeButtons);
+        Assert.Equal("Right", (string?)emailStrip.Attribute("DockPanel.Dock"));
+        Assert.Equal("Collapsed", (string?)emailStrip.Attribute("Visibility"));
+        var emailDivider = emailStrip.Elements(p + "Border").Single();
+        Assert.Equal("1", (string?)emailDivider.Attribute("Width"));
+        Assert.Equal("16", (string?)emailDivider.Attribute("Height"));
+        Assert.Equal("{DynamicResource Stroke}", (string?)emailDivider.Attribute("Background"));
+        Assert.Equal("Right", (string?)topChildren[addButtonIndex].Attribute("DockPanel.Dock"));
         Assert.Equal("Right", (string?)actions.Attribute("DockPanel.Dock"));
         Assert.Equal("Horizontal", (string?)actions.Attribute("Orientation"));
         Assert.Equal("Center", (string?)actions.Attribute("VerticalAlignment"));
@@ -225,6 +245,18 @@ public class TaskStep2aUiTests
         Assert.Contains("_views.SnoozeActiveTaskAsync(", popoverCode);
         Assert.Contains("_views.KeepGoingActiveTaskAsync()", popoverCode);
         Assert.Contains("_views.Open(linked, \"task\")", popoverCode);
+        RestoreListedTests.InOrder(popoverCode,
+            "MakeButton(\"Keep going\"",
+            "MakeButton(\"Done\"",
+            "MakeButton(\"Note\"",
+            "MakeButton(\"Open view\"",
+            "Text = \"Snooze\"");
+
+        var overlayXaml = SourceText.Read("ViewOverlay.xaml");
+        Assert.Contains("x:Name=\"ViewsHalf\"", overlayXaml);
+        Assert.Contains("ToolTip=\"Click for views · scroll to switch · drag to move\"", overlayXaml);
+        Assert.Contains("x:Name=\"AppsHalf\"", overlayXaml);
+        Assert.Contains("ToolTip=\"Click for tabs · scroll to switch · drag to move\"", overlayXaml);
 
         // Confirm ViewOverlay.NoActivate sets WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE and returns MA_NOACTIVATE.
         var noActivate = SourceText.Body(overlayCode, "internal static void NoActivate(");

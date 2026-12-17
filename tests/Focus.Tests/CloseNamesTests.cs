@@ -15,6 +15,8 @@ public class CloseNamesTests
     {
         Assert.Equal("Give back to desktop", CloseNames.DeleteItem(1, 1));
         Assert.Equal("Close tab", CloseNames.DeleteItem(1, 0));
+        Assert.Equal(CloseNames.RemoveFromView, CloseNames.DeleteItem(1, 0, closed: 1));
+        Assert.Equal("Remove from view", CloseNames.DeleteItem(1, 0, 1));
     }
 
     [Fact]
@@ -51,7 +53,7 @@ public class CloseNamesTests
         var menu = SourceText.Read("ViewWindow.xaml.cs");
         var at = menu.IndexOf("void TabMenu(", StringComparison.Ordinal);
         var body = menu[at..menu.IndexOf("void HandsOffApp(", at, StringComparison.Ordinal)];
-        RestoreListedTests.InOrder(body, "CloseNames.DeleteItem(", "InputGestureText = \"Delete\"", "CloseNames.CloseWindow",
+        RestoreListedTests.InOrder(body, "CloseNames.DeleteItem(tabs.Count, tabs.Count(t => t.CanCloseWindow), tabs.Count(t => t.IsClosed))", "InputGestureText = \"Delete\"", "CloseNames.CloseWindow",
             "CloseWindow(closable)", "Header = \"More\"", "Hands off {exe}", "HandsOffApp(exe)", "menu.Items.Add(new Separator());", "menu.Items.Add(more);");
         Assert.Single(Regex.Matches(body, @"CloseWindow\(closable\)"));
     }

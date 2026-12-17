@@ -35,7 +35,7 @@ public class SettingsRowsTests
         ("About: Show floating view switcher", "A small pill over every app with the current view. Click it to switch views, drag it to move it."),
         ("About: Hide floating view switcher in full-screen apps", "Off: the pill stays over full-screen videos, games and browsers. On: it hides while an app is full screen on its monitor."),
         ("About: Save power for apps in background views", "An app whose only windows are in views you can't see runs in Windows efficiency mode (EcoQoS) until one of them shows. Apps playing sound, remote desktops, virtual machines and apps in Don't add automatically are left alone."),
-        ("About: New tabs go to", "The tab area a new tab joins. Right-click any tab and pick Move to for another area."),
+        ("About: New tabs go to", "The tab area a new tab joins. Right-click any tab and pick Tab bar to move it to another area."),
         ("About: Web tabs open in", "Where New web tab (Ctrl+T) opens. A default-browser window is an app tab with your logins, extensions and history."),
         ("About: New windows join their view", "On: a window an app in a view opens (a pop-up, a dialog, another document) joins that view as a tab. Off: it opens on the desktop, unless a rule on the Rules page matches it. A rule on the Rules page that matches a new window sorts it first and wins over this."),
         ("About: Split panes", "On: a view saved with split panes shows one window in each pane. Off: it shows as one pane, and its split is kept for when you turn this on."),
@@ -43,7 +43,7 @@ public class SettingsRowsTests
         ("About: Rules", "New windows and new mail that go to a view by themselves. Make one from a tab's or an email's right-click menu: Always put … here."),
         ("About: Don't add automatically", "These apps never show the drop strip, never join a view on their own, and can't be picked in Add open window."),
         ("About: Drop strip position", "Where the strip appears while you drag a window. It moves on the next drag."),
-        ("About: Let Focus change Outlook categories", "On: Focus adds a \"Focus: view name\" category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as tabs. You can't add emails to the email panel, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts."),
+        ("About: Let Focus change Outlook categories", "On: Focus adds a \"Focus: view name\" category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as compact email tabs on the right of the top bar with floating popups, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts."),
     ];
 
     /// Info tips added for new settings after feat/fractal #267.
@@ -55,11 +55,10 @@ public class SettingsRowsTests
     /// The x:Names inside each page's More (none for a page that has none).
     static readonly (string Page, string? More, string[] Held)[] MoreOf =
     [
-        ("GeneralPage", "GeneralMore", ["OverlayFullScreen", "SavePower"]),
-        ("ViewsPage", "ViewsMore", ["NewWindowsJoin"]),
-        ("SplitPage", null, []),
+        ("GeneralPage", "GeneralMore", ["SavePower"]),
+        ("ViewsPage", null, []),
         ("RulesPage", null, []),
-        ("AppsPage", "AppsMore", ["HelperState", "HelperStartButton", "HelperInstallButton", "HelperRemoveButton", "HiddenAdminState", "HiddenAdminButton"]),
+        ("AppsPage", null, []),
         ("EmailPage", null, []),
         ("ShortcutsPage", null, []),
         ("UpdatesPage", null, []),
@@ -77,15 +76,15 @@ public class SettingsRowsTests
             Assert.Equal(more, Name(m));
             Assert.Equal(held.Order(), m.Descendants().Select(Name).OfType<string>().Order());
         }
-        Assert.Equal(3, Mores().Count());
+        Assert.Single(Mores());
     }
 
     [Fact]
-    public void The_only_drop_downs_are_the_three_Mores_and_they_are_closed_by_default()
+    public void The_only_drop_downs_are_the_Mores_and_they_are_closed_by_default()
     {
         Assert.All(Expanders(), e => Assert.NotEqual("True", (string?)e.Attribute("IsExpanded")));
         Assert.All(Expanders(), e => Assert.True(Is(e, "More")));
-        Assert.Equal(3, Expanders().Count());
+        Assert.Single(Expanders());
         // The Details style and its template are gone, and nothing refers to them.
         Assert.DoesNotContain(Root.Descendants(), e => (string?)e.Attribute(X + "Key") == "Details" || (string?)e.Attribute("Style") == "{StaticResource Details}");
         Assert.DoesNotContain(Body(), e => ((string?)e.Attribute(Auto) ?? "").StartsWith("Details:"));
@@ -174,24 +173,25 @@ public class SettingsRowsTests
     }
 
     [Fact]
-    public void Split_panes_page_says_where_to_split_in_plain_sight()
+    public void Split_panes_on_Views_page_says_where_to_split_in_plain_sight()
     {
-        var page = Named("SplitPage");
+        var page = Named("ViewsPage");
         var line = page.Descendants(P + "TextBlock").Select(t => (string?)t.Attribute("Text")).OfType<string>().Single(t => t.Contains("Split right"));
         // It names the menus that really hold the entries: the tab's right-click menu and the pill's right-click menu.
-        Assert.Contains("Split right with this tab", line);
+        Assert.Contains("Split → Split right", line);
+        Assert.DoesNotContain("Split right with this tab", line);
         Assert.DoesNotContain("under This view", line);
         Assert.Contains("right-click menu", line);
         Assert.Contains("Turning this off hides", line);
         var index = SettingsIndex.All.Single(r => r.Id == "SplitPanes");
-        Assert.Contains("Split right with this tab", index.Description);
+        Assert.Contains("Split → Split right", index.Description);
     }
 
-    /// Every caption and help text the settings had before this PR (feat/fractal 20afbbc), as a visible Text now.
+    /// Every caption and help text the settings had before this PR (feat/fractal 20afbbc), updated for current menu/email copy.
     static readonly string[] Before =
     [
         "Focus's own windows, the view buttons and built-in web tabs. Apps you add keep their own look. Windows high contrast always wins.",
-        "The tab area a new tab joins. Right-click any tab and pick Move to for another area.",
+        "The tab area a new tab joins. Right-click any tab and pick Tab bar to move it to another area.",
         "Where New web tab (Ctrl+T) opens. A default-browser window is an app tab with your logins, extensions and history.",
         "New windows and new mail that go to a view by themselves. Make one from a tab's or an email's right-click menu: Always put … here.",
         "These apps never show the drop strip, never join a view on their own, and can't be picked in Add open window.",
@@ -205,7 +205,7 @@ public class SettingsRowsTests
         "An app whose only windows are in views you can't see runs in Windows efficiency mode (EcoQoS) until one of them shows. Apps playing sound, remote desktops, virtual machines and apps in Don't add automatically are left alone.",
         "On: a view saved with split panes shows one window in each pane. Off: it shows as one pane, and its split is kept for when you turn this on.",
         "Alt+Q shows all views at once. While on, Focus takes Alt+Q from every app (Office uses it for its Search box), except a Hands off app in front, and, once you have opened the overview, keeps a picture of each shown app about once a minute. The buttons open the overview either way.",
-        "On: Focus adds a \"Focus: view name\" category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as tabs. You can't add emails to the email panel, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts.",
+        "On: Focus adds a \"Focus: view name\" category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as compact email tabs on the right of the top bar with floating popups, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts.",
     ];
 
     [Fact]
@@ -222,19 +222,11 @@ public class SettingsRowsTests
         Assert.True(help.Count >= 8);
     }
 
-    [Theory]
-    [InlineData(false, 0, false)]
-    [InlineData(true, 0, true)]   // needs an update or has a problem
-    [InlineData(false, 1, true)]  // admin windows an earlier session left hidden
-    [InlineData(false, 3, true)]
-    [InlineData(true, 2, true)]
-    public void Apps_More_opens_itself_only_when_something_needs_attention(bool helperNeedsAttention, int hidden, bool opens) =>
-        Assert.Equal(opens, SettingsMore.AppsOpensItself(helperNeedsAttention, hidden));
-
     [Fact]
-    public void ShowHelper_feeds_the_rule_from_the_helper_state_and_the_hidden_count()
+    public void Single_item_Mores_are_unwrapped_so_NewWindowsJoin_and_Admin_apps_sit_directly_on_their_pages()
     {
-        var body = SourceText.Body(SourceText.Read("SettingsWindow.xaml.cs"), "void ShowHelper()");
-        Assert.Contains("SettingsMore.AppsOpensItself(s is HelperInstall.State.Mismatch or HelperInstall.State.Unsafe or HelperInstall.State.NoPin, n))\n            AppsMore.IsExpanded = true;", body);
+        Assert.DoesNotContain(Named("NewWindowsJoin").Ancestors(), a => a.Name == P + "Expander");
+        Assert.DoesNotContain(Named("HelperState").Ancestors(), a => a.Name == P + "Expander");
+        Assert.DoesNotContain("email panel", SourceText.Read("SettingsWindow.xaml"), StringComparison.OrdinalIgnoreCase);
     }
 }

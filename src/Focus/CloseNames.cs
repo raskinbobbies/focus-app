@@ -12,10 +12,10 @@ public static class CloseNames
     public const string RemoveFromView = "Remove from view";
     public const string CloseTab = "Close tab";
 
-    /// The tab menu's Delete item for count tabs, apps of them app windows: an app window goes back to the desktop,
-    /// a web or greyed tab closes.
-    public static string DeleteItem(int count, int apps) =>
-        count == 1 ? (apps == 1 ? GiveBack : CloseTab)
+    /// The tab menu's Delete item for count tabs, apps of them app windows, closed of them greyed (not open):
+    /// an app window goes back to the desktop, a single greyed tab removes from view, a web tab closes.
+    public static string DeleteItem(int count, int apps, int closed = 0) =>
+        count == 1 ? (apps == 1 ? GiveBack : closed == 1 ? RemoveFromView : CloseTab)
         : apps == count ? $"Give back {count} tabs to desktop"
         : apps == 0 ? $"Close {count} tabs"
         : $"Give back or close {count} tabs";

@@ -5,6 +5,115 @@
         Title="Focus" Icon="/Assets/Focus.ico" Width="1280" Height="820" MinWidth="980" MinHeight="400"
         Background="{DynamicResource Content}" Foreground="{DynamicResource Fg}"
         FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <Window.Resources>
+        <!-- Compact icon-only email tab (right side of TopRow): icon or fallback mail glyph, popped-out corner badge,
+             and dimmed opacity when hidden or closed; full title/subject lives on hover via ToolTip="{Binding Tip}". -->
+        <DataTemplate x:Key="EmailTabTemplate">
+            <Grid x:Name="Root" Width="22" Height="20" Background="Transparent">
+                <Image x:Name="Icon" Source="{Binding Icon}" Width="16" Height="16"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="HighQuality"/>
+                <TextBlock x:Name="Glyph" Text="{Binding FallbackGlyph}" FontFamily="{StaticResource Glyphs}"
+                           FontSize="14" Foreground="{DynamicResource Muted}" Visibility="Collapsed"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <TextBlock x:Name="Popped" Text="&#xE8A7;" FontFamily="{StaticResource Glyphs}" FontSize="9"
+                           Foreground="{DynamicResource Accent}" Visibility="Collapsed" Margin="0,0,-1,-2"
+                           HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding HelperStopped}" Value="True">
+                    <Setter TargetName="Root" Property="Opacity" Value="0.5"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+                    <Setter TargetName="Glyph" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding PoppedOut}" Value="True">
+                    <Setter TargetName="Popped" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding PopHidden}" Value="True">
+                    <Setter TargetName="Icon" Property="Opacity" Value="0.6"/>
+                    <Setter TargetName="Glyph" Property="Opacity" Value="0.6"/>
+                    <Setter TargetName="Popped" Property="Opacity" Value="0.6"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsClosed}" Value="True">
+                    <Setter TargetName="Icon" Property="Opacity" Value="0.5"/>
+                    <Setter TargetName="Glyph" Property="Opacity" Value="0.6"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+        <Style x:Key="EmailTabItemStyle" TargetType="ListBoxItem">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Margin" Value="0,3,2,3"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="ToolTip" Value="{Binding Tip}"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+            <Setter Property="AutomationProperties.HelpText" Value="{StaticResource TabHelp}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInset}"/>
+            <Setter Property="local:Ui.Animate" Value="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Grid>
+                            <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                                    CornerRadius="6" SnapsToDevicePixels="True"/>
+                            <Border x:Name="Hover" Background="{DynamicResource Subtle}" CornerRadius="6" Opacity="0"/>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Border x:Name="Line" Height="2" Margin="6,0,6,1" VerticalAlignment="Bottom" CornerRadius="1"
+                                    Visibility="Collapsed" SnapsToDevicePixels="True"
+                                    Background="{Binding Tag.Colour, RelativeSource={RelativeSource AncestorType=ListBox}, TargetNullValue=Transparent}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver" Value="True"/>
+                                    <Condition Property="IsSelected" Value="False"/>
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Hover" Property="Opacity" Value="1"/>
+                            </MultiTrigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver" Value="True"/>
+                                    <Condition Property="IsSelected" Value="False"/>
+                                    <Condition Property="local:Ui.Animate" Value="True"/>
+                                </MultiTrigger.Conditions>
+                                <MultiTrigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity"
+                                                             From="0" To="1" Duration="0:0:0.12"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </MultiTrigger.EnterActions>
+                                <MultiTrigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard FillBehavior="Stop">
+                                            <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity"
+                                                             To="0" Duration="0:0:0.12"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </MultiTrigger.ExitActions>
+                            </MultiTrigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Content}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Stroke}"/>
+                                <Setter TargetName="Line" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding PoppedOut}" Value="True"/>
+                                    <Condition Binding="{Binding PopHidden}" Value="False"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Content}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Stroke}"/>
+                                <Setter TargetName="Line" Property="Visibility" Value="Visible"/>
+                            </MultiDataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -15,11 +124,12 @@
         <!-- Row 0: focus view picker + top tab area + buttons -->
         <!-- Also the window's title bar (ViewWindow.Caption.cs): its empty space drags the window. -->
         <DockPanel x:Name="TopRow" Grid.Row="0" Background="{DynamicResource Surface}" LastChildFill="True">
-            <!-- The view pill: click = view menu, double-click or F2 = rename, right-click = colour / close. -->
-            <!-- Tab order (KeyboardNavigation.TabIndex, one window-wide group): pill 1 · tabs 2 (TabBar.xaml; top,
-                 then bottom area) · + 3 · address bar 4 · reload 5 · overview 6 · email panel button 7 · pop out 8 · minimise 12,
-                 maximise 13, close 14 · then the empty state's buttons, the pane dividers (split view), the page and the toast. The sidebar and the
-                 email panel are overlay windows of their own: F6 moves into them and back. -->
+            <!-- The view pill: click = view menu, double-click or F2 = rename, right-click = rename, colour, split, park, or close. -->
+            <!-- Tab order (KeyboardNavigation.TabIndex, one window-wide group, left-to-right across TopRow then Row 1):
+                 pill 1 · tabs 2 (TabBar.xaml; top, then bottom area) · + 3 · email strip 4 · task actions 5..8 ·
+                 pop out 9 · overview 10 · minimise 11, maximise 12, close 13 · address bar 14 · reload 15 ·
+                 then the empty state's buttons, the pane dividers (split view), the page and the toast.
+                 The sidebar is an overlay window of its own: F6 moves into it and back. -->
             <!-- 4 + 28 + 4: no higher than the tab strip (37.3), so the row keeps its height. -->
             <Grid DockPanel.Dock="Left" Margin="8,4" VerticalAlignment="Center">
                 <Button x:Name="Pill" Width="168" HorizontalContentAlignment="Stretch"
@@ -28,8 +138,8 @@
                         LostKeyboardFocus="Pill_LostKeyboardFocus" KeyboardNavigation.TabIndex="1"
                         FocusVisualStyle="{x:Null}"
                         AutomationProperties.Name="{Binding Name, StringFormat='View: {0}'}"
-                        AutomationProperties.HelpText="Opens the view menu. Turn the mouse wheel over it to switch views. F2 renames; Shift+F10 for colour and Close view."
-                        ToolTip="Views (scroll to switch views, double-click or F2 to rename, right-click for colour and Close view)">
+                        AutomationProperties.HelpText="Opens the view menu. Turn the mouse wheel over it to switch views. F2 renames; Shift+F10 to rename, colour, split, park, or close."
+                        ToolTip="Switch view · scroll to step · right-click to rename, colour, split, park, or close">
                     <Button.ContextMenu>
                         <ContextMenu Closed="PillContextMenu_Closed"/>
                     </Button.ContextMenu>
@@ -84,55 +194,44 @@
                                VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>
-            <!-- Pop out (main window) or Pop back in (a popped-out view's own window); set in code. -->
-            <!-- No vertical margins on the 32 px buttons: the pill and the tabs set the row's height,
-                 which the content area (and attached windows' placement) sits under. -->
-            <Button x:Name="PopButton" DockPanel.Dock="Left" Style="{StaticResource IconBtn}"
-                    Margin="0,0,8,0" VerticalAlignment="Center" Click="Pop_Click" KeyboardNavigation.TabIndex="8"/>
             <!-- Minimise, maximise / restore, close: the window's own, at the very top right. Close hides
                  the window to the tray (OnClosing). Maximise's glyph and name are set in code. -->
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Stretch">
-                <Button Style="{StaticResource CaptionBtn}" Content="&#xE921;" Click="Minimize_Click" MouseEnter="MinimizeHover" KeyboardNavigation.TabIndex="12"
+                <Button Style="{StaticResource CaptionBtn}" Content="&#xE921;" Click="Minimize_Click" MouseEnter="MinimizeHover" KeyboardNavigation.TabIndex="11"
                         ToolTip="Minimise" AutomationProperties.Name="Minimise"/>
                 <Button x:Name="MaxButton" Style="{StaticResource CaptionBtn}" Content="&#xE922;" Click="Maximize_Click"
-                        KeyboardNavigation.TabIndex="13" AutomationProperties.Name="Maximise"/>
-                <Button Style="{StaticResource CaptionCloseBtn}" Click="Close_Click" KeyboardNavigation.TabIndex="14"
+                        KeyboardNavigation.TabIndex="12" AutomationProperties.Name="Maximise"/>
+                <Button Style="{StaticResource CaptionCloseBtn}" Click="Close_Click" KeyboardNavigation.TabIndex="13"
                         ToolTip="Close" AutomationProperties.Name="Close"
                         AutomationProperties.HelpText="Hides the window; Focus keeps running in the tray"/>
             </StackPanel>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0" VerticalAlignment="Center">
+            <!-- Window chrome cluster: Pop out / Pop back in + Overview, right beside caption buttons. -->
+            <!-- No vertical margins on the 32 px buttons: the pill and the tabs set the row's height,
+                 which the content area (and attached windows' placement) sits under. -->
+            <StackPanel x:Name="ChromeCluster" DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,0" VerticalAlignment="Center">
+                <!-- Pop out (main window) or Pop back in (a popped-out view's own window); set in code. -->
+                <Button x:Name="PopButton" Style="{StaticResource IconBtn}" Margin="0,0,2,0"
+                        VerticalAlignment="Center" Click="Pop_Click" KeyboardNavigation.TabIndex="9"/>
                 <!-- The tooltip names Alt+Q only while the shortcut is on (ToolTipOpening, OverviewKeys.Tip). -->
-                <Button x:Name="OverviewButton" Style="{StaticResource IconBtn}" Content="&#xE80A;" Margin="0,0,4,0" Click="Overview_Click"
+                <Button x:Name="OverviewButton" Style="{StaticResource IconBtn}" Content="&#xE80A;" Click="Overview_Click"
                         ToolTip="Overview of all views" ToolTipOpening="OverviewButton_ToolTipOpening"
-                        AutomationProperties.Name="Overview" KeyboardNavigation.TabIndex="6"/>
-                <!-- New web tab · Add open window. Click (or right-click) opens the menu. -->
-                <Button x:Name="AddButton" Style="{StaticResource RoundIconBtn}" Content="&#xE710;" Margin="4,0,0,0"
-                        Click="Add_Click" ToolTip="Add a web tab or an open window" KeyboardNavigation.TabIndex="3"
-                        AutomationProperties.Name="Add" AutomationProperties.HelpText="Add a web tab or an open window">
-                    <Button.ContextMenu>
-                        <ContextMenu Closed="AddMenu_Closed">
-                            <MenuItem Header="New web tab" InputGestureText="Ctrl+T" Click="NewWebTab_Click"/>
-                            <MenuItem Header="Add open window…" Click="AddWindow_Click"
-                                      ToolTip="Or drag any window onto the drop strip"/>
-                        </ContextMenu>
-                    </Button.ContextMenu>
-                </Button>
+                        AutomationProperties.Name="Overview" KeyboardNavigation.TabIndex="10"/>
             </StackPanel>
-            <!-- Active task action buttons (Step 2a): docked on the right, visually to the left of Overview/Email/Add. -->
+            <!-- Active task action buttons (Step 2a): docked on the right, visually to the left of the window chrome cluster. -->
             <StackPanel x:Name="TaskActionsPanel" DockPanel.Dock="Right" Orientation="Horizontal"
                         VerticalAlignment="Center" Margin="6,0,0,0" Visibility="Collapsed">
                 <Button x:Name="TaskKeepGoingButton" Content="Keep going" Style="{StaticResource AccentTextBtn}"
                         Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0" Visibility="Collapsed"
                         Click="TaskKeepGoing_Click" ToolTip="Keep working on this task in Task"
-                        AutomationProperties.Name="Keep going"/>
+                        AutomationProperties.Name="Keep going" KeyboardNavigation.TabIndex="5"/>
                 <Button x:Name="TaskDoneButton" Content="Done" Style="{StaticResource Btn}"
                         Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0"
                         Click="TaskDone_Click" ToolTip="Mark the active task done"
-                        AutomationProperties.Name="Done"/>
+                        AutomationProperties.Name="Done" KeyboardNavigation.TabIndex="6"/>
                 <Button x:Name="TaskSnoozeButton" Style="{StaticResource Btn}"
                         Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0"
                         Click="TaskSnooze_Click" ToolTip="Snooze the active task"
-                        AutomationProperties.Name="Snooze">
+                        AutomationProperties.Name="Snooze" KeyboardNavigation.TabIndex="7">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="Snooze" VerticalAlignment="Center"/>
                         <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="9"
@@ -142,9 +241,37 @@
                 <Button x:Name="TaskNoteButton" Content="Note" Style="{StaticResource Btn}"
                         Height="24" Padding="8,0" FontSize="12"
                         Click="TaskNote_Click" ToolTip="Add or edit a next-step note"
-                        AutomationProperties.Name="Note"/>
+                        AutomationProperties.Name="Note" KeyboardNavigation.TabIndex="8"/>
                 <Border Width="1" Height="16" Background="{DynamicResource Stroke}" Margin="6,0,2,0" VerticalAlignment="Center"/>
             </StackPanel>
+            <!-- Compact icon-only email tabs on the right side of TopRow, separated from ordinary tabs by a hairline divider. -->
+            <StackPanel x:Name="EmailStrip" DockPanel.Dock="Right" Orientation="Horizontal"
+                        VerticalAlignment="Center" Margin="2,0,4,0" Visibility="Collapsed">
+                <Border Width="1" Height="16" Background="{DynamicResource Stroke}" Margin="4,0,6,0" VerticalAlignment="Center"/>
+                <ListBox x:Name="EmailTabs" Background="Transparent" Foreground="{DynamicResource Fg}" BorderThickness="0" Padding="0"
+                         AutomationProperties.Name="Email tabs" KeyboardNavigation.TabIndex="4"
+                         ItemTemplate="{StaticResource EmailTabTemplate}" ItemContainerStyle="{StaticResource EmailTabItemStyle}"
+                         IsSynchronizedWithCurrentItem="False"
+                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                         ScrollViewer.HorizontalScrollBarVisibility="Hidden">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                </ListBox>
+            </StackPanel>
+            <!-- New web tab · Add open window. Docked immediately to the right of TopSlot. -->
+            <Button x:Name="AddButton" DockPanel.Dock="Right" Style="{StaticResource RoundIconBtn}" Content="&#xE710;"
+                    Margin="4,0,4,0" VerticalAlignment="Center"
+                    Click="Add_Click" ToolTip="Add a web tab or an open window" KeyboardNavigation.TabIndex="3"
+                    AutomationProperties.Name="Add" AutomationProperties.HelpText="Add a web tab or an open window">
+                <Button.ContextMenu>
+                    <ContextMenu Closed="AddMenu_Closed">
+                        <MenuItem Header="New web tab" InputGestureText="Ctrl+T" Click="NewWebTab_Click"/>
+                        <MenuItem Header="Add open window…" Click="AddWindow_Click"
+                                  ToolTip="Or drag any window onto the drop strip"/>
+                    </ContextMenu>
+                </Button.ContextMenu>
+            </Button>
             <!-- The top tab area; hidden while it has no tabs (its space then drags the window). -->
             <ContentControl x:Name="TopSlot" Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
         </DockPanel>
@@ -172,9 +299,9 @@
                         <Button DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Content="&#xE72C;" FontSize="14"
                                 Width="28" Height="28" Margin="0,0,2,0" local:Ui.Radius="14" Click="Refresh_Click"
                                 BorderBrush="{DynamicResource SubtleDeep}" FocusVisualStyle="{StaticResource FocusRingRound}"
-                                ToolTip="Reload" KeyboardNavigation.TabIndex="5"/>
+                                ToolTip="Reload" KeyboardNavigation.TabIndex="15"/>
                         <TextBox x:Name="AddressBar" Style="{StaticResource BareField}" Visibility="Collapsed"
-                                 AutomationProperties.Name="Address" KeyDown="AddressBar_KeyDown" KeyboardNavigation.TabIndex="4"
+                                 AutomationProperties.Name="Address" KeyDown="AddressBar_KeyDown" KeyboardNavigation.TabIndex="14"
                                  TextChanged="AddressBar_TextChanged"/>
                     </DockPanel>
                 </Border>

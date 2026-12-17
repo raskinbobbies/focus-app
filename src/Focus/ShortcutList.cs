@@ -40,17 +40,17 @@ public static class ShortcutList
             new("Ctrl+L", "Go to the address bar (web tab)."),
             new("Ctrl+Tab, Ctrl+Shift+Tab", "Next tab, previous tab."),
             new("F2", "Rename the view."),
-            new("F6", "Move between the view and its side panels."),
+            new("F6", "Move between the view, its sidebar and toasts."),
             new("Delete", "On a tab: give its window back to the desktop. In the view menu: close the highlighted view."),
             new("Shift+F10 or the Menu key", "Open the menu of the tab or button that has the keyboard."),
             new("Ctrl+Space", "Add the tab to the selection or take it out."),
-            new("Esc", "Clear the selection, hide the email panel, close a menu."),
+            new("Esc", "Clear the selection or close a menu."),
         };
 
         var mouse = new List<ShortcutRow>
         {
             new("Click the view name", "The view menu."),
-            new("Right-click the view name", "This view's options: rename, colour, title bars, split, close."),
+            new("Right-click the view name", "This view's options: rename, colour, split, park, close."),
             new("Double-click the view name", "Rename the view."),
             new("Mouse wheel over the view name", "Switch views."),
             new("Right-click a tab", "The tab menu."),

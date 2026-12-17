@@ -67,7 +67,7 @@ public class SettingsIndexTests
     [Fact]
     public void Each_entry_sits_on_its_page_and_in_a_More_only_when_it_says_so()
     {
-        string[] pagePanels = ["GeneralPage", "ViewsPage", "SplitPage", "RulesPage", "AppsPage", "EmailPage", "ShortcutsPage", "UpdatesPage", "HandsOffPage"];
+        string[] pagePanels = ["GeneralPage", "ViewsPage", "RulesPage", "AppsPage", "EmailPage", "ShortcutsPage", "UpdatesPage", "HandsOffPage"];
         foreach (var e in SettingsIndex.All)
         {
             var row = Row(e.Id);
@@ -76,8 +76,9 @@ public class SettingsIndexTests
             Assert.Equal(e.InMore, more.Count == 1);
             Assert.All(more, m => Assert.Equal("{StaticResource More}", (string?)m.Attribute("Style")));
         }
-        Assert.Equal(["General", "Views & tabs", "Split panes & overview", "Rules", "Apps & windows", "Email & Outlook", "Shortcuts", "Updates", "Hands off"], SettingsIndex.Pages);
-        Assert.Equal("Updates", SettingsIndex.Pages[SettingsIndex.UpdatesPage]);
+        Assert.Equal(["General", "Views & tabs", "Rules", "Apps & windows", "Email & Outlook", "Shortcuts", "Updates & diagnostics", "Hands off"], SettingsIndex.Pages);
+        Assert.Equal("Email & Outlook", SettingsIndex.Pages[SettingsIndex.EmailPage]);
+        Assert.Equal("Updates & diagnostics", SettingsIndex.Pages[SettingsIndex.UpdatesPage]);
         Assert.Equal(SettingsIndex.All.Select(e => e.Page).Order(), SettingsIndex.All.Select(e => e.Page));
     }
 
@@ -189,12 +190,11 @@ public class SettingsIndexTests
     [Fact]
     public void A_page_More_opens_for_a_hit_in_it_and_for_nothing_else()
     {
-        var pill = SettingsIndex.Search("pill"); // Show floating view switcher (main) and Hide it in full screen (General's More)
-        Assert.True(SettingsIndex.MoreOpens(pill, 0));
+        Assert.True(SettingsIndex.MoreOpens(SettingsIndex.Search("battery"), 0)); // SavePower sits in General's More
+        Assert.False(SettingsIndex.MoreOpens(SettingsIndex.Search("pill"), 0)); // Overlay and OverlayFullScreen are directly on General
         Assert.False(SettingsIndex.MoreOpens(SettingsIndex.Search("dark"), 1));
-        Assert.True(SettingsIndex.MoreOpens(SettingsIndex.Search("join"), 1));
-        Assert.False(SettingsIndex.MoreOpens(SettingsIndex.Search("join"), 0));
-        Assert.True(SettingsIndex.MoreOpens(SettingsIndex.Search("admin"), 4));
+        Assert.False(SettingsIndex.MoreOpens(SettingsIndex.Search("join"), 1)); // NewWindowsJoin is directly on Views & tabs
+        Assert.False(SettingsIndex.MoreOpens(SettingsIndex.Search("admin"), 3)); // HelperState is directly on Apps & windows
         // A hit only in the main part leaves More closed, and no hits leave every More closed.
         Assert.False(SettingsIndex.MoreOpens(SettingsIndex.Search("dark"), 0));
         Assert.False(SettingsIndex.MoreOpens(SettingsIndex.Search("start with windows"), 0));
@@ -211,21 +211,21 @@ public class SettingsIndexTests
     // ---- PR 4: the New windows join switch, and the lows from review-268 ----
 
     [Fact]
-    public void New_windows_join_is_one_switch_in_Views_and_tabs_More_with_one_index_entry()
+    public void New_windows_join_is_one_switch_on_Views_and_tabs_with_one_index_entry()
     {
         Assert.Equal(21, SettingsIndex.All.Count);
         Assert.Single(SettingsIndex.All, e => e.Id == "NewWindowsJoin");
         var e = Entry("NewWindowsJoin");
-        Assert.Equal((1, true), (e.Page, e.InMore));
+        Assert.Equal((1, false), (e.Page, e.InMore));
         var box = Body().Single(x => Name(x) == "NewWindowsJoin");
         Assert.Equal(P + "CheckBox", box.Name);
         Assert.Equal("NewWindowsJoin_Click", (string?)box.Attribute("Click"));
-        Assert.Equal("ViewsMore", Name(box.Ancestors().Single(a => a.Name == P + "Expander" && (string?)a.Attribute("Style") == "{StaticResource More}")));
+        Assert.DoesNotContain(box.Ancestors(), a => a.Name == P + "Expander");
         Assert.Equal("ViewsPage", Name(box.Ancestors().First(a => Name(a) is "ViewsPage")));
         Assert.Contains("NewWindowsJoin", Ids("join"));
         Assert.Contains("NewWindowsJoin", Ids("popup"));
         Assert.Contains("NewWindowsJoin", Ids("new window"));
-        Assert.True(SettingsIndex.MoreOpens(SettingsIndex.Search("join"), 1));
+        Assert.False(SettingsIndex.MoreOpens(SettingsIndex.Search("join"), 1));
     }
 
     [Fact]
@@ -311,8 +311,8 @@ public class SettingsIndexTests
     public void The_pages_in_the_index_and_the_Mores_in_the_window_agree()
     {
         var search = SourceText.Read("SettingsWindow.Search.cs");
-        Assert.Contains("(int Page, Expander More)[] Mores => [(0, GeneralMore), (1, ViewsMore), (4, AppsMore)];", search);
+        Assert.Contains("(int Page, Expander More)[] Mores => [(0, GeneralMore)];", search);
         var moreByPage = SettingsIndex.All.Where(e => e.InMore).Select(e => e.Page).Distinct().Order();
-        Assert.Equal([0, 1, 4], moreByPage);
+        Assert.Equal([0], moreByPage);
     }
 }

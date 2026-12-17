@@ -117,12 +117,10 @@ public class FloatingEmailTests
     }
 
     [Fact]
-    public void TabBar_accepts_emails_and_guards_floating_email_clicks_against_double_toggle_and_arrow_unhide()
+    public void TabBar_excludes_emails_and_EmailStrip_renders_compact_icon_only_email_tabs_with_toggle_and_menu()
     {
         var tabBar = SourceText.Read("TabBar.xaml.cs");
-        Assert.Contains("protected override bool Accepts(TabBase tab) => _inPane?.Invoke(tab) ?? tab.Area == Area;", tabBar);
-        Assert.DoesNotContain("!tab.IsEmail", tabBar);
-        Assert.Contains("protected override bool DeferClickOnly(TabBase tab) => tab is WindowTab { PoppedOut: true, IsEmail: true };", tabBar);
+        Assert.Contains("protected override bool Accepts(TabBase tab) => !tab.IsEmail && (_inPane?.Invoke(tab) ?? tab.Area == Area);", tabBar);
 
         var listBase = SourceText.Read("TabListBase.cs");
         Assert.Contains("list.SelectedItem is TabBase t && !DeferClickOnly(t)", listBase);
@@ -131,9 +129,43 @@ public class FloatingEmailTests
         Assert.Contains("if (!e.IsRepeat) Clicked?.Invoke(tab);", listBase);
         Assert.Contains("list.Items.Contains(tab) && !DeferClickOnly(tab)", listBase);
 
-        var wireList = SourceText.Body(SourceText.Read("ViewWindow.xaml.cs"), "void WireList(TabListBase list)");
-        Assert.Contains("if (t is WindowTab { PoppedOut: true, IsEmail: true } popped)", wireList);
-        Assert.Contains("TogglePoppedVisible(popped);", wireList);
+        var emailStrip = SourceText.Read("ViewWindow.EmailStrip.cs");
+        Assert.Contains("EmailTabs.ItemsSource = _emailTabs;", emailStrip);
+        Assert.Contains("Closed += (_, _) => WatchEmailTabs(null);", emailStrip);
+        Assert.Contains("if (_emailWatched != null) _emailWatched.Tabs.CollectionChanged -= EmailTabsCollectionChanged;", emailStrip);
+        Assert.Contains("if (ws != null) ws.Tabs.CollectionChanged += EmailTabsCollectionChanged;", emailStrip);
+        Assert.Contains("var want = _ws?.Tabs.Where(t => t.IsEmail).ToList() ?? [];", emailStrip);
+        Assert.Contains("EmailStrip.Visibility = _emailTabs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;", emailStrip);
+        Assert.Contains("if (tab is WindowTab { PoppedOut: true } popped)", emailStrip);
+        Assert.Contains("TogglePoppedVisible(popped);", emailStrip);
+        Assert.Contains("if (tab is ClosedTab c) _views.Reopen(ws, c);", emailStrip);
+        Assert.Contains("TabMenu(tab, EmailTabs);", emailStrip);
+
+        var vw = SourceText.Read("ViewWindow.xaml.cs");
+        Assert.Contains("InitEmailStrip();", vw);
+        Assert.Contains("WatchEmailTabs(next);", SourceText.Body(vw, "public void SwitchTo("));
+        Assert.Contains("WatchEmailTabs(null);", SourceText.Body(vw, "public void Unbind("));
+        Assert.Contains("if (t.IsEmail) Activate(t);", SourceText.Body(vw, "void Select("));
+        Assert.Contains("SyncEmailSelection();", SourceText.Body(vw, "void Activate("));
+
+        var xaml = SourceText.Read("ViewWindow.xaml");
+        Assert.Contains("x:Key=\"EmailTabTemplate\"", xaml);
+        Assert.Contains("x:Key=\"EmailTabItemStyle\"", xaml);
+        Assert.Contains("x:Name=\"EmailStrip\"", xaml);
+        Assert.Contains("x:Name=\"EmailTabs\"", xaml);
+        Assert.Contains("Setter Property=\"ToolTip\" Value=\"{Binding Tip}\"", xaml);
+        Assert.Contains("Setter Property=\"AutomationProperties.Name\" Value=\"{Binding Title}\"", xaml);
+        // EmailTabTemplate is icon-only (no Title text block inside the compact tab).
+        var tplStart = xaml.IndexOf("x:Key=\"EmailTabTemplate\"", StringComparison.Ordinal);
+        var tplEnd = xaml.IndexOf("</DataTemplate>", tplStart, StringComparison.Ordinal);
+        var tpl = xaml[tplStart..tplEnd];
+        Assert.DoesNotContain("{Binding Title}", tpl);
+        Assert.Contains("{Binding Icon}", tpl);
+        Assert.Contains("{Binding FallbackGlyph}", tpl);
+        Assert.Contains("&#xE8A7;", tpl);
+        Assert.Contains("{Binding PoppedOut}", tpl);
+        Assert.Contains("{Binding PopHidden}", tpl);
+        Assert.Contains("{Binding IsClosed}", tpl);
 
         // Emails still default to floating popups (non-admin).
         Assert.True(PopOutRule.ShouldFloatByDefault(isEmail: true, admin: false));

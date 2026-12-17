@@ -24,25 +24,24 @@ public class SettingsLayoutTests
     /// Page panel, its nav name, the x:Names on it and its "Event=Handler" pairs (one per use).
     static readonly (string Panel, string Title, string[] Names, string[] Handlers)[] Layout =
     [
-        ("GeneralPage", "General", ["Looks", "Startup", "Overlay", "TaskOpenViews", "TaskOpenViewsStatus", "GeneralMore", "OverlayFullScreen", "SavePower"],
+        ("GeneralPage", "General", ["Looks", "Startup", "Overlay", "OverlayFullScreen", "TaskOpenViews", "TaskOpenViewsStatus", "GeneralMore", "SavePower"],
             ["Checked=Look_Checked", "Checked=Look_Checked", "Checked=Look_Checked", "Click=Startup_Click", "Click=Overlay_Click",
-             "Click=TaskOpenViews_Click", "Click=OverlayFullScreen_Click", "Click=SavePower_Click"]),
-        ("ViewsPage", "Views & tabs", ["Areas", "Webs", "WebInBrowser", "WebBuiltIn", "ViewsMore", "NewWindowsJoin"],
+             "Click=OverlayFullScreen_Click", "Click=TaskOpenViews_Click", "Click=SavePower_Click"]),
+        ("ViewsPage", "Views & tabs", ["Areas", "Webs", "WebInBrowser", "WebBuiltIn", "SplitPanes", "NewWindowsJoin"],
             ["Checked=Area_Checked", "Checked=Area_Checked", "Checked=Area_Checked", "Checked=Web_Checked", "Checked=Web_Checked",
-             "Click=NewWindowsJoin_Click"]),
-        ("SplitPage", "Split panes & overview", ["SplitPanes", "OverviewKey"], ["Click=SplitPanes_Click", "Click=OverviewKey_Click"]),
+             "Click=SplitPanes_Click", "Click=NewWindowsJoin_Click"]),
         ("RulesPage", "Rules", ["NoRules", "RuleRows"], ["PreviewMouseWheel=List_PreviewMouseWheel"]),
         ("AppsPage", "Apps & windows",
-            ["NoIgnored", "Ignored", "PickButton", "AppName", "Positions", "AppsMore", "HelperState", "HelperStartButton",
+            ["NoIgnored", "Ignored", "PickButton", "AppName", "Positions", "HelperState", "HelperStartButton",
              "HelperInstallButton", "HelperRemoveButton", "HiddenAdminState", "HiddenAdminButton"],
             ["PreviewMouseWheel=List_PreviewMouseWheel", "Click=Remove_Click", "Click=Pick_Click", "Click=Add_Click",
              "KeyDown=AppName_KeyDown", "TextChanged=AppName_TextChanged", "Checked=Edge_Checked", "Checked=Edge_Checked",
              "Checked=Edge_Checked", "Checked=Edge_Checked", "Click=HelperStart_Click", "Click=HelperInstall_Click",
              "Click=HelperRemove_Click", "Click=HiddenAdmin_Click"]),
         ("EmailPage", "Email & Outlook", ["OutlookCategories"], ["Click=OutlookCategories_Click"]),
-        ("ShortcutsPage", "Shortcuts", ["SwitcherKey", "Keys"],
-            ["Checked=SwitcherKey_Checked", "Checked=SwitcherKey_Checked", "Checked=SwitcherKey_Checked"]),
-        ("UpdatesPage", "Updates", ["CheckUpdates", "UpdateVersion", "UpdateStatus", "UpdateCheckButton", "UpdateInstallButton", "ReportGlitchButton", "ReportGlitchStatus"],
+        ("ShortcutsPage", "Shortcuts", ["SwitcherKey", "OverviewKey", "Keys"],
+            ["Checked=SwitcherKey_Checked", "Checked=SwitcherKey_Checked", "Checked=SwitcherKey_Checked", "Click=OverviewKey_Click"]),
+        ("UpdatesPage", "Updates & diagnostics", ["CheckUpdates", "UpdateVersion", "UpdateStatus", "UpdateCheckButton", "UpdateInstallButton", "ReportGlitchButton", "ReportGlitchStatus"],
             ["Click=CheckUpdates_Click", "Click=UpdateCheck_Click", "Click=UpdateInstall_Click", "Click=ReportGlitch_Click"]),
         ("HandsOffPage", "Hands off", ["NoHandsOff", "HandsOffRows", "HandsOffName"],
             ["PreviewMouseWheel=List_PreviewMouseWheel", "Click=HandsOffRemove_Click", "Click=HandsOffAdd_Click",
@@ -218,6 +217,22 @@ public class SettingsLayoutTests
         var showUpdates = SourceText.Body(SourceText.Read("SettingsWindow.xaml.cs"), "void ShowUpdates()");
         Assert.Contains("Nav.Items[SettingsIndex.UpdatesPage] is ListBoxItem updatesTab", showUpdates);
         Assert.Contains("updatesTab.Tag = u.HasUpdate ? \"Update\" : null;", showUpdates);
+    }
+
+    [Fact]
+    public void OverlayFullScreen_is_indented_under_Overlay_and_follows_its_enabled_state()
+    {
+        var rowId = XName.Get("SettingRow.Id", "clr-namespace:FocusApp");
+        var generalRows = Panel("GeneralPage").Elements(P + "StackPanel").Where(e => e.Attribute(rowId) != null).ToList();
+        var overlayIdx = generalRows.FindIndex(e => (string?)e.Attribute(rowId) == "Overlay");
+        var fsIdx = generalRows.FindIndex(e => (string?)e.Attribute(rowId) == "OverlayFullScreen");
+        Assert.True(overlayIdx >= 0 && fsIdx == overlayIdx + 1);
+        Assert.Equal("24,8,0,0", (string?)generalRows[fsIdx].Attribute("Margin"));
+
+        var code = SourceText.Read("SettingsWindow.xaml.cs");
+        Assert.Contains("OverlayFullScreen.IsEnabled = s.ShowViewOverlay;", SourceText.Body(code, "void ShowSettings()"));
+        Assert.Contains("OverlayFullScreen.IsEnabled = shown;", SourceText.Body(code, "void Overlay_Click("));
+        Assert.Contains("ShowKeys();", SourceText.Body(code, "void OverviewKey_Click("));
     }
 
     [Fact]

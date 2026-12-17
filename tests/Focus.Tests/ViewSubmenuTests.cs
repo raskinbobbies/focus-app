@@ -61,10 +61,11 @@ public class ViewSubmenuTests
             "Header = \"Show all windows\"",
             "IsChecked = _views.ShowingAll",
             "if (!Native.SelfElevated && WindowGuard.HiddenAdminOrphanCount is var hidden and > 0)",
-            "Header = \"Show hidden admin windows…\"",
+            "Header = $\"Show hidden admin windows ({hidden})…\"",
             "new Separator()",
             "Header = \"Settings…\"",
             "Header = \"Quit\"");
+        Assert.DoesNotContain("InputGestureText = hidden.ToString()", rebuild);
         foreach (var removed in new[] { "No views", "NewViewItem", "Start with Windows", "Show floating view switcher", "Report a glitch", "foreach (var ws in _views.Views)" })
             Assert.DoesNotContain(removed, rebuild);
     }

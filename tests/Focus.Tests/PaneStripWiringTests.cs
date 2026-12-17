@@ -55,8 +55,17 @@ public class PaneStripWiringTests
     public void ViewWindow_MenuAndCloseUseTheRules()
     {
         var strips = Read("ViewWindow.PaneStrips.cs");
-        Assert.Contains("var (right, down, close) = PaneRules.Menu(layout, id, s.Frame.ActualWidth, s.Frame.ActualHeight);", strips);
-        Assert.Contains("MenuRow(\"Close pane\", close, () => ClosePane(id))", strips);
+        var paneMenu = Body(strips, "void PaneMenu(");
+        Assert.Contains("var (right, down, close) = PaneRules.Menu(layout, id, s.Frame.ActualWidth, s.Frame.ActualHeight);", paneMenu);
+        RestoreListedTests.InOrder(paneMenu,
+            "MenuRow(\"New web tab\", true, () => { FocusPane(id); NewWebTab(); })",
+            "MenuRow(\"Add open window…\", true, () =>",
+            "FocusPane(id);",
+            "ShowWindowPicker(at)",
+            "MenuRow(\"Focus this pane\"",
+            "MenuRow(\"Split right\", right",
+            "MenuRow(\"Split down\", down",
+            "MenuRow(\"Close pane\", close, () => ClosePane(id))");
         var close = Body(strips, "void ClosePane(");
         Assert.Contains("PaneRules.Close(layout, ws.FocusedPane, _active, ws.PaneShown, pane, tabs, (t, p) => t.PaneId = p)", close);
         Assert.Contains("ws.Layout = done.Layout;", close);

@@ -48,6 +48,7 @@ public partial class ViewWindow
         var idx = ws.Tabs.IndexOf(t);
         if (_active == t) { _active = null; ws.ActiveTab = null; }
         ListFor(t).Select(null);
+        SyncEmailSelection();
         Select(Neighbor(ws, idx, t), remember: false, "the shown tab popped out");
     }
 
@@ -246,7 +247,8 @@ public partial class ViewWindow
         try
         {
             foreach (var list in Bars)
-                list.Select(_active != null && list == ListFor(_active) ? _active : null);
+                list.Select(_active != null && !_active.IsEmail && list == ListFor(_active) ? _active : null);
+            SyncEmailSelection();
         }
         finally { _reselecting = false; }
     }

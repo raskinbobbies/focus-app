@@ -59,6 +59,7 @@ public partial class ViewWindow : Window, IViewHost
         InitPaneStrips(); // and a strip per pane (ViewWindow.PaneStrips.cs)
         InitToast(); // and the toast, which floats over the content area (ViewWindow.ToastOverlay.cs)
         InitTaskBar(); // active task timer badge + actions in TopRow (ViewWindow.TaskBar.cs)
+        InitEmailStrip(); // compact icon-only email tabs on the right side of TopRow (ViewWindow.EmailStrip.cs)
         foreach (var bar in Bars) bar.ItemsChanged += UpdateAreas;
         foreach (var bar in Bars)
         {
@@ -216,6 +217,7 @@ public partial class ViewWindow : Window, IViewHost
         var addressBefore = AddressBar.Visibility;
         AddressBar.Visibility = Visibility.Collapsed; // Activate shows it again for a web tab
         RefreshTaskBar();
+        WatchEmailTabs(next);
         if (addressBefore != AddressBar.Visibility) FlushChromeLayout();
         // Never a popped-out tab (Decision 19): those show as their own windows, below.
         var show = next.ActiveTab is { } a && next.Tabs.Contains(a) && !IsPopped(a) ? a : null;
@@ -284,6 +286,7 @@ public partial class ViewWindow : Window, IViewHost
         Pill.DataContext = null;
         AddressBar.Visibility = Visibility.Collapsed;
         RefreshTaskBar();
+        WatchEmailTabs(null);
         UpdateEmpty();
         ApplySidePinned();
     }
@@ -511,6 +514,7 @@ public partial class ViewWindow : Window, IViewHost
         var select = newActive ?? (wasActive is WindowTab ? null : wasActive)
             ?? (_ws.ActiveTab is { } a && !IsPopped(a) ? a : null) ?? _ws.Tabs.FirstOrDefault(t => !IsPopped(t));
         foreach (var bar in Bars) bar.Select(null);
+        SyncEmailSelection();
         Select(select, cause: "re-attached after a cancelled logoff");
         ShowPoppedWindows(place: true);
         UpdateEmpty();
@@ -884,7 +888,11 @@ public partial class ViewWindow : Window, IViewHost
         }
         var outer = _selectCause;
         _selectCause = cause;
-        try { ListFor(t).Select(t); }
+        try
+        {
+            if (t.IsEmail) Activate(t);
+            else ListFor(t).Select(t);
+        }
         finally { _selectCause = outer; }
     }
 
@@ -1122,9 +1130,10 @@ public partial class ViewWindow : Window, IViewHost
         _active = tab;
         if (_ws != null) _ws.ActiveTab = tab;
         NoteShown(was, tab);
-        // Only one item is selected across the tab bars.
+        // Only one item is selected across the tab bars and email strip.
         foreach (var list in Bars)
-            if (list != ListFor(tab)) list.Select(null);
+            if (tab.IsEmail || list != ListFor(tab)) list.Select(null);
+        SyncEmailSelection();
 
         switch (tab)
         {
@@ -1426,33 +1435,29 @@ public partial class ViewWindow : Window, IViewHost
         });
         move.Items.Add(add);
         menu.Items.Add(move);
-        // Split ▸ holds Split right/down plus Pane 1/2… (split view) or Tab bar ▸ (single pane).
-        // When SplitPanes is off in a single-pane view, show Tab bar ▸ directly instead of an empty Split submenu.
+        // Split ▸ holds Split right/down (plus Pane 1/2… in a split view).
+        // In single-pane views, Tab bar ▸ sits at the top level as a sibling to Split ▸ (omitted for email tabs).
         {
             var split = new MenuItem { Header = "Split" };
             AddSplitWithItems(split, ws, tab, tabs);
+            MenuItem? bar = null;
             if (!PaneMoveItems(split, ws, tabs))
             {
-                var bar = new MenuItem { Header = "Tab bar" };
-                foreach (var (a, name) in new[] { (TabArea.Top, "Top"), (TabArea.Left, "Left"), (TabArea.Bottom, "Bottom") })
+                if (!tabs.Any(t => t.IsEmail))
                 {
-                    // Several tabs: enabled unless they're all there already (then they'd only regroup at its end).
-                    var all = tabs.All(t => t.Area == a);
-                    var item = new MenuItem { Header = name, IsChecked = all, IsEnabled = !all };
-                    item.Click += (_, _) => Dispatcher.BeginInvoke(() => MoveTabs(tabs, a));
-                    bar.Items.Add(item);
-                }
-                if (split.Items.Count > 0)
-                {
-                    split.Items.Add(new Separator());
-                    split.Items.Add(bar);
-                }
-                else
-                {
-                    menu.Items.Add(bar);
+                    bar = new MenuItem { Header = "Tab bar" };
+                    foreach (var (a, name) in new[] { (TabArea.Top, "Top"), (TabArea.Left, "Left"), (TabArea.Bottom, "Bottom") })
+                    {
+                        // Several tabs: enabled unless they're all there already (then they'd only regroup at its end).
+                        var all = tabs.All(t => t.Area == a);
+                        var item = new MenuItem { Header = name, IsChecked = all, IsEnabled = !all };
+                        item.Click += (_, _) => Dispatcher.BeginInvoke(() => MoveTabs(tabs, a));
+                        bar.Items.Add(item);
+                    }
                 }
             }
             if (split.Items.Count > 0) menu.Items.Add(split);
+            if (bar != null) menu.Items.Add(bar);
         }
         // Decision 19 + floating emails: Hide/Show popup and Float as popup / Dock in view for any held app or email window.
         if (tabs.Count == 1 && tab is WindowTab app)
@@ -1487,7 +1492,7 @@ public partial class ViewWindow : Window, IViewHost
         menu.Items.Add(new Separator());
         // As the tab's grey button (Delete): a web tab closes, an app window goes back to the desktop. An app tab
         // also gets Close window, as its ✕ does (the app may ask to save): "close" only ever means that.
-        var close = new MenuItem { Header = CloseNames.DeleteItem(tabs.Count, tabs.Count(t => t.CanCloseWindow)) };
+        var close = new MenuItem { Header = CloseNames.DeleteItem(tabs.Count, tabs.Count(t => t.CanCloseWindow), tabs.Count(t => t.IsClosed)) };
         if (tabs.Count == 1) close.InputGestureText = "Delete";
         close.Click += (_, _) => Dispatcher.BeginInvoke(() => { if (_ws == ws) CloseTabs(ws, tabs); });
         menu.Items.Add(close);
@@ -1826,7 +1831,7 @@ public partial class ViewWindow : Window, IViewHost
     /// "Add open window…": the window picker. Opened after the + menu has finished closing, so the
     /// closing menu doesn't take the new one (or its keyboard focus) down with it.
     void AddWindow_Click(object sender, RoutedEventArgs e) =>
-        Dispatcher.BeginInvoke(ShowWindowPicker, DispatcherPriority.Input);
+        Dispatcher.BeginInvoke(() => ShowWindowPicker(), DispatcherPriority.Input);
 
     // The picker's app icons by window (and process, in case a handle is reused), kept between opens.
     // Fetching one can take up to 50 ms (TabNative.WindowIcon), so each open spends at most
@@ -1835,9 +1840,9 @@ public partial class ViewWindow : Window, IViewHost
     static readonly Dictionary<(IntPtr, string), (ImageSource? Icon, long At)> _pickerIcons = new();
     const int PickerIconBudgetMs = 150, PickerMissRetryMs = 5000;
 
-    void ShowWindowPicker()
+    void ShowWindowPicker(FrameworkElement? target = null)
     {
-        var menu = new ContextMenu { PlacementTarget = AddButton, Placement = PlacementMode.Bottom };
+        var menu = new ContextMenu { PlacementTarget = target ?? AddButton, Placement = PlacementMode.Bottom };
         var windows = Native.ListAppWindows(_hwnd).Where(w => !_views.IsAttached(w.Hwnd)).ToList();
         foreach (var gone in _pickerIcons.Keys.Except(windows.Select(w => (w.Hwnd, w.Process))).ToList())
             _pickerIcons.Remove(gone);
