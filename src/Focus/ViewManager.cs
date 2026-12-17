@@ -197,6 +197,7 @@ public sealed partial class ViewManager
     {
         if (!UpdateApplier.LaunchAndPrepareQuit(stagedDir, out var error))
             return (false, error);
+        Native.AllowSetForegroundWindow(Native.ASFW_ANY);
         Application.Current?.Dispatcher.BeginInvoke(Quit);
         return (true, null);
     }

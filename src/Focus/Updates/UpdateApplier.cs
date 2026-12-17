@@ -111,7 +111,7 @@ public static class UpdateApplier
             }
         }
 
-        Start-Process -FilePath $targetExe -WorkingDirectory $InstallDir
+        Start-Process -FilePath $targetExe -WorkingDirectory $InstallDir -WindowStyle Normal
 
         if ($TempRoot -and (Test-Path -LiteralPath $TempRoot)) {
             Remove-Item -LiteralPath $TempRoot -Recurse -Force -ErrorAction SilentlyContinue

@@ -396,6 +396,15 @@ public class AppUpdaterTests
         }
     }
 
+    [Fact]
+    public void UpdateApplier_BuildScript_relaunches_visibly_without_startup_flag()
+    {
+        var script = UpdateApplier.BuildScript();
+        Assert.Contains("Start-Process -FilePath $targetExe -WorkingDirectory $InstallDir -WindowStyle Normal", script);
+        Assert.DoesNotContain("--startup", script, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("if (Get-Process -Id $TargetPid -ErrorAction SilentlyContinue) { exit 1 }", script);
+    }
+
     // ---- Settings & Release Workflow ----
 
     [Fact]
