@@ -69,6 +69,7 @@
     <Compile Include="..\..\src\Focus\PillWheel.cs" Link="Rules\PillWheel.cs" />
     <Compile Include="..\..\src\Focus\StrayRule.cs" Link="Rules\StrayRule.cs" />
     <Compile Include="..\..\src\Focus\HideRule.cs" Link="Rules\HideRule.cs" />
+    <Compile Include="..\..\src\Focus\HiddenBrowserRule.cs" Link="Rules\HiddenBrowserRule.cs" />
     <Compile Include="..\..\src\Focus\CloseRule.cs" Link="Rules\CloseRule.cs" />
     <Compile Include="..\..\src\Focus\RedX.cs" Link="Rules\RedX.cs" />
     <!-- Never CloseAsk.Calls.cs, which can post to a real window. CloseAskTests.cs has fake calls instead. -->

@@ -700,7 +700,7 @@ public sealed partial class ViewManager
                 WindowGuard.Remove(g);
                 ForgetStaleTabs(new IntPtr(g.Hwnd));
             }
-            else _attached.Remove(new IntPtr(g.Hwnd));
+            else { _attached.Remove(new IntPtr(g.Hwnd)); ForgetReshow(new IntPtr(g.Hwnd)); }
         }
         // Anything else it still owns (checked with GW_OWNER): a record that was replaced or is missing, or one
         // whose host moved on while the owner write didn't take (a Rehost the helper never got).
@@ -726,6 +726,7 @@ public sealed partial class ViewManager
         void ForgetStaleTabs(IntPtr h)
         {
             _attached.Remove(h);
+            ForgetReshow(h);
             var stale = Views.SelectMany(v => v.Tabs.OfType<WindowTab>().Where(t => t.Hwnd == h).Select(t => (v, t))).ToList();
             foreach (var (v, t) in stale) ForgetWindow(v, t);
         }
@@ -742,6 +743,7 @@ public sealed partial class ViewManager
             if (WindowGuard.Find(h) is not { } g)
             {
                 _attached.Remove(h);
+                ForgetReshow(h);
                 Store.Log($"{why}: {h} attached with no tab and no guard record, forgotten");
                 return;
             }
@@ -757,6 +759,7 @@ public sealed partial class ViewManager
             if (g.TaskbarPending) _ = RecheckTaskbarSoon(g, $"{why}: {g.Hwnd}");
             WindowGuard.Remove(g);
             _attached.Remove(h);
+            ForgetReshow(h);
         }
         catch (Exception ex) { Store.Log($"{why}: give-back of {h} failed: {ex.Message}"); }
     }
@@ -984,9 +987,12 @@ public sealed partial class ViewManager
     }
 
     /// Our own hiding (switching tabs or views) must not count as the app closing to the tray.
-    public HideEnd HideWindow(WindowTab t)
+    public HideEnd HideWindow(WindowTab t) => HideWindow(t, recordHidden: true);
+
+    HideEnd HideWindow(WindowTab t, bool recordHidden)
     {
         _closing.Remove(t.Hwnd);
+        if (recordHidden) _lastHiddenAt[t.Hwnd] = Environment.TickCount64;
         return t.Hide();
     }
 
@@ -1025,6 +1031,7 @@ public sealed partial class ViewManager
         }
         _attached.Remove(win.Hwnd);
         _closing.Remove(win.Hwnd);
+        ForgetReshow(win.Hwnd);
         if (!given) return true;
         var what = $"give back 0x{win.Hwnd.ToInt64():X} [{win.Process}]";
         Store.Log($"{what}{(dropAt is null ? "" : " (dragged out)")}: {WindowGuard.OwnerNow(win.Hwnd)}; {win.Saved.TaskbarNote}");
@@ -1050,6 +1057,7 @@ public sealed partial class ViewManager
         _attached.Remove(tab.Hwnd);
         _closing.Remove(tab.Hwnd);
         _born.Remove(tab.Hwnd);
+        ForgetReshow(tab.Hwnd);
         _cross.GivenBack(tab.Hwnd, Environment.TickCount64);
         if (ParkedWindowGone(ws, tab)) { ForgetRecord(); return; } // Park closed it: a greyed tab stays
         if (HostOf(ws) is { } host) host.TabGone(ws, tab);
@@ -1564,6 +1572,14 @@ public sealed partial class ViewManager
 
     // Windows with a re-hide check queued, so an app showing a window over and over queues one check.
     readonly HashSet<IntPtr> _reshown = new();
+    readonly Dictionary<IntPtr, long> _lastHiddenAt = new();
+    readonly Dictionary<IntPtr, long> _lastReshowToastAt = new();
+
+    void ForgetReshow(IntPtr hwnd)
+    {
+        _lastHiddenAt.Remove(hwnd);
+        _lastReshowToastAt.Remove(hwnd);
+    }
 
     void HideIfNotShown(IntPtr hwnd)
     {
@@ -1573,7 +1589,37 @@ public sealed partial class ViewManager
         if (!StillThere(hwnd)) return;
         if (ShowingAll || OnScreen(f.Ws, f.Tab)) return; // Show all windows: every window may be up
         Store.Log($"re-hide {hwnd}: shown by its app while not on screen");
-        HideWindow(f.Tab);
+        HideWindow(f.Tab, recordHidden: false);
+        NotifyHiddenBrowser(f);
+    }
+
+    void NotifyHiddenBrowser((Workspace Ws, WindowTab Tab) f)
+    {
+        var proc = f.Tab.ExeFile ?? f.Tab.Process;
+        var host = FrontWindow is { IsVisible: true } w && ((IViewHost)w).IsShown ? w : null;
+        var now = Environment.TickCount64;
+        var lastHiddenAt = _lastHiddenAt.GetValueOrDefault(f.Tab.Hwnd, HiddenBrowserRule.Never);
+        var lastNotifiedAt = _lastReshowToastAt.GetValueOrDefault(f.Tab.Hwnd, HiddenBrowserRule.Never);
+        if (!HiddenBrowserRule.ShouldNotify(
+                HiddenBrowserRule.IsBrowserProcess(proc),
+                _hotkeys?.IsQuietInFront() == true,
+                host != null,
+                now,
+                lastHiddenAt,
+                lastNotifiedAt))
+            return;
+        _lastReshowToastAt[f.Tab.Hwnd] = now;
+        var sameView = host!.View == f.Ws;
+        var name = HiddenBrowserRule.FriendlyName(proc);
+        var msg = HiddenBrowserRule.ToastMessage(name, f.Ws.Name, sameView);
+        var action = HiddenBrowserRule.ActionLabel(sameView);
+        var targetWs = f.Ws;
+        var targetTab = f.Tab;
+        host.ShowToast(msg, action, () =>
+        {
+            if (Quitting || !Views.Contains(targetWs) || !targetWs.Tabs.Contains(targetTab) || targetTab.GivenBack) return;
+            if (Open(targetWs, "hidden browser toast") is IViewHost h) h.ShowTab(targetWs, targetTab, "hidden browser toast");
+        }, TimeSpan.FromSeconds(6));
     }
 
     /// Every 33 ms during a drag. An exception escaping a timer tick would take Focus down (dropping a

@@ -204,6 +204,7 @@ public sealed partial class ViewManager
                 () => Native.GetPid(hwnd) == record!.Pid))
         {
             _attached.Remove(hwnd);
+            ForgetReshow(hwnd);
             if (record != null) WindowGuard.RemoveGone(record); // its window is gone: the pid is another's, or none
         }
         else if (why == LeftLook.Destroyed && _leftJoins.Rechecking.Length > 0)
@@ -277,6 +278,7 @@ public sealed partial class ViewManager
                 || !OwnerRules.JoinRecordDone(g.Settled, () => Native.GetPid(hwnd) == g.Pid, () => OwnedByHost)) return;
             WindowGuard.Remove(g);
             m._attached.Remove(hwnd);
+            m.ForgetReshow(hwnd);
         }
 
         /// Only the tab: its window, handle and guard record are GiveBack's, and may be gone or another's by now.
