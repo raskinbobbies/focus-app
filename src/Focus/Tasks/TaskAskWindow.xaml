@@ -28,8 +28,13 @@
             </Button>
             <Button x:Name="NewViewBtn" Style="{StaticResource PrimaryBtn}" Margin="0,0,8,8"
                     Content="New view" Click="NewView_Click"/>
-            <Button x:Name="ExistingBtn" Style="{StaticResource Btn}" Margin="0,0,8,8"
-                    Content="Use an existing view ▾" Click="Existing_Click"/>
+            <Button x:Name="ExistingBtn" Style="{StaticResource Btn}" Margin="0,0,8,8" Click="Existing_Click">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="ExistingText" Text="Use an existing view" VerticalAlignment="Center"/>
+                    <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="10"
+                               Margin="6,1,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
             <Button x:Name="CancelBtn" Style="{StaticResource Btn}" Margin="0,0,0,8"
                     Content="Not now" IsCancel="True" Click="Cancel_Click"/>
         </WrapPanel>

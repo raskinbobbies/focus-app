@@ -3,8 +3,8 @@ using Xunit;
 
 namespace Focus.Tests;
 
-/// Controls batch D (owner, 2026-12-04): E8A7 (Pop out) means popped out and nothing else. An app with no icon shows
-/// Multitask (E737), and giving a window back is Forward (E72A), not Unpin.
+/// Controls batch D (owner, 2026-12-04; updated 2026-12-18): E8A7 (Pop out) means popped out and nothing else.
+/// An app with no icon shows Multitask (E737), and giving a window back is Go (E8AD, diagonal up-right arrow), not Unpin.
 public class IconGlyphTests
 {
     static string Xaml(string file) =>
@@ -38,11 +38,21 @@ public class IconGlyphTests
     }
 
     [Fact]
-    public void GiveBackIsNotUnpin()
+    public void GiveBackUsesDiagonalUpRightArrow()
     {
         var app = Xaml("App.xaml");
-        Assert.Matches(@"x:Name=""GiveBack""[^>]*Content=""&#xE72A;""", app);
+        Assert.Matches(@"x:Name=""GiveBack""[^>]*Content=""&#xE8AD;""", app);
         Assert.DoesNotContain("E77A", app, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void CloseBtnAndTaskAskUseFluentGlyphs()
+    {
+        var app = Xaml("App.xaml");
+        Assert.Matches(@"x:Key=""CloseBtn""[^>]*>[\s\S]*?Content""\s+Value=""&#xE8BB;""", app);
+        var ask = Xaml(@"Tasks\TaskAskWindow.xaml");
+        Assert.Contains("&#xE70D;", ask);
+        Assert.DoesNotContain("▾", ask);
     }
 
     [Fact]

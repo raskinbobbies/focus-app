@@ -46,7 +46,8 @@ public partial class TaskAskWindow : Window
             PrepickedBtn.IsDefault = true;
             NewViewBtn.Style = (Style)FindResource("Btn");
             NewViewBtn.IsDefault = false;
-            ExistingBtn.Content = "Use another view ▾";
+            ExistingText.Text = "Use another view";
+            AutomationProperties.SetName(ExistingBtn, "Use another view");
         }
         else
         {
@@ -55,7 +56,8 @@ public partial class TaskAskWindow : Window
             PrepickedBtn.IsDefault = false;
             NewViewBtn.Style = (Style)Resources["PrimaryBtn"];
             NewViewBtn.IsDefault = true;
-            ExistingBtn.Content = "Use an existing view ▾";
+            ExistingText.Text = "Use an existing view";
+            AutomationProperties.SetName(ExistingBtn, "Use an existing view");
         }
 
         if (!IsVisible) Show();
