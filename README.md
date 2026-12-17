@@ -2,12 +2,7 @@
 
 Group the Windows apps, browser tabs, and Outlook emails for one project into a single tabbed window. Switch to another project and Focus hides the rest; close a tab or quit Focus and every app returns to your desktop untouched.
 
-<p>
-  <a href="https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/focus-standalone.mp4">
-    <img src="docs/ads/focus-standalone-poster.png" alt="Watch the Focus 30-second demo: drag open windows into a view, add a web tab, split panes side by side, and switch between views" width="760">
-  </a><br>
-  <a href="https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/focus-standalone.mp4">▶ Watch 30s demo (MP4)</a>
-</p>
+https://github.com/user-attachments/assets/a5feb60c-cb44-4bb9-8b58-15ea27d464a9
 
 ## Views and split panes
 
@@ -48,12 +43,7 @@ Focus ignores full-screen apps and anything on your **Hands off** list, includin
 
 Focus runs on its own, and pairs with [Task](https://github.com/raskinbobbies/task-app) (local-first inbox triage and focus timer for Windows). Turn on **Connect with Task** in **Settings → General** (off by default—enabling it in either app links both) to connect them over a local, current-user-only pipe:
 
-<p>
-  <a href="https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/task-focus-combined.mp4">
-    <img src="docs/ads/task-focus-combined-poster.png" alt="Watch the Task and Focus 25-second combined workflow demo" width="760">
-  </a><br>
-  <a href="https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/ads/task-focus-combined.mp4">▶ Watch 25s Task + Focus workflow (MP4)</a>
-</p>
+https://github.com/user-attachments/assets/6372b60c-0fd6-44a1-9aea-bdd71979c0af
 
 - Launching a task from Task opens or creates its Focus view with its email as a floating popup.
 - The active countdown timer badge and **Done**, **Snooze**, **Keep going** (when time runs out), and **Note** buttons sit inline in the top bar.
