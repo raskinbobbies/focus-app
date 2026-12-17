@@ -26,7 +26,9 @@ public partial class ViewWindow
     bool _sidePinned; // expanded with its button (this view's Settings.SidebarExpanded): only that button closes it
     bool _tabDrag;    // a tab drag is under way (ViewWindow.TabDrag.cs): the sidebar stays as it is
     long _sideSince;  // when the cursor went out of a sidebar a drag opened; 0: not counting
+    bool _heldFullScreen;
     readonly DispatcherTimer _sideTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    readonly DispatcherTimer _fullScreenWatch = new() { Interval = TimeSpan.FromMilliseconds(350) };
 
     static double SideWidth => Math.Clamp(Settings.Current.SidebarWidth, 200, 400);
 
@@ -51,6 +53,7 @@ public partial class ViewWindow
         };
         _sideTimer.Tick += (_, _) => SideTick();
         _topWatch.Tick += (_, _) => CheckTopmost();
+        _fullScreenWatch.Tick += (_, _) => CheckHeldFullScreen();
         _side.PreviewKeyDown += SideKey;
         _side.Deactivated += (_, _) => { if (_sideByKeys) LeaveSide(giveBack: false); };
         // A left click in the sidebar leaves the keys where they are while this view is in front: an app tab
@@ -74,12 +77,15 @@ public partial class ViewWindow
         _side.DpiChanged += (_, _) => Dispatcher.BeginInvoke(PlaceSide, DispatcherPriority.Loaded);
         // An app window of this view came to the front over it.
         _views.ForegroundChanged += RaiseSide;
+        ViewOverlay.ShellFullScreen += OnShellFullScreen;
         // Windows destroys owned windows with their owner, so it may be closed already.
         var sideClosed = false;
         _side.Closed += (_, _) => sideClosed = true;
         Closed += (_, _) =>
         {
             _views.ForegroundChanged -= RaiseSide;
+            ViewOverlay.ShellFullScreen -= OnShellFullScreen;
+            _fullScreenWatch.Stop();
             _sideTimer.Stop();
             _topWatch.Stop();
             if (!sideClosed) _side.CloseForGood();
@@ -91,11 +97,14 @@ public partial class ViewWindow
     void PlaceSide()
     {
         if (_side == null) return; // before InitSidebar
+        var heldFull = HeldAppFullScreen();
+        if (heldFull) _heldFullScreen = true;
         if (!_leftShown || !IsVisible || WindowState == WindowState.Minimized || _hwnd == IntPtr.Zero || Native.IsIconic(_hwnd)
-            || !SideRail.IsVisible || RailOnScreen() is not (var tl, var br, var px))
+            || !SideRail.IsVisible || FullScreenRule.ShouldHideOverlays(heldFull) || RailOnScreen() is not (var tl, var br, var px))
         {
             if (_sideOpen || _sideWide) Shut();
             _side.Hide();
+            SyncFullScreenWatch();
             return;
         }
         if (_sidePinned && !_sideOpen) Widen(); // expanded, back on screen (restored, a tab in the area again)
@@ -107,6 +116,7 @@ public partial class ViewWindow
             Right = (int)Math.Round(tl.X + w), Bottom = (int)Math.Round(br.Y),
         }, ZPlace);
         if (_side.IsTopmost) _topWatch.Start();
+        SyncFullScreenWatch();
     }
 
     /// The rail's space on screen (pixels), and device pixels per DIP; null while it has no size.
@@ -124,7 +134,8 @@ public partial class ViewWindow
     {
         _zAt = 0; // the z-order changed: look again
         if (fg != IntPtr.Zero) _lookOnce.Reset(); // the foreground changed (zero: a layout, or a wheel raise)
-        if (ViewOnTop())
+        CheckHeldFullScreen();
+        if (!FullScreenRule.ShouldHideOverlays(_heldFullScreen) && ViewOnTop())
         {
             if (_side.IsVisible) PlaceSide();
             if (_mail.IsVisible)
@@ -138,6 +149,103 @@ public partial class ViewWindow
             if (_toast is { IsVisible: true }) PlaceToast(); // last: a toast stays over the panels
         }
         CheckTopmost();
+    }
+
+    void OnShellFullScreen() => Dispatcher.BeginInvoke(CheckHeldFullScreen, DispatcherPriority.Background);
+
+    /// Whether a held app window is currently full-screen on its monitor.
+    bool IsHeldWindowFullScreen(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || HandsOff.WindowOrUnknown(hwnd)) return false;
+        if (!Native.IsWindow(hwnd)) return false;
+        var isVisible = Native.IsWindowVisible(hwnd);
+        var isIconic = Native.IsIconic(hwnd);
+        var isZoomed = Native.IsZoomed(hwnd);
+        if (!isVisible || isIconic || isZoomed)
+            return FullScreenRule.IsHeldFullScreen(true, isVisible, isIconic, isZoomed, false, false, false);
+        var mon = Native.MonitorFromWindow(hwnd, Native.MONITOR_DEFAULTTONULL);
+        if (mon == IntPtr.Zero || !Native.GetWindowRect(hwnd, out var r)) return false;
+        var m = Native.MonitorInfo(mon).rcMonitor;
+        var coversMonitor = FullScreenRule.CoversMonitor(r.Left, r.Top, r.Right, r.Bottom, m.Left, m.Top, m.Right, m.Bottom);
+        if (!coversMonitor) return false;
+        var style = (long)Native.GetWindowLongPtr(hwnd, Native.GWL_STYLE);
+        var hasCaption = (style & Native.WS_CAPTION) == Native.WS_CAPTION;
+        return FullScreenRule.IsHeldFullScreen(
+            isHeldWindow: true,
+            isVisible: isVisible,
+            isIconic: isIconic,
+            isZoomed: isZoomed,
+            coversMonitor: coversMonitor,
+            hasCaption: hasCaption,
+            shellSaysFull: hasCaption && ViewOverlay.ShellSaysFull());
+    }
+
+    /// True if any live, non-released, non-popped-out held app window currently shown in this view
+    /// (or currently in the foreground) has gone full-screen.
+    bool HeldAppFullScreen()
+    {
+        if (_ws == null) return false;
+        var fg = Native.GetForegroundWindow();
+        var checkedFg = false;
+        foreach (var w in ShownWindowsHere())
+        {
+            if (w.Released || w.PoppedOut) continue;
+            if (w.Hwnd == fg) checkedFg = true;
+            if (IsHeldWindowFullScreen(w.Hwnd)) return true;
+        }
+        if (!checkedFg && fg != IntPtr.Zero)
+        {
+            foreach (var t in _ws.Tabs)
+            {
+                if (t is WindowTab { Released: false, PoppedOut: false } w && w.Hwnd == fg)
+                    return IsHeldWindowFullScreen(w.Hwnd);
+            }
+        }
+        return false;
+    }
+
+    /// Hide _side and _mail while a held app in this view is full-screen; restore them (and settle the
+    /// active tab back into its pane) once it leaves full-screen.
+    void CheckHeldFullScreen()
+    {
+        if (_closed || _side == null || _mail == null) return;
+        var full = IsVisible && WindowState != WindowState.Minimized && _hwnd != IntPtr.Zero && !Native.IsIconic(_hwnd) && HeldAppFullScreen();
+        var wasFull = _heldFullScreen;
+        _heldFullScreen = full;
+        if (FullScreenRule.ShouldHideOverlays(full))
+        {
+            if (_sideOpen || _sideWide) Shut();
+            if (_side.IsVisible) _side.Hide();
+            if (_mail.IsVisible)
+            {
+                Store.Log("email panel window: hidden (held app full screen)");
+                _mail.Hide();
+            }
+        }
+        else if (wasFull)
+        {
+            PlaceSide();
+            PlaceMail("left full screen");
+            if (_active is WindowTab { Released: false, PoppedOut: false } activeWin && !IsHeldWindowFullScreen(activeWin.Hwnd))
+                PositionActiveWindow();
+        }
+        SyncFullScreenWatch();
+    }
+
+    /// Runs the lightweight full-screen watcher only while this view is visible, in front, and has an overlay
+    /// (or is currently hiding overlays for a full-screen held app).
+    void SyncFullScreenWatch()
+    {
+        var run = !_closed && IsVisible && WindowState != WindowState.Minimized
+            && (_leftShown || Emails.Shown || _heldFullScreen) && ViewInFront();
+        if (run)
+        {
+            if (!_fullScreenWatch.IsEnabled) _fullScreenWatch.Start();
+        }
+        else if (_fullScreenWatch.IsEnabled)
+        {
+            _fullScreenWatch.Stop();
+        }
     }
 
     /// An overlay is topmost only while this view is in front and its highest held window is an

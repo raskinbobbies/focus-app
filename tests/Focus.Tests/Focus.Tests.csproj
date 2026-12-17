@@ -50,6 +50,7 @@
     <Compile Include="..\..\src\Focus\OfficeHangRule.cs" Link="Rules\OfficeHangRule.cs" />
     <Compile Include="..\..\src\Focus\OverlayPlace.cs" Link="Rules\OverlayPlace.cs" />
     <Compile Include="..\..\src\Focus\OverlayDismissRule.cs" Link="Rules\OverlayDismissRule.cs" />
+    <Compile Include="..\..\src\Focus\FullScreenRule.cs" Link="Rules\FullScreenRule.cs" />
     <Compile Include="..\..\src\Focus\ToastPlace.cs" Link="Rules\ToastPlace.cs" />
     <Compile Include="..\..\src\Focus\ViewCycleOrder.cs" Link="Rules\ViewCycleOrder.cs" />
     <Compile Include="..\..\src\Focus\HotkeyDigits.cs" Link="Rules\HotkeyDigits.cs" />

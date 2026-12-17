@@ -1978,6 +1978,7 @@ public partial class ViewWindow : Window, IViewHost
         if (tab is not WindowTab win || win.Released) return;
         if (_cropRecheck && win.Saved.ViaHelper) return; // a crop re-check never moves an admin window (review-284 N5)
         if (!Native.IsWindow(win.Hwnd)) return;
+        if (!activate && IsHeldWindowFullScreen(win.Hwnd)) return; // never fight a full-screen held app on passive layout ticks
         // No room to lay it out in (a content area squeezed to nothing, or any other moment the layout and the
         // client area disagree): leave the window where it is, as it is, until the next move or resize.
         if (br.X - tl.X < 1 || br.Y - tl.Y < 1 || IsEmpty(LayoutRect(win, tl, br, clip)))
@@ -2683,7 +2684,7 @@ public partial class ViewWindow : Window, IViewHost
         foreach (var v in _views.Views.Where(v => _views.HostWindowOf(v) == this).ToList())
             foreach (var t in v.Tabs.OfType<WindowTab>())
             {
-                if (ShownHere(t) || t.Released || !t.Saved.ViaHelper || !Native.IsWindowVisible(t.Hwnd) || Native.IsIconic(t.Hwnd)) continue;
+                if (ShownHere(t) || t.Released || !t.Saved.ViaHelper || !Native.IsWindowVisible(t.Hwnd) || Native.IsIconic(t.Hwnd) || IsHeldWindowFullScreen(t.Hwnd)) continue;
                 var r = LayoutRect(t, tl, br);
                 if (bodies != null)
                 {

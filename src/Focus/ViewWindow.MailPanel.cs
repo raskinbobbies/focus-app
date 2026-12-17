@@ -152,13 +152,17 @@ public partial class ViewWindow
     void PlaceMail(string why, bool slide = false)
     {
         if (_mail == null) return; // before InitMailPanel
+        var heldFull = HeldAppFullScreen();
+        if (heldFull) _heldFullScreen = true;
         if (!IsVisible || WindowState == WindowState.Minimized || _hwnd == IntPtr.Zero || Native.IsIconic(_hwnd) || !Host.IsVisible
-            || MailSpot() is not (var left, var tl, var br))
+            || FullScreenRule.ShouldHideOverlays(heldFull) || MailSpot() is not (var left, var tl, var br))
         {
             if (_mail.IsVisible)
                 Store.Log($"email panel window: hidden ({why}; " + (!Emails.Shown ? "panel closed" : !IsVisible ? "view window hidden"
-                    : WindowState == WindowState.Minimized ? "minimised" : !Host.IsVisible ? "content area hidden" : "content area has no size") + ")");
+                    : WindowState == WindowState.Minimized ? "minimised" : !Host.IsVisible ? "content area hidden"
+                    : heldFull ? "held app full screen" : "content area has no size") + ")");
             _mail.Hide();
+            SyncFullScreenWatch();
             return;
         }
         var appearing = !_mail.IsVisible;
@@ -173,6 +177,7 @@ public partial class ViewWindow
         if (appearing && slide && Ui.GetAnimate(Emails))
             _mailSlide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(MailWidth, 0, TimeSpan.FromMilliseconds(160))
                 { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
+        SyncFullScreenWatch();
     }
 
     /// Where the panel goes on screen (pixels), worked out from the content area's current layout: its left

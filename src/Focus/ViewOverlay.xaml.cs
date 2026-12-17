@@ -765,7 +765,7 @@ public partial class ViewOverlay : Window
     public static event Action? ShellFullScreen;
 
     /// System-wide, so only a hint for a window that already covers its monitor (FullScreenOn).
-    static bool ShellSaysFull() => SHQueryUserNotificationState(out var state) == 0
+    internal static bool ShellSaysFull() => SHQueryUserNotificationState(out var state) == 0
         && state is QUNS_BUSY or QUNS_RUNNING_D3D_FULL_SCREEN or QUNS_PRESENTATION_MODE;
 
     /// fg (the window in front) is full screen on its own monitor, by the pill's own test (FullScreenOn: nothing is
