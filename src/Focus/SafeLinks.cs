@@ -8,6 +8,41 @@ public static class SafeLinks
     public static bool IsWebUrl(string? url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme is "http" or "https";
 
+    /// A safe Microsoft Office protocol URI (ms-excel:, ms-word:, ms-powerpoint:) that a built-in web tab
+    /// may hand to the shell (e.g. SharePoint's "Open in Desktop App"). Rejects empty payloads, control
+    /// characters, and UNC or file: targets (NTLM credential leak risk).
+    public static bool IsOfficeProtocolUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        foreach (var ch in url)
+            if (char.IsControl(ch)) return false;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return false;
+        if (u.Scheme is not ("ms-excel" or "ms-word" or "ms-powerpoint")) return false;
+        var colon = url.IndexOf(':');
+        if (colon < 0 || colon == url.Length - 1) return false;
+        var rest = url[(colon + 1)..];
+        if (string.IsNullOrWhiteSpace(rest)) return false;
+        if (IsUncPath(rest)) return false;
+        foreach (var part in rest.Split('|'))
+            if (IsUncPath(part) || part.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+                return false;
+        return true;
+    }
+
+    /// An http(s) URL hosted on SharePoint or OneDrive (where clicking a document link often triggers a slower
+    /// Office desktop launch or download).
+    public static bool IsSharePointUrl(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) return false;
+        var host = u.Host;
+        return host.Equals("sharepoint.com", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".sharepoint.com", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".sharepoint.us", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".sharepoint.de", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".sharepoint.cn", StringComparison.OrdinalIgnoreCase)
+            || host.Equals("onedrive.live.com", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// What a saved web tab may come back with after a restart: an http(s) page, or a new tab's blank page.
     public static bool IsRestorableWebUrl(string? url) =>
         IsWebUrl(url) || string.Equals(url, "about:blank", StringComparison.OrdinalIgnoreCase);

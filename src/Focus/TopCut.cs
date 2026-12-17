@@ -25,16 +25,36 @@ public static class TopCut
 
     /// The app shapes its own window, so Focus's crop can't hide its title bar (owner 2026-12-07, after #280: every
     /// Chromium app's top band showed over Focus's bars; Chromium sets its own region at every WM_SIZE, after
-    /// Focus's layout). Decided up front, at every layout, for every Chromium/Electron/CEF window (Chromium), so even
-    /// the first layout never cuts one: with a custom frame (Brave) and with the system frame too. review-287 M1
-    /// guessed a system-framed one keeps its crop; on the device Stremio Enhanced (Electron, system frame) put its
-    /// own region over Focus's at each layout and its cut-off top still covered its pane's strip (owner, fractal-k:
-    /// a blank band, no ⋯). Any other app once it has replaced Focus's crop ReplacedToShape times in a row
-    /// (AttachedWindow.ReplacesCrop). Such a window goes wholly inside its body, its own title bar showing.
-    public static bool ShapesItself(string windowClass, bool replacesCrop) => replacesCrop || Chromium(windowClass);
+    /// Focus's layout). Decided up front, at every layout, for every Chromium/Electron/CEF window (Chromium) and Qt
+    /// window (IsQtWindow; device evidence 2026-12-18: Telegram Desktop's Qt6121QWindowIcon paints a dark 1px
+    /// horizontal border line across Focus's TopRow and a vertical line down the left side when cropped above the
+    /// body, even though GetWindowRgnBox reports crop held), so even the first layout never cuts one: with a custom
+    /// frame (Brave) and with the system frame too. review-287 M1 guessed a system-framed one keeps its crop; on the
+    /// device Stremio Enhanced (Electron, system frame) put its own region over Focus's at each layout and its cut-off
+    /// top still covered its pane's strip (owner, fractal-k: a blank band, no ⋯). Any other app once it has replaced
+    /// Focus's crop ReplacedToShape times in a row (AttachedWindow.ReplacesCrop). Such a window goes wholly inside
+    /// its body, its own title bar showing.
+    public static bool ShapesItself(string windowClass, bool replacesCrop) =>
+        replacesCrop || Chromium(windowClass) || IsQtWindow(windowClass);
 
     /// A Chromium, Electron or CEF window (Chrome_WidgetWin_*, matched exactly): never cut (owner decision 2026-12-07).
     public static bool Chromium(string windowClass) => windowClass.StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal);
+
+    /// A Qt window (Qt&lt;digits&gt;QWindowIcon, e.g. Telegram Desktop's Qt6121QWindowIcon): never cut (device evidence
+    /// 2026-12-18: when shifted above Host.Top and cropped, Telegram's Windows 11 DWM border/shadow still paints a dark
+    /// horizontal line across Focus's TopRow and a vertical line down the left side beside the view pill).
+    public static bool IsQtWindow(string windowClass)
+    {
+        const string Prefix = "Qt", Suffix = "QWindowIcon";
+        if (string.IsNullOrEmpty(windowClass)
+            || windowClass.Length <= Prefix.Length + Suffix.Length
+            || !windowClass.StartsWith(Prefix, StringComparison.Ordinal)
+            || !windowClass.EndsWith(Suffix, StringComparison.Ordinal))
+            return false;
+        for (var i = Prefix.Length; i < windowClass.Length - Suffix.Length; i++)
+            if (!char.IsAsciiDigit(windowClass[i])) return false;
+        return true;
+    }
 
     /// An app that put its own region over Focus's crop at this many reads in a row (ReplacedInARow) shapes its
     /// window itself. Two, not one: an app that sets its mask once (Telegram) keeps its cut, which then holds.

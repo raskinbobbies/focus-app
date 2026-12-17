@@ -35,7 +35,7 @@ public abstract class TabBase : INotifyPropertyChanged
     public ImageSource? Icon { get => _icon; set { if (_icon == value) return; _icon = value; OnChanged(); } }
     public abstract string FallbackGlyph { get; }
     public abstract TabGroup Group { get; }
-    /// Outlook item windows live in the email panel, never in the tab strip.
+    /// Whether this tab is an Outlook email item window or closed email tab.
     public virtual bool IsEmail => false;
     /// App windows get two buttons: give back (Remove) and a ✕ that closes the window itself.
     public virtual bool CanCloseWindow => false;
@@ -44,7 +44,7 @@ public abstract class TabBase : INotifyPropertyChanged
     public abstract string RemoveTip { get; }
     TabArea _area = Settings.Current.NewTabArea;
     /// Which tab area of the view shows it (Decision 1, 2026-11-27). A new tab goes where the settings
-    /// page says; saved with the view. Emails ignore it (the email panel).
+    /// page says; saved with the view.
     public TabArea Area { get => _area; set { if (_area == value) return; _area = value; OnChanged(); } }
     /// The split pane that holds it (fractal). Guid.Empty, or a pane the view no longer has, means the first pane.
     /// Saved with the view only while it has two or more panes.
@@ -96,7 +96,7 @@ public sealed class WindowTab : TabBase
     public ClosedTab? ParkMail { get; set; }
     /// How to give the window back (owner, placement) and how to recognise it later.
     public AttachedWindow Saved { get; }
-    public override string FallbackGlyph => "\uE737"; // Multitask: E8A7 means popped out
+    public override string FallbackGlyph => IsEmail ? "\uE715" : "\uE737"; // mail / Multitask: E8A7 means popped out
     public override TabGroup Group { get; }
     public override bool IsEmail { get; }
     public override bool CanCloseWindow => true;
@@ -322,8 +322,8 @@ public sealed class Workspace : INotifyPropertyChanged
     /// ignored: it shows ActiveTab. Never a tab that has left the view, as ActiveTab. In memory only.
     public Dictionary<Guid, TabBase> PaneShown { get; } = new();
 
-    /// Tab counts for binding: app windows (not emails), web pages, both together, and emails.
-    public int WindowCount => Tabs.Count(t => t is not WebTab && !t.IsEmail); // closed workbooks too
+    /// Tab counts for binding: app/email windows, web pages, both together, and emails.
+    public int WindowCount => Tabs.Count(t => t is not WebTab); // closed workbooks and emails too
     public int WebCount => Tabs.Count(t => t is WebTab);
     public int TabCount => WindowCount + WebCount;
     public int EmailCount => Tabs.Count(t => t.IsEmail);

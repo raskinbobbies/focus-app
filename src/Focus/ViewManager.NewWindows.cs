@@ -66,8 +66,13 @@ public sealed partial class ViewManager
         if (!HoldsProcess(pid)) return;
         if (BrowserLaunchPending(hwnd)) return; // New web tab takes its own window into the view that asked (Decision 15)
         if (((long)Native.GetWindowLongPtr(hwnd, Native.GWL_STYLE) & Native.WS_CHILD) != 0) return;
-        if (RecentFrontView() is not { } front) return;
         var now = Environment.TickCount64;
+        // An active-view browser/WebView2 launch of an Office document beats the same-app rule: leave it to
+        // NoteShownByOther so it joins the view that launched it instead of jumping to another view holding Office.
+        if (_cross.HasOfficeLaunchClaim(now) && HoldsOfficeProcess(pid)
+            && _cross.View is { } claimView && Views.Contains(claimView) && IsShowing(claimView))
+            return;
+        if (RecentFrontView() is not { } front) return;
         if (_born.Count > 32)
             foreach (var old in _born.Where(b => now - b.Value.At > BornMaxAgeMs).Select(b => b.Key).ToList())
                 _born.Remove(old);
@@ -86,11 +91,29 @@ public sealed partial class ViewManager
         return false;
     }
 
+    bool HoldsOfficeProcess(uint pid)
+    {
+        foreach (var ws in Views)
+            foreach (var t in ws.Tabs)
+                if (t is WindowTab { Released: false } w && w.Saved.Pid == pid && NewWindowRule.IsOfficeProcess(w.Process))
+                    return true;
+        return false;
+    }
+
     static bool Holds(Workspace ws, uint pid)
     {
         foreach (var t in ws.Tabs)
             if (t is WindowTab { Released: false } w && w.Saved.Pid == pid) return true;
         return false;
+    }
+
+    /// Built-in WebView2 tab triggered a navigation or Office protocol launch: arm the cross-process tracker
+    /// for its view so the launched desktop app joins that view (and isn't rejected for having no held tab).
+    internal void NoteWebLaunch(Workspace view, TabBase tab, bool officeLaunch)
+    {
+        if (!Views.Contains(view) || !IsShowing(view)) return;
+        _crossOpener = tab;
+        _cross.ClaimLaunch(view, view.Name, tab.Title, Environment.TickCount64, officeLaunch);
     }
 
     /// EVENT_SYSTEM_FOREGROUND, Focus's own windows included.
@@ -102,9 +125,18 @@ public sealed partial class ViewManager
         else if (_frontLeftAt == long.MaxValue) _frontLeftAt = Environment.TickCount64;
         // A Hands off window, or an unknown name, counts as another app: it ends the held tab's claim.
         var held = HeldTabAt(chain, out var heldTab);
+        var fromBrowser = heldTab is WindowTab wt && NewWindowRule.IsBrowserProcess(wt.Process);
+        // When Focus's own host window is in front with an active built-in WebView2 tab, treat that web tab
+        // as the active browser tab so external/Office launches from it can claim their new window.
+        if (held == null && host?.View is { ActiveTab: WebTab web } ws && Views.Contains(ws))
+        {
+            held = (ws, ws.Name, web.Title);
+            heldTab = web;
+            fromBrowser = true;
+        }
         if (held != null) _crossOpener = heldTab; // kept as the tracker keeps its claim
         else if (_crossOpener != null && !Views.Any(v => v.Tabs.Contains(_crossOpener))) _crossOpener = null; // its tab is gone
-        _cross.Foreground(hwnd, held, host != null, Environment.TickCount64);
+        _cross.Foreground(hwnd, held, host != null, Environment.TickCount64, fromBrowser);
     }
 
     /// The held tab last in front: a window another app opens joins its pane (PaneChoice).
@@ -141,15 +173,17 @@ public sealed partial class ViewManager
     void NoteShownByOther(IntPtr hwnd)
     {
         var now = Environment.TickCount64;
-        if (_cross.View is not { } view || !_cross.IsNew(hwnd, now) || Quitting || !Settings.Current.NewWindowsJoin
-            || !Views.Contains(view)) return;
+        if (_cross.View is not { } view || !_cross.IsNew(hwnd, now, _cross.MaxCreatedAgeMs(now, hwnd)) || Quitting
+            || !Settings.Current.NewWindowsJoin || !Views.Contains(view)) return;
         // Decision 18: a listed app's window is asked nothing past its pid (sweep 2 #4).
         var pid = Native.GetPid(hwnd);
         if (HandsOff.Pid(pid, ExeNameCache.NewWindowAgeMs)) return;
         if (((long)Native.GetWindowLongPtr(hwnd, Native.GWL_STYLE) & Native.WS_CHILD) != 0) return;
         if (Native.GetWindow(hwnd, Native.GW_OWNER) != IntPtr.Zero) return; // menus, tooltips, dialogs
-        // A held app's own windows follow the same-app rule (NoteCreated), which never takes a re-shown one.
-        if (pid == (uint)Environment.ProcessId || HoldsProcess(pid) || BrowserLaunchPending(hwnd)) return;
+        // A held app's own windows follow the same-app rule (NoteCreated), except an Office document launched
+        // from the active view's browser/WebView2 tab (which joins the launching view instead of another view).
+        if (pid == (uint)Environment.ProcessId || BrowserLaunchPending(hwnd)) return;
+        if (HoldsProcess(pid) && !(_cross.HasOfficeLaunchClaim(now, hwnd) && HoldsOfficeProcess(pid))) return;
         var cls = Native.GetClass(hwnd);
         if (ShellClasses.Contains(cls) || cls == "Windows.UI.Core.CoreWindow") return;
         var process = Native.GetProcessName(hwnd);
@@ -166,10 +200,11 @@ public sealed partial class ViewManager
         // A tool window is never a tab, but a new process's one is its splash screen: it carries the claim on.
         var ex = (long)Native.GetWindowLongPtr(hwnd, Native.GWL_EXSTYLE);
         var tool = (ex & Native.WS_EX_TOOLWINDOW) != 0;
-        var splash = tool && JustStarted(pid);
+        var officeLaunch = _cross.HasOfficeLaunchClaim(now, hwnd) && NewWindowRule.IsOfficeProcess(process);
+        var splash = tool && JustStarted(pid, officeLaunch ? NewWindowRule.OfficeLaunchGraceMs : NewWindowRule.HeldGraceMs);
         if ((ex & Native.WS_EX_NOACTIVATE) != 0 || (tool && !splash)) return;
         var input = Native.LastInputAt();
-        if (_cross.Shown(hwnd, Native.GetForegroundWindow(), now, input, splash) is not { } snap) return;
+        if (_cross.Shown(hwnd, Native.GetForegroundWindow(), now, input, splash, process) is not { } snap) return;
         if (_born.Count > 32)
             foreach (var old in _born.Where(b => now - b.Value.At > BornMaxAgeMs).Select(b => b.Key).ToList())
                 _born.Remove(old);
@@ -178,9 +213,9 @@ public sealed partial class ViewManager
     }
 
     /// Its process started moments ago (a splash screen is its first window).
-    static bool JustStarted(uint pid) =>
+    static bool JustStarted(uint pid, long maxAgeMs = NewWindowRule.HeldGraceMs) =>
         Native.GetProcessStartTime(pid) is var start and not 0
-        && DateTime.UtcNow.ToFileTimeUtc() - start <= NewWindowRule.HeldGraceMs * 10_000;
+        && DateTime.UtcNow.ToFileTimeUtc() - start <= maxAgeMs * 10_000;
 
     /// A closed tab is waiting for a window like it (same class and same app, since classes such as
     /// Chrome_WidgetWin_1 or CabinetWClass are shared by many apps): Brave's windows coming back after a restart (WatchingLate),

@@ -96,4 +96,66 @@ public class NewWindowTrackerTests
         At(1_000); _t.Created(Word, _now);
         Assert.Null(Show(Word, Explorer));
     }
+
+    [Fact]
+    public void WebView2_office_launch_claims_slow_excel_even_when_excel_is_held_elsewhere()
+    {
+        const nint Excel = 20;
+        // No WindowTab was ever in front; user clicks ms-excel: inside a built-in WebView2 tab in "Project".
+        Click();
+        _t.ClaimLaunch("Project", "Project", "SharePoint", _now, officeLaunch: true);
+        // Focus's own host window stays in front (focusHost: true) and does not break or lose the claim.
+        At(100); _t.Foreground(Strip, null, focusHost: true, _now);
+        Assert.True(_t.HasOfficeLaunchClaim(_now));
+        // Excel creates its workbook window at +2 s, then downloads from SharePoint for 8 s before showing at +10 s.
+        At(1_900); _t.Created(Excel, _now);
+        At(8_000);
+        Assert.True(_t.IsNew(Excel, _now, _t.MaxCreatedAgeMs(_now, Excel)));
+        var held = _t.Shown(Excel, Strip, _now, _input, splash: false, process: "EXCEL");
+        Assert.NotNull(held);
+        Assert.True(held.Value.OfficeLaunch);
+        var verdict = NewWindowRule.Decide(
+            new("EXCEL", _now, _input, IsFocus: false, HeldProcess: true, IsForeground: true, Refusal: null),
+            held, viewShowing: true, showingAll: false);
+        Assert.True(verdict.Join);
+        Assert.Contains("Project", verdict.Reason);
+    }
+
+    [Fact]
+    public void Browser_sharepoint_excel_joins_active_view_when_foreground_comes_before_show()
+    {
+        const nint Brave = 30, Excel = 31;
+        _t.Foreground(Brave, ("Finance", "Finance", "SharePoint - Brave"), focusHost: false, _now, fromBrowser: true);
+        Click();
+        At(1_500); _t.Created(Excel, _now);
+        // 7 s later Excel takes foreground just before its SHOW event arrives.
+        At(7_000); _t.Foreground(Excel, null, focusHost: false, _now);
+        Assert.True(_t.HasOfficeLaunchClaim(_now, Excel));
+        Assert.False(_t.HasOfficeLaunchClaim(_now)); // broken for unrelated windows, still valid for Excel itself
+        var held = _t.Shown(Excel, Excel, _now, _input, splash: false, process: "EXCEL");
+        Assert.NotNull(held);
+        var verdict = NewWindowRule.Decide(
+            new("EXCEL", _now, _input, IsFocus: false, HeldProcess: true, IsForeground: true, Refusal: null),
+            held, viewShowing: true, showingAll: false);
+        Assert.True(verdict.Join);
+        Assert.Contains("Finance", verdict.Reason);
+    }
+
+    [Fact]
+    public void Taskbar_breaks_office_launch_claim_and_non_office_keeps_short_created_window()
+    {
+        const nint Excel = 40;
+        Click();
+        _t.ClaimLaunch("Project", "Project", "SharePoint", _now, officeLaunch: true);
+        // Non-Office window created 7 s before showing is still rejected (> CreatedWithinMs).
+        At(500); _t.Created(Explorer, _now);
+        At(7_000);
+        Assert.Null(_t.Shown(Explorer, Strip, _now, _input, splash: false, process: "explorer"));
+
+        // Taskbar taking foreground breaks the Office launch claim.
+        _t.Foreground(Taskbar, null, focusHost: false, _now);
+        Assert.False(_t.HasOfficeLaunchClaim(_now, Excel));
+        _t.Created(Excel, _now);
+        Assert.Null(_t.Shown(Excel, Excel, _now, _input, splash: false, process: "EXCEL"));
+    }
 }

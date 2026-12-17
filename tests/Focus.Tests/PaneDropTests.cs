@@ -217,7 +217,7 @@ public class PaneDropTests
         Assert.Contains("_strips.Count > 0 && ShownLayout() is Split split\n        ? SplitTree.Panes(split)", code);
         Assert.Contains(": Bars.SelectMany(b => b.Shown);", code);
         Assert.Contains("Ordered().Where(t => _strips.Count > 0 || t.Area != TabArea.Left || !ws.CollapsedGroups.Contains(t.Group))", Body(code, "void Pick("));
-        Assert.Contains("if (!tab.IsEmail && !PaneMoveItems(menu, ws, tabs))", Body(code, "void TabMenu("));
+        Assert.Contains("if (!PaneMoveItems(split, ws, tabs))", Body(code, "void TabMenu("));
         Assert.Contains("bar.DragHost = this;", Body(Read("ViewWindow.PaneStrips.cs"), "PaneStrip NewStrip("));
     }
 
@@ -237,12 +237,11 @@ public class PaneDropTests
         Assert.Contains("MoveChecked(moving, \"move to view\", manual: true, () =>\n        {\n            if (moving.Count > 0) allowed?.Invoke();\n"
             + "            foreach (var t in moving) MoveTab(t, from, to);\n        });", Body(Read("ViewManager.cs"), "public void MoveTabs("));
         // A tab closed during the drag is left out; the move is saved.
-        Assert.Contains("var moving = tabs.Where(t => !t.IsEmail && ws.Tabs.Contains(t)).ToList();\n        if (moving.Count == 0) return true;", drop);
+        Assert.Contains("var moving = tabs.Where(ws.Tabs.Contains).ToList();\n        if (moving.Count == 0) return true;", drop);
         Assert.Contains("ws.FocusedPane = focused;\n        _views.Save();\n        BuildPanes();", Body(pane, "void MoveToPane("));
         var close = Body(pane, "void CloseEmptiedPanes(");
         Assert.Contains("if (_ws != ws || ShownLayout() is not Split) return;", close);
-        // Email items never hold a pane open (sweep2 3).
-        Assert.Contains("PaneDrop.Emptied(ws.Layout, from, ws.Tabs.Where(t => !t.IsEmail).Select(t => t.PaneId))", close);
+        Assert.Contains("PaneDrop.Emptied(ws.Layout, from, ws.Tabs.Select(t => t.PaneId))", close);
         Assert.Contains("PaneRules.Close(ws.Layout, ws.FocusedPane, active, ws.PaneShown, pane, [], (_, _) => { })", close);
         // The focus follows the close, then the strips are rebuilt and the merged pane shows its tab (review-260 R1-R3).
         Assert.Contains("(ws.Layout, ws.FocusedPane, active) = (done.Layout, done.Focused, done.Active);", close);
@@ -264,7 +263,7 @@ public class PaneDropTests
         Assert.Contains("spot = _views.ViewWindows.Where(w => w != this).Select(w => w.SpotIn(moving, p, own: false)).OfType<PaneSpot>().ToList() is [var one] ? one : null;",
             Body(pane, "bool PaneSpotAt("));
         var move = Body(pane, "void MoveToPane(");
-        Assert.Contains("PaneDrop.Move(ws.Layout, ws.FocusedPane, _active, ws.PaneShown, ws.Tabs.Where(t => !t.IsEmail).ToList(),", move);
+        Assert.Contains("PaneDrop.Move(ws.Layout, ws.FocusedPane, _active, ws.PaneShown, ws.Tabs.ToList(),", move);
         Assert.Contains("Resume();", move);
     }
 

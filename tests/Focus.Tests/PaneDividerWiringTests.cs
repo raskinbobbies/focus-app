@@ -167,13 +167,13 @@ public class PaneDividerWiringTests
     {
         var strips = Read("ViewWindow.PaneStrips.cs");
         var items = Body(strips, "void AddSplitWithItems(");
-        Assert.Contains("if (!Settings.Current.SplitPanes || tab.IsEmail || moving.Count == 0) return;", items);
+        Assert.Contains("if (!Settings.Current.SplitPanes || moving.Count == 0) return;", items);
         Assert.Contains("PaneRules.SplitWith(layout, pane, w, h, staying)", items);
-        Assert.Contains("MenuRow($\"{name} with {what}\", ok,", items);
+        Assert.Contains("MenuRow(name, ok,", items);
         var split = Body(strips, "void SplitWithTabs(");
         Assert.Contains("if (_ws != ws || !Settings.Current.SplitPanes) return;", split);
         Assert.Contains("SplitTree.SplitPane(ws.Layout, ShownRules.PaneOf(ws.Layout, pane), dir);", split);
         Assert.Contains("MoveToPane(ws, moving, fresh);", split);
-        Assert.Contains("AddSplitWithItems(menu, ws, tab, tabs);", Body(Read("ViewWindow.xaml.cs"), "void TabMenu("));
+        Assert.Contains("AddSplitWithItems(split, ws, tab, tabs);", Body(Read("ViewWindow.xaml.cs"), "void TabMenu("));
     }
 }

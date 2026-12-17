@@ -42,4 +42,14 @@ public static partial class ActiveTaskDisplay
     /// True when the floating pill should show the compact timer chip.
     public static bool ShowPillChip(ActiveTaskSnapshot? active) =>
         active is { Mode: ActiveTaskMode.Running or ActiveTaskMode.Ended };
+
+    /// Hover tooltip for the inline TopRow timer badge: status + task title, plus optional next-step note.
+    public static string FormatBadgeTooltip(ActiveTaskSnapshot active)
+    {
+        var status = active.Mode == ActiveTaskMode.Ended ? "Time's up" : "Time left";
+        var header = string.IsNullOrWhiteSpace(active.Title) ? status : $"{status}: {active.Title}";
+        return string.IsNullOrWhiteSpace(active.NextStep)
+            ? header
+            : $"{header}\nNext: {active.NextStep}";
+    }
 }

@@ -60,7 +60,7 @@ partial class ViewWindow
         // An unfocused pane with tabs and no shown tab (after a restart: PaneShown isn't saved) shows its first one.
         if (_ws is { } ws && ShownLayout() is Split layout)
             ShownRules.FillUnshown(layout, ws.FocusedPane, ws.PaneShown, ws.Tabs, t => t.PaneId,
-                t => !t.IsEmail && !IsPopped(t) && t is not WindowTab { Released: true });
+                t => !IsPopped(t) && t is not WindowTab { Released: true });
         SyncPaneStrips();
         PositionActiveWindow();
     }
@@ -280,22 +280,20 @@ partial class ViewWindow
         return true;
     }
 
-    /// The tab menu's Split right / Split down with this tab: the tab (or the selection) splits its pane and moves
+    /// The tab menu's Split right / Split down (under Split ▸): the tab (or the selection) splits its pane and moves
     /// into the new one. Greyed where PaneRules.SplitWith says no, with the reason as its tooltip.
-    void AddSplitWithItems(ContextMenu menu, Workspace ws, TabBase tab, IReadOnlyList<TabBase> tabs)
+    void AddSplitWithItems(ItemsControl menu, Workspace ws, TabBase tab, IReadOnlyList<TabBase> tabs)
     {
-        var moving = tabs.Where(t => !t.IsEmail && ws.Tabs.Contains(t)).ToList();
-        if (!Settings.Current.SplitPanes || tab.IsEmail || moving.Count == 0) return;
+        var moving = tabs.Where(ws.Tabs.Contains).ToList();
+        if (!Settings.Current.SplitPanes || moving.Count == 0) return;
         var layout = ShownLayout();
         var pane = ShownRules.PaneOf(layout, tab.PaneId);
         var (w, h) = _strips.TryGetValue(pane, out var s) ? (s.Frame.ActualWidth, s.Frame.ActualHeight) : (Host.ActualWidth, Host.ActualHeight);
-        // Email items don't keep a pane from emptying (review-276 low).
-        var staying = ws.Tabs.Count(t => !t.IsEmail && !moving.Contains(t) && ShownRules.PaneOf(layout, t.PaneId) == pane);
+        var staying = ws.Tabs.Count(t => !moving.Contains(t) && ShownRules.PaneOf(layout, t.PaneId) == pane);
         var (right, down) = PaneRules.SplitWith(layout, pane, w, h, staying);
-        var what = moving.Count == 1 ? "this tab" : "these tabs";
         foreach (var (name, dir, ok) in new[] { ("Split right", SplitDir.Horizontal, right), ("Split down", SplitDir.Vertical, down) })
         {
-            var item = MenuRow($"{name} with {what}", ok, () => Dispatcher.BeginInvoke(() => SplitWithTabs(ws, moving, pane, dir)));
+            var item = MenuRow(name, ok, () => Dispatcher.BeginInvoke(() => SplitWithTabs(ws, moving, pane, dir)));
             if (!ok)
             {
                 item.ToolTip = staying == 0 ? "Another tab has to stay in this pane" : "There isn't room to split this pane";
@@ -309,7 +307,7 @@ partial class ViewWindow
     void SplitWithTabs(Workspace ws, IReadOnlyList<TabBase> tabs, Guid pane, SplitDir dir)
     {
         if (_ws != ws || !Settings.Current.SplitPanes) return;
-        var moving = tabs.Where(t => !t.IsEmail && ws.Tabs.Contains(t)).ToList();
+        var moving = tabs.Where(ws.Tabs.Contains).ToList();
         if (moving.Count == 0) return;
         var (tree, fresh) = SplitTree.SplitPane(ws.Layout, ShownRules.PaneOf(ws.Layout, pane), dir);
         if (fresh == Guid.Empty) return;

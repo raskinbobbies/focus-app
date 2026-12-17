@@ -34,7 +34,7 @@ public class FloatingEmailTests
         Assert.True(poppedBlock > 0 && poppedBlock < select, "ShowAdded must handle popped-out tabs before Select");
         var poppedSlice = body[poppedBlock..select];
         Assert.Contains("tab.PopHidden = false;", poppedSlice);
-        Assert.Contains("Emails.Shown = true", poppedSlice);
+        Assert.DoesNotContain("Emails.Shown", poppedSlice);
         Assert.Contains("PlacePopped(tab, ContentRect());", poppedSlice);
         Assert.Contains("ShowPopped(tab, front: true);", poppedSlice);
         Assert.Contains("UpdateEmpty();", poppedSlice);
@@ -107,7 +107,7 @@ public class FloatingEmailTests
         var vw = SourceText.Read("ViewWindow.xaml.cs");
         var showTab = SourceText.Body(vw, "void IViewHost.ShowTab(");
         Assert.Contains("if (tab is WindowTab { PoppedOut: true } popped)", showTab);
-        Assert.Contains("Emails.Shown = true", showTab);
+        Assert.DoesNotContain("Emails.Shown", showTab);
         Assert.Contains("ExposePoppedPopup(popped);", showTab);
         Assert.DoesNotContain("TogglePoppedVisible", showTab);
         Assert.DoesNotContain("HidePoppedPopup", showTab);
@@ -117,10 +117,12 @@ public class FloatingEmailTests
     }
 
     [Fact]
-    public void EmailPanel_click_and_keyboard_guards_prevent_double_toggle_and_arrow_unhide()
+    public void TabBar_accepts_emails_and_guards_floating_email_clicks_against_double_toggle_and_arrow_unhide()
     {
-        var panel = SourceText.Read("EmailPanel.xaml.cs");
-        Assert.Contains("protected override bool DeferClickOnly(TabBase tab) => tab is WindowTab { PoppedOut: true };", panel);
+        var tabBar = SourceText.Read("TabBar.xaml.cs");
+        Assert.Contains("protected override bool Accepts(TabBase tab) => _inPane?.Invoke(tab) ?? tab.Area == Area;", tabBar);
+        Assert.DoesNotContain("!tab.IsEmail", tabBar);
+        Assert.Contains("protected override bool DeferClickOnly(TabBase tab) => tab is WindowTab { PoppedOut: true, IsEmail: true };", tabBar);
 
         var listBase = SourceText.Read("TabListBase.cs");
         Assert.Contains("list.SelectedItem is TabBase t && !DeferClickOnly(t)", listBase);
@@ -130,19 +132,23 @@ public class FloatingEmailTests
         Assert.Contains("list.Items.Contains(tab) && !DeferClickOnly(tab)", listBase);
 
         var wireList = SourceText.Body(SourceText.Read("ViewWindow.xaml.cs"), "void WireList(TabListBase list)");
-        Assert.Contains("if (list == Emails && _ws != null && !IsPopped(t)) ShownRules.EmailPicked(_ws, t);", wireList);
-        Assert.Contains("if (list == Emails && t is WindowTab { PoppedOut: true } popped)", wireList);
+        Assert.Contains("if (t is WindowTab { PoppedOut: true, IsEmail: true } popped)", wireList);
         Assert.Contains("TogglePoppedVisible(popped);", wireList);
+
+        // Emails still default to floating popups (non-admin).
+        Assert.True(PopOutRule.ShouldFloatByDefault(isEmail: true, admin: false));
+        Assert.False(PopOutRule.ShouldFloatByDefault(isEmail: true, admin: true));
+        Assert.False(PopOutRule.ShouldFloatByDefault(isEmail: false, admin: false));
     }
 
     [Fact]
-    public void TabMenu_offers_hide_or_show_popup_above_pop_back_in_for_emails_and_apps()
+    public void TabMenu_offers_hide_or_show_popup_above_dock_in_view_for_emails_and_apps()
     {
         var menu = SourceText.Body(SourceText.Read("ViewWindow.xaml.cs"), "void TabMenu(");
         Assert.Contains("if (tabs.Count == 1 && tab is WindowTab app)", menu);
         var vis = menu.IndexOf("Header = IsPopupVisible(app) ? \"Hide popup\" : \"Show popup\"", StringComparison.Ordinal);
-        var popBackIn = menu.IndexOf("Header = app.PoppedOut ? \"Pop back in\" : \"Pop out\"", StringComparison.Ordinal);
-        Assert.True(vis > 0 && popBackIn > vis, "Hide/Show popup must appear right above Pop back in");
+        var dock = menu.IndexOf("Header = app.PoppedOut ? \"Dock in view\" : \"Float as popup\"", StringComparison.Ordinal);
+        Assert.True(vis > 0 && dock > vis, "Hide/Show popup must appear right above Dock in view");
         Assert.Contains("TogglePoppedVisible(app);", menu);
     }
 

@@ -197,14 +197,14 @@ public partial class ViewWindow
         return p.X >= 0 && p.Y >= 0 && p.X < e.ActualWidth && p.Y < e.ActualHeight;
     }
 
-    /// Empty space in the top row: nothing under the pointer that takes clicks (the pill, a tab, a
-    /// button, the rename box). The tab strip's own background counts as empty.
+    /// Empty space in the top row: nothing under the pointer that takes clicks or tooltips (the pill, the
+    /// active task timer badge, a tab, a button, the rename box). The tab strip's own background counts as empty.
     bool IsCaption(int x, int y)
     {
         if (!Contains(TopRow, x, y)) return false;
         var hit = TopRow.InputHitTest(TopRow.PointFromScreen(new Point(x, y))) as DependencyObject;
         for (var d = hit; d != null && d != TopRow; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
-            if (d is ButtonBase or TextBoxBase or ListBoxItem or Thumb or ScrollBar) return false;
+            if (d is ButtonBase or TextBoxBase or ListBoxItem or Thumb or ScrollBar || ReferenceEquals(d, TaskTimerBadge)) return false;
         return true;
     }
 

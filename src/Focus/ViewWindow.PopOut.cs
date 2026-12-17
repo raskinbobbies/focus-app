@@ -245,7 +245,7 @@ public partial class ViewWindow
         _reselecting = true;
         try
         {
-            foreach (var list in new TabListBase[] { _top, _left, _bottom, Emails })
+            foreach (var list in Bars)
                 list.Select(_active != null && list == ListFor(_active) ? _active : null);
         }
         finally { _reselecting = false; }

@@ -10,5 +10,5 @@ static partial class CloseAsk
 
     // The gated start time, never the one for give-backs.
     static readonly CloseCalls Calls = new(Native.GetPid, HandsOff.LookPid, Native.GetProcessStartTime,
-        h => PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero));
+        h => PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero), OfficeDocs.TryCloseWorkbookAsync);
 }

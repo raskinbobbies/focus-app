@@ -15,6 +15,7 @@ namespace FocusApp
     sealed class WindowTab
     {
         public IntPtr Hwnd = 1;
+        public string Process = "";
         public FakeSaved Saved = new();
         public bool Given, Released; // Released alone never counts: the real GivenBack covers it, and more
         public bool GivenBack => CloseAsk.Called("given back?", () => Given);
@@ -25,6 +26,7 @@ namespace FocusApp
         const uint WM_CLOSE = 0; // a guard only: CloseAsk.Calls.cs defines its own, so the two can't build together
         internal static readonly List<string> Log = [];
         internal static (string Call, Action Act)? During;
+        internal static Func<IntPtr, Task<bool>> ExcelClose = _ => Task.FromResult(false);
 
         internal static T Called<T>(string call, Func<T> answer)
         {
@@ -36,7 +38,8 @@ namespace FocusApp
         // Every window has the same pid and start time, as two windows of one app do: only the log shows a wrong handle.
         static readonly CloseCalls Calls = new(h => Called($"pid {h}", () => 50u),
             (pid, held, age) => Called($"name {pid} {held} {age}", () => ZSeen.Fine),
-            pid => Called($"start {pid}", () => 7L), h => Log.Add($"post {h}"));
+            pid => Called($"start {pid}", () => 7L), h => Log.Add($"post {h}"),
+            h => Called($"excel {h}", () => ExcelClose(h)));
     }
 }
 
@@ -55,6 +58,7 @@ namespace Focus.Tests
         {
             CloseAsk.Log.Clear();
             CloseAsk.During = null;
+            CloseAsk.ExcelClose = _ => Task.FromResult(false);
         }
 
         static string Log => string.Join(",", CloseAsk.Log);
@@ -128,6 +132,120 @@ namespace Focus.Tests
         {
             _inView = false;
             Refused(NotInView, "given back?,in view?");
+        }
+
+        [Theory]
+        [InlineData("EXCEL")]
+        [InlineData("excel")]
+        public void ExcelTabTriesSingleWorkbookCloseFirstAndSkipsWmCloseWhenHandled(string process)
+        {
+            _tab.Process = process;
+            CloseAsk.ExcelClose = _ => Task.FromResult(true);
+            Assert.Equal(Asked, Run());
+            Assert.Equal(Checks + ",mark,excel 1", Log);
+        }
+
+        [Fact]
+        public void ExcelTabFallsBackToWmCloseWhenSingleWorkbookCloseReturnsFalse()
+        {
+            _tab.Process = "EXCEL";
+            CloseAsk.ExcelClose = _ => Task.FromResult(false);
+            Assert.Equal(Asked, Run());
+            Assert.Equal(Checks + ",mark,excel 1,post 1", Log);
+        }
+
+        [Fact]
+        public void ExcelTabFallsBackToWmCloseWhenSingleWorkbookCloseFaults()
+        {
+            _tab.Process = "EXCEL";
+            CloseAsk.ExcelClose = _ => Task.FromException<bool>(new InvalidOperationException("com error"));
+            Assert.Equal(Asked, Run());
+            Assert.Equal(Checks + ",mark,excel 1,post 1", Log);
+        }
+
+        [Fact]
+        public void ExcelTabFallsBackToWmCloseWhenSingleWorkbookCloseThrowsSynchronously()
+        {
+            _tab.Process = "EXCEL";
+            CloseAsk.ExcelClose = _ => throw new InvalidOperationException("sync error");
+            Assert.Equal(Asked, Run());
+            Assert.Equal(Checks + ",mark,excel 1,post 1", Log);
+        }
+
+        [Theory]
+        [InlineData("notepad")]
+        [InlineData("WINWORD")]
+        [InlineData("")]
+        public void NonExcelTabNeverInvokesExcelCloseAndUsesWmClose(string process)
+        {
+            _tab.Process = process;
+            CloseAsk.ExcelClose = _ => Task.FromResult(true);
+            Assert.Equal(Asked, Run());
+            Assert.Equal(Checks + ",mark,post 1", Log);
+        }
+
+        [Fact]
+        public void RefusedExcelTabNeverInvokesExcelCloseOrWmClose()
+        {
+            _tab.Process = "EXCEL";
+            _tab.Given = true;
+            CloseAsk.ExcelClose = _ => Task.FromResult(true);
+            Refused(GivenBack, "given back?");
+        }
+
+        [Fact]
+        public void CheckOnExcelTabNeverInvokesExcelCloseOrWmClose()
+        {
+            _tab.Process = "EXCEL";
+            CloseAsk.ExcelClose = _ => Task.FromResult(true);
+            Assert.Equal(Ready, CloseAsk.Check(_tab, InView));
+            Assert.Equal(Checks, Log);
+        }
+
+        [Fact]
+        public async Task AsyncExcelCloseDoesNotPostWhenHandled()
+        {
+            _tab.Process = "EXCEL";
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            CloseAsk.ExcelClose = _ => tcs.Task;
+            Assert.Equal(Asked, Run());
+            Assert.Equal(Checks + ",mark,excel 1", Log);
+            tcs.SetResult(true);
+            await Task.Delay(50);
+            Assert.Equal(Checks + ",mark,excel 1", Log);
+        }
+
+        [Fact]
+        public async Task AsyncExcelCloseFallsBackToWmCloseAfterRecheckWhenUnhandled()
+        {
+            _tab.Process = "EXCEL";
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            CloseAsk.ExcelClose = _ => tcs.Task;
+            Assert.Equal(Asked, Run());
+            Assert.Equal(Checks + ",mark,excel 1", Log);
+
+            // Wait for the fallback Post to happen after tcs returns false.
+            tcs.SetResult(false);
+            var deadline = Environment.TickCount64 + 2000;
+            while (!CloseAsk.Log.Contains("post 1") && Environment.TickCount64 < deadline)
+                await Task.Delay(10);
+            Assert.Equal(Checks + ",mark,excel 1," + Checks + ",post 1", Log);
+        }
+
+        [Fact]
+        public async Task AsyncExcelCloseSkipsFallbackWmCloseIfTabWasGivenBackMeanwhile()
+        {
+            _tab.Process = "EXCEL";
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            CloseAsk.ExcelClose = _ => tcs.Task;
+            Assert.Equal(Asked, Run());
+            _tab.Given = true;
+            tcs.SetResult(false);
+            var deadline = Environment.TickCount64 + 2000;
+            while (CloseAsk.Log.Count == Checks.Split(',').Length + 2 && Environment.TickCount64 < deadline)
+                await Task.Delay(10);
+            await Task.Delay(30);
+            Assert.Equal(Checks + ",mark,excel 1,given back?", Log);
         }
     }
 }

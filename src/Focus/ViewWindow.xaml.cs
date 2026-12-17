@@ -23,11 +23,9 @@ public partial class ViewWindow : Window, IViewHost
 {
     readonly ViewManager _views;
     ObservableCollection<Workspace> _workspaces => _views.Views;
-    // App/web tabs of this view, in its three tab areas (Decision 1): top strip, left sidebar, bottom strip.
+    // App, email and web tabs of this view, in its three tab areas (Decision 1): top strip, left sidebar, bottom strip.
     readonly TabBar _top = new(TabArea.Top), _left = new(TabArea.Left), _bottom = new(TabArea.Bottom);
     TabBar[] Bars => [_top, _left, _bottom];
-    // The view's emails (Decision 1): an overlay over the content's right side (ViewWindow.MailPanel.cs).
-    readonly EmailPanel Emails = new();
     bool _leftShown;
     // The view on screen. Null while a popped-out window is being deleted or docked back, and while
     // the main window is hidden with no view left to show (every view popped out).
@@ -45,7 +43,7 @@ public partial class ViewWindow : Window, IViewHost
         Shared = shared;
         InitializeComponent();
         Theme.Track(this);
-        foreach (var list in new TabListBase[] { _top, _left, _bottom, Emails }) WireList(list);
+        foreach (var list in Bars) WireList(list);
         // A closed tab's pane (build plan 5): Open, or Remove from view.
         ClosedPane.OpenRequested += c => { if (_ws != null) _views.Reopen(_ws, c, start: true); };
         ClosedPane.RemoveRequested += c => { if (_ws?.Tabs.Contains(c) == true) CloseTab(_ws, c); };
@@ -57,9 +55,8 @@ public partial class ViewWindow : Window, IViewHost
         InitEdges(); // the shown app's resize edges are covered (ViewWindow.Edges.cs)
         InitPanes(); // one window per pane (ViewWindow.Panes.cs)
         InitPaneStrips(); // and a strip per pane (ViewWindow.PaneStrips.cs)
-        InitMailPanel(); // and so does the email panel (ViewWindow.MailPanel.cs)
         InitToast(); // and the toast, which floats over the content area (ViewWindow.ToastOverlay.cs)
-        InitTaskBar(); // active task bar in Row 1 (ViewWindow.TaskBar.cs)
+        InitTaskBar(); // active task timer badge + actions in TopRow (ViewWindow.TaskBar.cs)
         foreach (var bar in Bars) bar.ItemsChanged += UpdateAreas;
         foreach (var bar in Bars)
         {
@@ -96,34 +93,6 @@ public partial class ViewWindow : Window, IViewHost
             Pill.MouseLeave += (_, _) => wheel.Leave();
             Closed += (_, _) => { closed = true; wheel.Stop(); };
         }
-        // The view's Outlook emails (4a).
-        Emails.MailOpenRequested += m => { if (_ws != null) { _views.OpenMail(_ws, m); _views.EndShowAll(); } };
-        Emails.MailRemoveRequested += m => { if (_ws != null) _views.RemoveMail(_ws, m); };
-        Emails.MailMakeTaskRequested += m => { if (_ws != null) _ = _views.CreateTaskFromViewAsync(_ws, TaskCreateRules.FromMail(m)); };
-        Emails.MailRuleItems = MailRuleItems;
-        _views.CategoryWritesChanged += Emails.ShowCategoryNote;
-        Emails.SettingsAsked += () => SettingsWindow.Open(this, _views, SettingsIndex.EmailPage);
-        Closed += (_, _) => _views.CategoryWritesChanged -= Emails.ShowCategoryNote;
-        _views.MailChanged += MailChanged;
-        Closed += (_, _) => _views.MailChanged -= MailChanged;
-        // 4b: emails dragged from Outlook's list onto the panel or its button; new ones since you looked.
-        foreach (var target in new UIElement[] { Emails, EmailButton })
-        {
-            target.AllowDrop = true;
-            target.DragEnter += MailDragOver;
-            target.DragOver += MailDragOver;
-            target.Drop += MailDrop;
-        }
-        _views.NewMailChanged += NewMailChanged;
-        Closed += (_, _) => _views.NewMailChanged -= NewMailChanged;
-        _seenTimer.Tick += (_, _) => CheckSeen();
-        Closed += (_, _) => _seenTimer.Stop();
-        // The seen timer stops while the panel can't be seen; any of these may make it seeable again.
-        IsVisibleChanged += (_, _) => KickSeen();
-        StateChanged += (_, _) => KickSeen();
-        Emails.ShownChanged += KickSeen;
-        _views.ForegroundChanged += KickSeen;
-        Closed += (_, _) => _views.ForegroundChanged -= KickSeen;
         ShowStepOut();
     }
 
@@ -177,69 +146,6 @@ public partial class ViewWindow : Window, IViewHost
 
     const int WM_SYSCOMMAND = 0x0112, SC_MINIMIZE = 0xF020, WM_EXITSIZEMOVE = 0x0232, WM_SIZING = 0x0214;
     readonly SizingGuard _sizing = new();
-
-    void MailChanged(Workspace ws)
-    {
-        if (ws == _ws) Emails.SetMail(_views.MailOf(ws), _views.NewMailOf(ws));
-        ShowNewMail(); // the counts are of listed emails, so a new list can change them
-    }
-
-    void NewMailChanged(Workspace ws) => MailChanged(ws);
-
-    // New emails are seen once this view's panel has been on screen, with the view in front, for
-    // SeenTicks ticks in a row (2-3 s): a glance while passing through doesn't count.
-    readonly DispatcherTimer _seenTimer = new() { Interval = TimeSpan.FromSeconds(1) };
-    int _seenTicks;
-    const int SeenTicks = 3;
-
-    void CheckSeen()
-    {
-        if (_ws == null || _views.NewMailCount(_ws) == 0) { _seenTimer.Stop(); _seenTicks = 0; return; }
-        // Can't be seen: no ticking until that changes (KickSeen).
-        var front = Emails.Shown && IsVisible && WindowState != WindowState.Minimized ? _views.InFront(_ws) : false;
-        if (front == false) { _seenTimer.Stop(); _seenTicks = 0; return; }
-        if (front == null) { _seenTicks = 0; return; } // a name can't be read just now: start over at the next tick
-        if (++_seenTicks < SeenTicks) return;
-        _seenTicks = 0;
-        _views.SeenMail(_ws);
-    }
-
-    void KickSeen(IntPtr _) => KickSeen();
-    void KickSeen()
-    {
-        if (!_seenTimer.IsEnabled && _ws != null && _views.NewMailCount(_ws) > 0) _seenTimer.Start();
-    }
-
-    /// The email button's count of this view's new emails, and the pill's dot for other views' ones.
-    void ShowNewMail()
-    {
-        var n = _ws == null ? 0 : _views.NewMailCount(_ws);
-        if (n > 0) _seenTimer.Start();
-        EmailBadge.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmailBadgeText.Text = n > 9 ? "9+" : n.ToString();
-        EmailButton.ToolTip = n > 0 ? $"Show or hide the email panel ({n} new)" : "Show or hide the email panel";
-        AutomationProperties.SetName(EmailButton, n > 0 ? $"Email panel, {n} new" : "Email panel"); // the Grid inside says nothing
-        var elsewhere = _views.NewMailElsewhere(_ws);
-        PillNew.Visibility = elsewhere ? Visibility.Visible : Visibility.Collapsed;
-        PillNew.ToolTip = elsewhere ? "Another view has new emails" : null;
-    }
-
-    // An Outlook drag: Link (or Copy), never Move, so Outlook never moves or deletes what you dragged.
-    void MailDragOver(object sender, DragEventArgs e)
-    {
-        e.Effects = _ws == null || !ViewManager.IsOutlookDrag(e.Data) ? DragDropEffects.None
-            : (e.AllowedEffects & DragDropEffects.Link) != 0 ? DragDropEffects.Link
-            : e.AllowedEffects & DragDropEffects.Copy;
-        e.Handled = true;
-    }
-
-    void MailDrop(object sender, DragEventArgs e)
-    {
-        MailDragOver(sender, e);
-        if (e.Effects == DragDropEffects.None || _ws == null) return;
-        MailShown("emails dropped on the email button", () => Emails.Shown = true); // show where they went
-        _views.DropMail(_ws, e.Data);
-    }
 
     /// An exception here would end Focus (during teardown or a display change, say): it is logged, once
     /// per message kind (WndProcFailures), and the message goes on to WPF and Windows as if not handled.
@@ -295,21 +201,17 @@ public partial class ViewWindow : Window, IViewHost
         NoteLeaving(_active);
         _ws = next;
         _active = null;
-        _seenTicks = 0; // the new view's panel starts its own count
         next.PropertyChanged += ViewPropertyChanged; // a rename from anywhere retitles the window
         next.Tabs.CollectionChanged += TabsChanged;
         Title = $"{next.Name} - Focus";
         Pill.DataContext = next;
         foreach (var bar in Bars) bar.Workspace = next;
         BuildPanes();
-        MailShown($"view switch to \"{next.Name}\": its saved state", () => Emails.Workspace = next);
-        Emails.SetMail(_views.MailOf(next), _views.NewMailOf(next)); // the last list at once, then a fresh one
-        ShowNewMail();
         _views.RefreshMail(next); // at most every 10 s per view, so flicking through views doesn't queue lists
-        var chromeBefore = (AddressBar.Visibility, TaskBar.Visibility);
+        var addressBefore = AddressBar.Visibility;
         AddressBar.Visibility = Visibility.Collapsed; // Activate shows it again for a web tab
         RefreshTaskBar();
-        if (chromeBefore != (AddressBar.Visibility, TaskBar.Visibility)) FlushChromeLayout();
+        if (addressBefore != AddressBar.Visibility) FlushChromeLayout();
         // Never a popped-out tab (Decision 19): those show as their own windows, below.
         var show = next.ActiveTab is { } a && next.Tabs.Contains(a) && !IsPopped(a) ? a : null;
         // No active tab (after a restart): the focused pane's first, so the saved focus and every pane's tab stay.
@@ -323,7 +225,7 @@ public partial class ViewWindow : Window, IViewHost
         InvalidatePreviews();
     }
 
-    /// What a tab list's clicks do: the three areas, the email panel and each pane's strip (ViewWindow.PaneStrips.cs).
+    /// What a tab list's clicks do: the three areas and each pane's strip (ViewWindow.PaneStrips.cs).
     void WireList(TabListBase list)
     {
         // A tab picked while every window is showing picks this view: Show all windows ends. Not while the pane
@@ -331,7 +233,6 @@ public partial class ViewWindow : Window, IViewHost
         list.Activated += t =>
         {
             if (_syncingStrips) return;
-            if (list == Emails && _ws != null && !IsPopped(t)) ShownRules.EmailPicked(_ws, t); // the focused pane (review M2)
             Activate(t);
             _views.EndShowAll();
         };
@@ -346,7 +247,7 @@ public partial class ViewWindow : Window, IViewHost
         {
             ClearPicks(); // a plain click picks just that tab, as it shows it
             _anchor = t;
-            if (list == Emails && t is WindowTab { PoppedOut: true } popped)
+            if (t is WindowTab { PoppedOut: true, IsEmail: true } popped)
             {
                 TogglePoppedVisible(popped);
                 _views.EndShowAll();
@@ -375,7 +276,6 @@ public partial class ViewWindow : Window, IViewHost
         _active = null;
         foreach (var bar in Bars) bar.Workspace = null;
         BuildPanes();
-        Emails.Workspace = null;
         Pill.DataContext = null;
         AddressBar.Visibility = Visibility.Collapsed;
         RefreshTaskBar();
@@ -542,7 +442,6 @@ public partial class ViewWindow : Window, IViewHost
     {
         if (tab is WindowTab { PoppedOut: true } popped)
         {
-            if (popped.IsEmail) MailShown("an email popup was shown", () => Emails.Shown = true);
             ExposePoppedPopup(popped);
             return;
         }
@@ -556,9 +455,9 @@ public partial class ViewWindow : Window, IViewHost
     // Set while ShowTab shows a tab with StrayRule.BehindCause: PositionActiveWindow takes no keyboard then.
     bool _noKeyboard;
 
-    // A dropped email is always visible: Select opens the email panel (floating emails open as popups without
-    // replacing _active). The host window comes up first (no placing of the previous tab), then the new tab is
-    // placed and foregrounded in one pass: no second PositionActiveWindow, no foreground bounce.
+    // Floating emails open as popups without replacing _active. The host window comes up first (no placing
+    // of the previous tab), then the new tab is placed and foregrounded in one pass: no second
+    // PositionActiveWindow, no foreground bounce.
     void IViewHost.ShowAdded(Workspace target, WindowTab tab, string cause)
     {
         if (target != _ws) SwitchTo(target, cause);
@@ -568,7 +467,6 @@ public partial class ViewWindow : Window, IViewHost
         if (tab.PoppedOut)
         {
             tab.PopHidden = false;
-            if (tab.IsEmail) MailShown("a floating email opened", () => Emails.Shown = true);
             PlacePopped(tab, ContentRect());
             ShowPopped(tab, front: true);
             UpdateEmpty();
@@ -676,10 +574,6 @@ public partial class ViewWindow : Window, IViewHost
             menu.Items.Add(item);
         }
         menu.Items.Add(new Separator());
-        // Controls batch C (owner Q3): this view's options, reachable without the right-click menu.
-        var thisView = new MenuItem { Header = "This view" };
-        AddViewOptions(thisView, _ws, withPark: false);
-        menu.Items.Add(thisView);
         var add = NewViewItem.Make();
         add.Click += (_, _) => NewView();
         menu.Items.Add(add);
@@ -722,9 +616,8 @@ public partial class ViewWindow : Window, IViewHost
         AddViewOptions(menu, ws, withPark: true);
     }
 
-    /// This view's options, in the right-click menu and the left-click menu's "This view ▸" submenu (one builder, so
-    /// they stay the same): Rename, Colour ▸ palette, Show app title bars, Split right/down, [Park view,] Close view.
-    /// Park stays in the right-click menu only (owner Q3).
+    /// This view's options, in the pill's right-click menu: Rename, Colour ▸ palette, Show app title bars,
+    /// Split right/down, [Park view,] Close view.
     void AddViewOptions(ItemsControl menu, Workspace ws, bool withPark)
     {
         var rename = new MenuItem { Header = "Rename", InputGestureText = "F2" };
@@ -949,21 +842,15 @@ public partial class ViewWindow : Window, IViewHost
 
     // ───────────── Tabs ─────────────
 
-    /// Show a tab, selecting it in whichever list holds it. Showing an email opens the panel;
-    /// remember is false when Focus picked the email (view switch, a tab closed), so the view's
-    /// saved panel state is kept. cause: for debug.log (NoteShown).
+    /// Show a tab, selecting it in whichever bar holds it. cause: for debug.log (NoteShown).
     void Select(TabBase? t, bool remember = true, string cause = "Focus")
     {
         if (t == null) return;
         if (t is WindowTab { PoppedOut: true } popped)
         {
-            if (popped.IsEmail && remember) MailShown("an email tab was shown", () => Emails.Shown = true);
-            else if (popped.IsEmail) MailShown("an email tab was shown by Focus", Emails.Reveal);
             ExposePoppedPopup(popped);
             return;
         }
-        if (t.IsEmail && remember) MailShown("an email tab was shown", () => Emails.Shown = true);
-        else if (t.IsEmail) MailShown("an email tab was shown by Focus", Emails.Reveal);
         var outer = _selectCause;
         _selectCause = cause;
         try { ListFor(t).Select(t); }
@@ -971,7 +858,7 @@ public partial class ViewWindow : Window, IViewHost
     }
 
     TabBar BarFor(TabArea area) => area switch { TabArea.Left => _left, TabArea.Bottom => _bottom, _ => _top };
-    TabListBase ListFor(TabBase t) => t.IsEmail ? Emails : BarFor(t.Area);
+    TabBar ListFor(TabBase t) => BarFor(t.Area);
 
     /// The app and web tabs as the areas show them: top, left (by group), then bottom. In a split view, as the pane
     /// strips show them, pane by pane, so a selection and its Shift+click range run across the strips.
@@ -1022,7 +909,7 @@ public partial class ViewWindow : Window, IViewHost
     /// Ctrl+click toggles the tab; Shift+click picks from the anchor to it (Ctrl+Shift adds that range).
     void Pick(TabBase tab, ModifierKeys mods)
     {
-        if (_ws is not { } ws || tab.IsEmail || !ws.Tabs.Contains(tab)) return;
+        if (_ws is not { } ws || !ws.Tabs.Contains(tab)) return;
         if (!mods.HasFlag(ModifierKeys.Shift))
         {
             SetPicked(tab, !tab.IsPicked);
@@ -1127,8 +1014,8 @@ public partial class ViewWindow : Window, IViewHost
     /// Move to does; a drag onto an area can call it too. A shown tab stays shown, now in its new area.
     public void MoveTab(TabBase tab, TabArea area, int index = int.MaxValue)
     {
-        if (_ws is not { } ws || tab.IsEmail || !ws.Tabs.Contains(tab)) return;
-        var others = ws.Tabs.Where(t => !t.IsEmail && t.Area == area && t != tab).ToList();
+        if (_ws is not { } ws || !ws.Tabs.Contains(tab)) return;
+        var others = ws.Tabs.Where(t => t.Area == area && t != tab).ToList();
         var from = ws.Tabs.IndexOf(tab);
         // In the view's list: before the tab it lands in front of, or just after the area's last tab.
         var to = index < others.Count ? ws.Tabs.IndexOf(others[Math.Max(index, 0)])
@@ -1149,19 +1036,16 @@ public partial class ViewWindow : Window, IViewHost
 
     static string TabLabel(TabBase t) => t is WindowTab w ? $"0x{w.Hwnd.ToInt64():X} [{w.Process}]" : t.GetType().Name;
 
-    /// The tab to show after gone (at source index idx) went away: the next one in its own list (its
-    /// area, or the email panel), else the next one of the same kind, else any. Only tabs of gone's own pane: a
-    /// neighbour never comes from another pane (ShownRules.SamePane; one pane holds every tab). pane: the pane gone was
-    /// in, when its own pane id changed as it left (moved to another view).
+    /// The tab to show after gone (at source index idx) went away: the next one in its own area,
+    /// else any in the same pane. Only tabs of gone's own pane: a neighbour never comes from another
+    /// pane (ShownRules.SamePane; one pane holds every tab). pane: the pane gone was in, when its own
+    /// pane id changed as it left (moved to another view).
     static TabBase? Neighbor(Workspace ws, int idx, TabBase gone, Guid? pane = null)
     {
         bool Here(TabBase t) => !IsPopped(t) && ShownRules.SamePane(ShownRules.LayoutOf(ws), t.PaneId, pane ?? gone.PaneId); // a popped-out tab never takes the content area
-        bool Kind(TabBase t) => t.IsEmail == gone.IsEmail && Here(t);
-        bool Same(TabBase t) => Kind(t) && (gone.IsEmail || t.Area == gone.Area);
+        bool Same(TabBase t) => Here(t) && t.Area == gone.Area;
         return ws.Tabs.Skip(idx).FirstOrDefault(Same) ?? ws.Tabs.LastOrDefault(Same)
-            ?? ws.Tabs.Skip(idx).FirstOrDefault(Kind) ?? ws.Tabs.LastOrDefault(Kind)
-            // In a split view an app or web tab's place never goes to an email item (review-292 S1).
-            ?? ws.Tabs.FirstOrDefault(t => Here(t) && (gone.IsEmail || !t.IsEmail || ShownRules.LayoutOf(ws) is Pane));
+            ?? ws.Tabs.Skip(idx).FirstOrDefault(Here) ?? ws.Tabs.LastOrDefault(Here);
     }
 
     /// t is the shown tab of a pane of the view this window shows (the focused pane's is _active). One pane: t == _active.
@@ -1207,8 +1091,8 @@ public partial class ViewWindow : Window, IViewHost
         _active = tab;
         if (_ws != null) _ws.ActiveTab = tab;
         NoteShown(was, tab);
-        // Only one item is selected across the tab list and the email panel.
-        foreach (var list in new TabListBase[] { _top, _left, _bottom, Emails })
+        // Only one item is selected across the tab bars.
+        foreach (var list in Bars)
             if (list != ListFor(tab)) list.Select(null);
 
         switch (tab)
@@ -1277,13 +1161,42 @@ public partial class ViewWindow : Window, IViewHost
                 tab.Url = core.Source;
                 tab.HostWindow?.WebSourceChanged(tab);
             };
-            // Links that open a new window become a new tab in the same view: http(s) only. Anything else
-            // (javascript:, file:, data:, a custom protocol, a blank popup) is dropped, never given a tab.
+            // Links that open a new window become a new tab in the same view: http(s) only, except safe
+            // Microsoft Office protocol URIs (ms-excel:, ms-word:, ms-powerpoint:) which launch their desktop
+            // app and arm NewWindowTracker so the document joins this view. Anything else is dropped.
             core.NewWindowRequested += (_, a) =>
             {
                 a.Handled = true;
-                if (SafeLinks.IsWebUrl(a.Uri)) tab.HostWindow?.OpenWebTab(a.Uri, tab);
-                else Store.Log($"web page: new window refused (not http/https: {a.Uri.Split(':')[0]})");
+                if (SafeLinks.IsWebUrl(a.Uri))
+                {
+                    if (a.IsUserInitiated) tab.HostWindow?.NoteWebLaunch(tab, SafeLinks.IsSharePointUrl(a.Uri));
+                    tab.HostWindow?.OpenWebTab(a.Uri, tab);
+                }
+                else if (SafeLinks.IsOfficeProtocolUrl(a.Uri))
+                {
+                    tab.HostWindow?.LaunchOfficeProtocol(a.Uri, tab);
+                }
+                else Store.Log($"web page: new window refused (not http/https or Office protocol: {a.Uri.Split(':')[0]})");
+            };
+            core.NavigationStarting += (_, a) =>
+            {
+                if (SafeLinks.IsOfficeProtocolUrl(a.Uri))
+                {
+                    a.Cancel = true;
+                    tab.HostWindow?.LaunchOfficeProtocol(a.Uri, tab);
+                }
+                else if (a.IsUserInitiated && SafeLinks.IsWebUrl(a.Uri))
+                {
+                    tab.HostWindow?.NoteWebLaunch(tab, SafeLinks.IsSharePointUrl(a.Uri));
+                }
+            };
+            core.FrameNavigationStarting += (_, a) =>
+            {
+                if (SafeLinks.IsOfficeProtocolUrl(a.Uri))
+                {
+                    a.Cancel = true;
+                    tab.HostWindow?.LaunchOfficeProtocol(a.Uri, tab);
+                }
             };
             core.ProcessFailed += (_, a) =>
             {
@@ -1422,8 +1335,37 @@ public partial class ViewWindow : Window, IViewHost
         _views.Save();
     }
 
-    /// Right-click on a tab: Move to ▸ an area, Move to view ▸ the other views (dot and name), then New
-    /// view (2g); Close. On a tab in the multi-select, each acts on every picked tab, in order.
+    /// Record a pending external-app launch claim on the active view when a built-in WebView2 tab navigates
+    /// or clicks a link, so NewWindowTracker knows this view launched any desktop window that appears.
+    void NoteWebLaunch(WebTab tab, bool officeLaunch)
+    {
+        var ws = _views.Views.FirstOrDefault(v => v.Tabs.Contains(tab)) ?? _ws;
+        if (ws == null || ws != _ws || !IsVisible || WindowState == WindowState.Minimized) return;
+        _views.NoteWebLaunch(ws, tab, officeLaunch);
+    }
+
+    /// Launch a validated Office protocol URI (ms-excel:, ms-word:, ms-powerpoint:) from a built-in WebView2
+    /// tab and immediately arm NewWindowTracker so the opened document joins the active view.
+    void LaunchOfficeProtocol(string uri, WebTab tab)
+    {
+        if (!SafeLinks.IsOfficeProtocolUrl(uri)) return;
+        var ws = _views.Views.FirstOrDefault(v => v.Tabs.Contains(tab)) ?? _ws;
+        if (ws == null || ws != _ws || !IsVisible || WindowState == WindowState.Minimized) return;
+        if (_active != tab && !ShownRules.ShownTabs(ws).Contains(tab)) return;
+        _views.NoteWebLaunch(ws, tab, officeLaunch: true);
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Store.Log($"web page: Office protocol launch failed ({uri.Split(':')[0]}): {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// Right-click on a tab: Move to view ▸, Split ▸ (or Tab bar ▸ when split panes are off), Float as popup / Dock
+    /// in view, Make this a task, Give window back / Close window, and More ▸ (sort rules and Hands off).
+    /// On a tab in the multi-select, each acts on every picked tab, in order.
     /// From the keyboard (Shift+F10 on a tab) the target is the tab itself, and the menu opens under it.
     void TabMenu(TabBase tab, FrameworkElement target)
     {
@@ -1434,20 +1376,6 @@ public partial class ViewWindow : Window, IViewHost
             PlacementTarget = target,
             Placement = target is ListBoxItem ? PlacementMode.Bottom : PlacementMode.MousePoint,
         };
-        // Move to ▸ Top · Left · Bottom: the tab's area within this view. A split view: Move to pane ▸ instead.
-        if (!tab.IsEmail && !PaneMoveItems(menu, ws, tabs))
-        {
-            var area = new MenuItem { Header = "Move to" };
-            foreach (var (a, name) in new[] { (TabArea.Top, "Top"), (TabArea.Left, "Left"), (TabArea.Bottom, "Bottom") })
-            {
-                // Several tabs: enabled unless they're all there already (then they'd only regroup at its end).
-                var all = tabs.All(t => t.Area == a);
-                var item = new MenuItem { Header = name, IsChecked = all, IsEnabled = !all };
-                item.Click += (_, _) => Dispatcher.BeginInvoke(() => MoveTabs(tabs, a));
-                area.Items.Add(item);
-            }
-            menu.Items.Add(area);
-        }
         var move = new MenuItem { Header = "Move to view" };
         // After the menu has closed: a move can auto-close this view and destroy this window.
         foreach (var v in _workspaces.Where(v => v != ws))
@@ -1467,8 +1395,35 @@ public partial class ViewWindow : Window, IViewHost
         });
         move.Items.Add(add);
         menu.Items.Add(move);
-        AddSplitWithItems(menu, ws, tab, tabs);
-        // Decision 19 + floating emails: Hide/Show popup and Pop out / Pop back in for any held app or email window.
+        // Split ▸ holds Split right/down plus Pane 1/2… (split view) or Tab bar ▸ (single pane).
+        // When SplitPanes is off in a single-pane view, show Tab bar ▸ directly instead of an empty Split submenu.
+        {
+            var split = new MenuItem { Header = "Split" };
+            AddSplitWithItems(split, ws, tab, tabs);
+            if (!PaneMoveItems(split, ws, tabs))
+            {
+                var bar = new MenuItem { Header = "Tab bar" };
+                foreach (var (a, name) in new[] { (TabArea.Top, "Top"), (TabArea.Left, "Left"), (TabArea.Bottom, "Bottom") })
+                {
+                    // Several tabs: enabled unless they're all there already (then they'd only regroup at its end).
+                    var all = tabs.All(t => t.Area == a);
+                    var item = new MenuItem { Header = name, IsChecked = all, IsEnabled = !all };
+                    item.Click += (_, _) => Dispatcher.BeginInvoke(() => MoveTabs(tabs, a));
+                    bar.Items.Add(item);
+                }
+                if (split.Items.Count > 0)
+                {
+                    split.Items.Add(new Separator());
+                    split.Items.Add(bar);
+                }
+                else
+                {
+                    menu.Items.Add(bar);
+                }
+            }
+            if (split.Items.Count > 0) menu.Items.Add(split);
+        }
+        // Decision 19 + floating emails: Hide/Show popup and Float as popup / Dock in view for any held app or email window.
         if (tabs.Count == 1 && tab is WindowTab app)
         {
             if (app.PoppedOut)
@@ -1482,7 +1437,7 @@ public partial class ViewWindow : Window, IViewHost
                 menu.Items.Add(vis);
             }
             var why = app.PoppedOut ? null : PopOutRule.Refusal(appWindow: true, app.IsEmail, app.GivenBack, app.Saved.ViaHelper);
-            var pop = new MenuItem { Header = app.PoppedOut ? "Pop back in" : "Pop out", IsEnabled = why == null, ToolTip = why };
+            var pop = new MenuItem { Header = app.PoppedOut ? "Dock in view" : "Float as popup", IsEnabled = why == null, ToolTip = why };
             ToolTipService.SetShowOnDisabled(pop, true);
             pop.Click += (_, _) => Dispatcher.BeginInvoke(() =>
             {
@@ -1492,9 +1447,6 @@ public partial class ViewWindow : Window, IViewHost
             });
             menu.Items.Add(pop);
         }
-        // Not for an admin window (it joins only by a drop on the helper's strip) or an app a rule can't name.
-        if (tabs.Count == 1 && tab is WindowTab { Released: false, IsEmail: false, Saved.ViaHelper: false } sorted && SortRules.CanRule(sorted.Process))
-            SortRuleItems(menu, ws, sorted);
         if (tabs.Count == 1 && Settings.Current.AllowTaskOpenViews)
         {
             var makeTask = new MenuItem { Header = "Make this a task" };
@@ -1514,15 +1466,23 @@ public partial class ViewWindow : Window, IViewHost
             kill.Click += (_, _) => Dispatcher.BeginInvoke(() => { if (_ws == ws && ws.Tabs.Contains(closable)) CloseWindow(closable); });
             menu.Items.Add(kill);
         }
-        // Decision 18: the app goes on the Hands off list, and its windows back to the desktop (GiveBackHandsOff).
-        // Its own group below a separator, away from Close; it applies at once and the toast's Undo takes it off.
+        // More ▸: sort rules (Decision 20) and Hands off (Decision 18), only shown when at least one child exists.
+        var more = new MenuItem { Header = "More" };
+        // Not for an admin window (it joins only by a drop on the helper's strip) or an app a rule can't name.
+        if (tabs.Count == 1 && tab is WindowTab { Released: false, IsEmail: false, Saved.ViaHelper: false } sorted && SortRules.CanRule(sorted.Process))
+            SortRuleItems(more, ws, sorted);
         if (tabs.Count == 1 && tab is WindowTab { Released: false } held && HandsOff.ExeName(held.Saved.Pid) is { } exe)
         {
-            menu.Items.Add(new Separator());
+            if (more.Items.Count > 0) more.Items.Add(new Separator());
             var off = new MenuItem { Header = new TextBlock { Text = $"Hands off {exe}" }, ToolTip = "Give its windows back and never touch this app again (Settings, Hands off)" };
             AutomationProperties.SetName(off, $"Hands off {exe}");
             off.Click += (_, _) => HandsOffApp(exe);
-            menu.Items.Add(off);
+            more.Items.Add(off);
+        }
+        if (more.Items.Count > 0)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(more);
         }
         menu.Closed += (_, _) => ClearPillFocusRing();
         menu.IsOpen = true;
@@ -1554,7 +1514,7 @@ public partial class ViewWindow : Window, IViewHost
 
     /// Decision 20: Always put … here ▸ what fits the tab (its app; its app's files from its folder), and Stop
     /// putting … here for each rule of this view that matches it.
-    void SortRuleItems(ContextMenu menu, Workspace ws, WindowTab t)
+    void SortRuleItems(ItemsControl menu, Workspace ws, WindowTab t)
     {
         var app = AppLabel(t);
         var rules = Settings.Current.SortRules;
@@ -1582,39 +1542,8 @@ public partial class ViewWindow : Window, IViewHost
         }
     }
 
-    /// Decision 20, the email panel's right-click: Always put mail from <sender> / from @<domain> here, and Stop
-    /// putting … here for each email rule of this view that matches the email.
-    async Task<IReadOnlyList<MenuItem>> MailRuleItems(OutlookMail m)
-    {
-        if (_ws is not { } ws) return [];
-        if (await _views.SenderOf(m) is not { } address || SortRules.DomainOf(address) is not { } domain || _ws != ws) return [];
-        var rules = Settings.Current.SortRules;
-        var items = new List<MenuItem>();
-        var offers = new List<SortRule> { new() { ViewId = ws.Id, Sender = address.Trim() } };
-        if (!SortRules.IsFreeMail(domain)) offers.Add(new() { ViewId = ws.Id, Sender = domain }); // not "everyone at gmail.com"
-        foreach (var rule in offers)
-        {
-            var text = MailText(rule);
-            var have = rules.Any(r => r.ViewId == ws.Id && SortRules.SameConditions(r, rule));
-            // Still offered while category changes are off (it only edits a setting), with the rules page's note.
-            var item = new MenuItem { Header = WithPausedNote($"Always put {text} here"), IsChecked = have, IsEnabled = !have };
-            AutomationProperties.SetName(item, $"Always put {text} here");
-            item.Click += (_, _) => _views.PutSortRule(rule, text);
-            items.Add(item);
-        }
-        foreach (var rule in SortRules.ForViewMail(rules, ws.Id, new MailSubject(address, m.Subject)))
-        {
-            var text = MailText(rule);
-            var stop = new MenuItem { Header = new TextBlock { Text = $"Stop putting {text} here" } };
-            AutomationProperties.SetName(stop, $"Stop putting {text} here");
-            stop.Click += (_, _) => _views.RemoveSortRule(rule, text);
-            items.Add(stop);
-        }
-        return items;
-    }
-
     /// A mail rule's text, with "Paused: …" under it while category changes are off (CategoryWriteRule.RulePaused):
-    /// the email panel's Always put … here and the rules page's rows.
+    /// the rules page's rows.
     internal static FrameworkElement WithPausedNote(string text, TextTrimming trimming = TextTrimming.None)
     {
         var line = new TextBlock { Text = text, TextTrimming = trimming };
@@ -1623,9 +1552,6 @@ public partial class ViewWindow : Window, IViewHost
         note.SetResourceReference(TextBlock.ForegroundProperty, "Muted"); // follows a theme or high-contrast change
         return new StackPanel { Children = { line, note } };
     }
-
-    /// "mail from bob@acme.com", as the menu and its toasts say it.
-    static string MailText(SortRule r) => SortRules.Describe(r, "") is var d && d.Length > 0 ? char.ToLowerInvariant(d[0]) + d[1..] : d;
 
     /// The app's name as Windows shows it ("Microsoft Excel"), else its exe name ("EXCEL").
     internal static string AppLabel(WindowTab t)
@@ -1836,11 +1762,6 @@ public partial class ViewWindow : Window, IViewHost
     /// Alt+Q in the tooltip only while Settings → Overview shortcut is on (the floating pill does the same).
     void OverviewButton_ToolTipOpening(object sender, ToolTipEventArgs e) =>
         OverviewButton.ToolTip = OverviewKeys.Tip(Settings.Current.OverviewShortcut);
-
-    void ToggleEmailPanel_Click(object sender, RoutedEventArgs e)
-    {
-        MailShown("email button", () => Emails.Shown = !Emails.Shown);
-    }
 
     // ───────────── App windows as tabs ─────────────
 
@@ -2819,9 +2740,8 @@ public partial class ViewWindow : Window, IViewHost
         else if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && _picked.Count > 0 && !_renaming
                  && Keyboard.FocusedElement is not TextBoxBase)
         { ClearPicks(); e.Handled = true; }
-        // F6: into the sidebar, then the email panel, then a toast, and back (each lives in its own window,
-        // outside this one's Tab order).
-        else if (e.Key == Key.F6 && Keyboard.Modifiers == ModifierKeys.None && (ToggleSideKeys() || FocusMail() || FocusToast())) e.Handled = true;
+        // F6: into the sidebar, then a toast, and back (each lives in its own window, outside this one's Tab order).
+        else if (e.Key == Key.F6 && Keyboard.Modifiers == ModifierKeys.None && (ToggleSideKeys() || FocusToast())) e.Handled = true;
         else if (ctrl && e.Key == Key.Tab)
         {
             SelectNext(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1);

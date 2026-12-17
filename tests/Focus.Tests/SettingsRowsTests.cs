@@ -44,7 +44,6 @@ public class SettingsRowsTests
         ("About: Rules", "New windows and new mail that go to a view by themselves. Make one from a tab's or an email's right-click menu: Always put … here."),
         ("About: Don't add automatically", "These apps never show the drop strip, never join a view on their own, and can't be picked in Add open window."),
         ("About: Drop strip position", "Where the strip appears while you drag a window. It moves on the next drag."),
-        ("About: Keep email panel open", "Off: the email panel hides by itself 2 seconds after the pointer leaves it. On: it stays until you hide it."),
         ("About: Let Focus change Outlook categories", "On: Focus adds a \"Focus: view name\" category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as tabs. You can't add emails to the email panel, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts."),
     ];
 
@@ -180,9 +179,9 @@ public class SettingsRowsTests
     {
         var page = Named("SplitPage");
         var line = page.Descendants(P + "TextBlock").Select(t => (string?)t.Attribute("Text")).OfType<string>().Single(t => t.Contains("Split right"));
-        // It names the menus that really hold the entries: the tab's, the view menu (left-click), the pill's right-click.
+        // It names the menus that really hold the entries: the tab's right-click menu and the pill's right-click menu.
         Assert.Contains("Split right with this tab", line);
-        Assert.Contains("view menu (click the view's name)", line);
+        Assert.DoesNotContain("under This view", line);
         Assert.Contains("right-click menu", line);
         Assert.Contains("Turning this off hides", line);
         var index = SettingsIndex.All.Single(r => r.Id == "SplitPanes");
@@ -208,7 +207,6 @@ public class SettingsRowsTests
         "Each view can still change this from its pill's right-click menu.",
         "On: a view saved with split panes shows one window in each pane. Off: it shows as one pane, and its split is kept for when you turn this on.",
         "Alt+Q shows all views at once. While on, Focus takes Alt+Q from every app (Office uses it for its Search box), except a Hands off app in front, and, once you have opened the overview, keeps a picture of each shown app about once a minute. The buttons open the overview either way.",
-        "Off: the email panel hides by itself 2 seconds after the pointer leaves it. On: it stays until you hide it.",
         "On: Focus adds a \"Focus: view name\" category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as tabs. You can't add emails to the email panel, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts.",
     ];
 
@@ -221,9 +219,9 @@ public class SettingsRowsTests
         foreach (var text in Before) Assert.Contains(text, shown);
         // The help texts a screen reader reads are still there too.
         var help = Body().Select(e => (string?)e.Attribute(Help)).OfType<string>().ToHashSet();
-        foreach (var n in new[] { "Startup", "Overlay", "OverlayFullScreen", "SavePower", "TitleBars", "SplitPanes", "OverviewKey", "KeepMail", "OutlookCategories" })
+        foreach (var n in new[] { "Startup", "Overlay", "OverlayFullScreen", "SavePower", "TitleBars", "SplitPanes", "OverviewKey", "OutlookCategories" })
             Assert.Contains((string)Named(n).Attribute(Help)!, Before);
-        Assert.True(help.Count >= 9);
+        Assert.True(help.Count >= 8);
     }
 
     [Theory]

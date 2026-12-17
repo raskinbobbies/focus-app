@@ -171,8 +171,8 @@ public class TaskStep2bTests
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
 
         var viewDoc = XDocument.Parse(File.ReadAllText(Path.Combine(srcDir, "ViewWindow.xaml")));
-        var taskBar = viewDoc.Descendants(p + "Border").Single(e => (string?)e.Attribute(x + "Name") == "TaskBar");
-        var noteBtn = taskBar.Descendants(p + "Button").Single(e => (string?)e.Attribute(x + "Name") == "TaskNoteButton");
+        var taskActions = viewDoc.Descendants(p + "StackPanel").Single(e => (string?)e.Attribute(x + "Name") == "TaskActionsPanel");
+        var noteBtn = taskActions.Descendants(p + "Button").Single(e => (string?)e.Attribute(x + "Name") == "TaskNoteButton");
         Assert.Equal("Note", (string?)noteBtn.Attribute("Content"));
         Assert.Equal("TaskNote_Click", (string?)noteBtn.Attribute("Click"));
 

@@ -833,6 +833,7 @@ public sealed partial class ViewManager
         }
         catch (Exception ex) { Store.Log($"quit: save failed, giving windows back anyway: {ex}"); }
         StopOverlay(); // gone at once: nothing may be picked while the windows are given back
+        StopBridgeWatcher();
         StopTaskPipe();
         try { _updateCts.Cancel(); } catch { }
         _updateCts.Dispose();

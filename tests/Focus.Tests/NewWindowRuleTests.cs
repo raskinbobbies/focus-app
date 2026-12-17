@@ -114,4 +114,71 @@ public class NewWindowRuleTests
         Assert.False(Recent(null, T, T));
         Assert.False(Recent(HeldInFront(), T, T - HeldGraceMs - 1)); // no input lately
     }
+
+    [Theory]
+    [InlineData("EXCEL", true)]
+    [InlineData("excel.exe", true)]
+    [InlineData("WINWORD", true)]
+    [InlineData("POWERPNT", true)]
+    [InlineData("OUTLOOK", false)]
+    [InlineData("explorer", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Office_processes_are_recognised(string? process, bool expected) =>
+        Assert.Equal(expected, IsOfficeProcess(process));
+
+    [Fact]
+    public void Office_launch_from_browser_or_webview_gets_longer_grace_window()
+    {
+        var browserHeld = new Held("Work", "SharePoint - Brave", T - 10_000, Broken: false, ChainInFront: false, FromBrowser: true);
+        var excel = new Candidate("EXCEL", T, InputAt: T - 10_000, IsFocus: false, HeldProcess: false, IsForeground: true, Refusal: null);
+        Assert.True(Decide(excel, browserHeld).Join);
+        Assert.True(Recent(browserHeld, T, T - 10_000, "EXCEL"));
+
+        var webHeld = new Held("Work", "SharePoint", long.MaxValue, Broken: false, ChainInFront: false, OfficeLaunch: true, FromBrowser: true);
+        Assert.True(Decide(excel with { InputAt = T - OfficeLaunchGraceMs }, webHeld).Join);
+        Assert.False(Decide(excel with { InputAt = T - OfficeLaunchGraceMs - 1 }, webHeld).Join);
+    }
+
+    [Fact]
+    public void Non_office_app_from_browser_keeps_normal_grace_window()
+    {
+        var browserHeld = new Held("Work", "SharePoint - Brave", T - 5_000, Broken: false, ChainInFront: false, FromBrowser: true);
+        var explorer = Explorer() with { InputAt = T - 5_000 };
+        Assert.False(Decide(explorer, browserHeld).Join);
+        Assert.False(Recent(browserHeld, T, T - 5_000, "explorer"));
+    }
+
+    [Theory]
+    [InlineData("EXCEL")]
+    [InlineData("WINWORD")]
+    [InlineData("POWERPNT")]
+    public void Active_view_office_launch_beats_same_app_rule(string officeProcess)
+    {
+        // Another view already holds Excel/Word/PowerPoint (HeldProcess: true), yet the active view's
+        // browser or WebView2 tab launched this SharePoint file: it must join the active view.
+        var browserHeld = new Held("ActiveView", "SharePoint - Brave", long.MaxValue, Broken: false, ChainInFront: false, FromBrowser: true);
+        var webHeld = new Held("ActiveView", "SharePoint", long.MaxValue, Broken: false, ChainInFront: false, OfficeLaunch: true, FromBrowser: true);
+        var cand = new Candidate(officeProcess, T, InputAt: T - 8_000, IsFocus: false, HeldProcess: true, IsForeground: true, Refusal: null);
+
+        var fromBrowser = Decide(cand, browserHeld);
+        Assert.True(fromBrowser.Join);
+        Assert.Contains("ActiveView", fromBrowser.Reason);
+
+        var fromWeb = Decide(cand, webHeld);
+        Assert.True(fromWeb.Join);
+        Assert.Contains("ActiveView", fromWeb.Reason);
+    }
+
+    [Fact]
+    public void Same_app_rule_still_applies_to_non_browser_or_non_office_windows()
+    {
+        var t3Held = HeldInFront();
+        var excel = new Candidate("EXCEL", T, InputAt: T - 100, IsFocus: false, HeldProcess: true, IsForeground: true, Refusal: null);
+        Assert.False(Decide(excel, t3Held).Join);
+
+        var browserHeld = new Held("ActiveView", "Brave", long.MaxValue, Broken: false, ChainInFront: false, FromBrowser: true);
+        var explorer = Explorer() with { HeldProcess = true };
+        Assert.False(Decide(explorer, browserHeld).Join);
+    }
 }

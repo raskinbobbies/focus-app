@@ -7,7 +7,7 @@ using FocusApp.Tasks;
 
 namespace FocusApp;
 
-/// Slim 36 px active-task bar inside Row 1 of ViewWindow (Step 2a-2).
+/// Inline active-task timer badge and action buttons inside Row 0 (TopRow) of ViewWindow (Step 2a-2).
 public partial class ViewWindow
 {
     readonly DispatcherTimer _taskTimer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -46,20 +46,16 @@ public partial class ViewWindow
         if (!ActiveTaskDisplay.ShowBarInView(active, _ws))
         {
             _taskTimer.Stop();
-            TaskBar.Visibility = Visibility.Collapsed;
+            TaskTimerBadge.Visibility = Visibility.Collapsed;
+            TaskActionsPanel.Visibility = Visibility.Collapsed;
             return;
         }
 
-        TaskTitleText.Text = active!.Title;
-        TaskTitleText.ToolTip = active.Title;
-        var hasNext = !string.IsNullOrWhiteSpace(active.NextStep);
-        TaskNextSep.Visibility = hasNext ? Visibility.Visible : Visibility.Collapsed;
-        TaskNextStepText.Visibility = hasNext ? Visibility.Visible : Visibility.Collapsed;
-        TaskNextStepText.Text = hasNext ? active.NextStep : "";
-        TaskNextStepText.ToolTip = hasNext ? active.NextStep : null;
-        TaskKeepGoingButton.Visibility = active.Mode == ActiveTaskMode.Ended ? Visibility.Visible : Visibility.Collapsed;
+        TaskKeepGoingButton.Visibility = active!.Mode == ActiveTaskMode.Ended ? Visibility.Visible : Visibility.Collapsed;
         StyleTaskTimerBadge(active.Mode == ActiveTaskMode.Ended);
-        TaskBar.Visibility = Visibility.Visible;
+        TaskTimerBadge.ToolTip = ActiveTaskDisplay.FormatBadgeTooltip(active);
+        TaskTimerBadge.Visibility = Visibility.Visible;
+        TaskActionsPanel.Visibility = Visibility.Visible;
         UpdateTaskBarTimer();
 
         if (IsVisible && active.Mode == ActiveTaskMode.Running)
@@ -80,14 +76,13 @@ public partial class ViewWindow
         TaskTimerDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, ended ? "AccentFg" : "Accent");
         TaskTimerText.SetResourceReference(TextBlock.ForegroundProperty, ended ? "AccentFg" : "Fg");
         var label = ended ? "Time's up" : "Time left";
-        TaskTimerBadge.ToolTip = label;
         AutomationProperties.SetName(TaskTimerBadge, label);
     }
 
     void UpdateTaskBarTimer()
     {
         var active = _views.ActiveTask;
-        if (!IsVisible || TaskBar.Visibility != Visibility.Visible || !ActiveTaskDisplay.ShowBarInView(active, _ws))
+        if (!IsVisible || TaskTimerBadge.Visibility != Visibility.Visible || !ActiveTaskDisplay.ShowBarInView(active, _ws))
         {
             _taskTimer.Stop();
             return;

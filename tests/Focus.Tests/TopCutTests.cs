@@ -130,11 +130,25 @@ public class TopCutTests
     [InlineData("Chrome_WidgetWin_0", false, true)]
     [InlineData("chrome_widgetwin_1", false, false)]  // the class is matched exactly
     [InlineData("CabinetWClass", false, false)]       // Explorer keeps its crop
-    [InlineData("Qt51517QWindowIcon", false, false)]  // an app that set its mask once keeps its cut
+    [InlineData("Qt6121QWindowIcon", false, true)]    // Telegram Desktop (Qt 6): never cut (2026-12-18)
+    [InlineData("Qt51515QWindowIcon", false, true)]   // Qt 5 window icon class: never cut
     [InlineData("CabinetWClass", true, true)]         // an app that replaced Focus's crop in a row
     [InlineData("Chrome_WidgetWin_1", true, true)]
-    public void Chromium_windows_and_repeat_replacers_shape_themselves(string cls, bool replaced, bool shapes) =>
+    public void Chromium_Qt_windows_and_repeat_replacers_shape_themselves(string cls, bool replaced, bool shapes) =>
         Assert.Equal(shapes, TopCut.ShapesItself(cls, replaced));
+
+    [Theory]
+    [InlineData("Qt6121QWindowIcon", true)]
+    [InlineData("Qt51515QWindowIcon", true)]
+    [InlineData("Notepad", false)]
+    [InlineData("XLMAIN", false)]
+    [InlineData("QtQWindowIcon", false)]
+    [InlineData("Qt6abcQWindowIcon", false)]
+    public void Only_Qt_digit_QWindowIcon_classes_match_IsQtWindow(string cls, bool expected)
+    {
+        Assert.Equal(expected, TopCut.IsQtWindow(cls));
+        Assert.Equal(expected, TopCut.ShapesItself(cls, replacesCrop: false));
+    }
 
     [Fact]
     public void A_system_framed_Electron_window_is_never_cut() // owner, fractal-k: Stremio's cut-off top over its pane's strip

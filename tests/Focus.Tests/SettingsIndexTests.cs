@@ -123,7 +123,6 @@ public class SettingsIndexTests
     [InlineData("admin", "HelperState")]
     [InlineData("elevated", "HelperState")]
     [InlineData("outlook", "OutlookCategories")]
-    [InlineData("outlook", "KeepMail")]
     public void Each_listed_keyword_finds_its_setting(string word, string id) => Assert.Contains(id, Ids(word));
 
     [Theory]
@@ -131,7 +130,7 @@ public class SettingsIndexTests
     [InlineData("keyboard", new[] { "OverviewKey", "Keys" })]
     [InlineData("alt+q", new[] { "OverviewKey" })]
     [InlineData("elevated", new[] { "HelperState" })]
-    [InlineData("outlook", new[] { "KeepMail", "OutlookCategories" })]
+    [InlineData("outlook", new[] { "OutlookCategories" })]
     [InlineData("anti-cheat", new[] { "HandsOffRows" })]
     public void Keywords_find_only_the_settings_they_name(string word, string[] ids) => Assert.Equal(ids, Ids(word));
 

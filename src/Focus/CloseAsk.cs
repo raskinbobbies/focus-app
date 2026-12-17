@@ -13,5 +13,5 @@ static partial class CloseAsk
     /// The same checks, but the window isn't asked to close.
     public static CloseEnd Check(WindowTab w, Func<bool> inView) => CloseRule.Check(Target(w), inView, Calls);
 
-    static CloseTarget Target(WindowTab w) => new(w.Hwnd, w.Saved.Pid, w.Saved.ProcessStart, () => w.GivenBack);
+    static CloseTarget Target(WindowTab w) => new(w.Hwnd, w.Saved.Pid, w.Saved.ProcessStart, () => w.GivenBack, w.Process);
 }

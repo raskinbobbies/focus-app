@@ -7,8 +7,8 @@ using Drawing = System.Drawing;
 
 namespace FocusApp;
 
-/// The notification-area icon (Decisions 5 and 8, build plan item 3). Its menu lists every view (dot,
-/// name, tab count, a check on those showing), New view, Show all windows, Settings…, Start with Windows and Quit;
+/// The notification-area icon (Decisions 5 and 8, build plan item 3). Its menu stays minimal: Open Focus,
+/// Show all windows (when any view exists), Show hidden admin windows… (only when needed), Settings… and Quit;
 /// a left click shows the last-used view (after a --startup launch, the windows a normal start opens). WinForms' NotifyIcon re-adds the icon itself when Explorer
 /// restarts (it handles the "TaskbarCreated" message). The menu is a WPF ContextMenu, so it has the
 /// app's shared menu style (Theme/Menus.xaml) and follows the theme.
@@ -140,38 +140,19 @@ public sealed class Tray : IBalloons, IDisposable
         return true;
     }
 
-    /// Built on every open, so names and colours are always current.
+    /// Built on every open, so Show all windows and hidden admin windows are always current.
     void Rebuild()
     {
         _menu.Items.Clear();
-        if (_views.Views.Count == 0) _menu.Items.Add(new MenuItem { Header = "No views", IsEnabled = false });
-        foreach (var ws in _views.Views)
-        {
-            var view = ws;
-            // Checked: views on screen (the main window's, and popped-out ones whose window is open).
-            // Clicking a view switches the main window to it, or brings its own window forward.
-            var name = string.IsNullOrWhiteSpace(ws.Name) ? "(unnamed)" : ws.Name;
-            var item = new MenuItem
-            {
-                Header = ViewWindow.Dot(ws.Colour, name),
-                IsChecked = _views.IsShowing(ws),
-                InputGestureText = (ws.Parked ? "Parked · " : "") + (ws.TabCount == 1 ? "1 tab" : $"{ws.TabCount} tabs"),
-            };
-            AutomationProperties.SetName(item, name);
-            AutomationProperties.SetHelpText(item, item.InputGestureText + (item.IsChecked ? ", showing" : ""));
-            item.Click += (_, _) => Later(() => _views.Open(view));
-            _menu.Items.Add(item);
-        }
-        var add = NewViewItem.Make();
-        add.Click += (_, _) => Later(_views.NewView);
-        _menu.Items.Add(add);
+        var open = new MenuItem { Header = "Open Focus" };
+        open.Click += (_, _) => Later(_views.ShowLast);
+        _menu.Items.Add(open);
         if (_views.Views.Count > 0)
         {
             var all = new MenuItem { Header = "Show all windows", InputGestureText = ViewMenuRules.ShowAllHint(_views.HotkeyRegistered(Hotkeys.DigitBase)), IsChecked = _views.ShowingAll };
             all.Click += (_, _) => Later(_views.ShowAll);
             _menu.Items.Add(all);
         }
-        _menu.Items.Add(new Separator());
         // Admin windows an earlier session left hidden (WindowGuard.RestoreOrphans): the offer again, until shown.
         if (!Native.SelfElevated && WindowGuard.HiddenAdminOrphanCount is var hidden and > 0)
         {
@@ -180,30 +161,10 @@ public sealed class Tray : IBalloons, IDisposable
             show.Click += (_, _) => Later(() => _views.OfferHiddenAdminOrphans(asked: true));
             _menu.Items.Add(show);
         }
+        _menu.Items.Add(new Separator());
         var settings = new MenuItem { Header = "Settings…" };
         settings.Click += (_, _) => Later(() => SettingsWindow.Open(_views.FrontWindow, _views));
         _menu.Items.Add(settings);
-        // Read on every open, so a value changed elsewhere (Task Manager, a moved exe) shows as it is.
-        var startup = new MenuItem { Header = "Start with Windows", IsCheckable = true, IsChecked = StartWithWindows.IsOn() };
-        startup.Click += (_, _) =>
-        {
-            var on = startup.IsChecked; // already toggled by the click
-            Later(() => { if (!StartWithWindows.Set(on)) Hint("Couldn't change Start with Windows."); });
-        };
-        _menu.Items.Add(startup);
-        var overlay = new MenuItem { Header = "Show floating view switcher", IsCheckable = true, IsChecked = Settings.Current.ShowViewOverlay };
-        overlay.Click += (_, _) =>
-        {
-            var on = overlay.IsChecked; // already toggled by the click
-            Later(() => { if (!ViewOverlay.SetShown(on)) Hint("Couldn't save settings. This change lasts until Focus quits."); });
-        };
-        _menu.Items.Add(overlay);
-        // The last layout events into a file next to debug.log (Glitch.WriteReport): no screenshots.
-        var glitch = new MenuItem { Header = "Report a glitch" };
-        // Plain, not Hint: a pending Undo balloon keeps its click.
-        glitch.Click += (_, _) => Later(() => Plain(GlitchRules.SavedMessage(Glitch.WriteReport(), Glitch.LastCount)));
-        _menu.Items.Add(glitch);
-        _menu.Items.Add(new Separator());
         var quit = new MenuItem { Header = "Quit" };
         quit.Click += (_, _) => Later(_views.Quit);
         _menu.Items.Add(quit);

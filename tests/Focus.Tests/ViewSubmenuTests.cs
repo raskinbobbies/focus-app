@@ -4,8 +4,7 @@ using static Focus.Tests.SourceText;
 
 namespace Focus.Tests;
 
-/// Controls batch C (owner Q3, 2026-12-04): the view menu (left-click on the view's name) has a "This view" submenu
-/// with the view's options, and a "Show all windows" row whose key hint is shown only where the key is registered.
+/// View switcher menu (Pill_Click), pill right-click menu (Pill_ContextMenuOpening), and minimal tray menu (Tray.Rebuild).
 public class ViewSubmenuTests
 {
     [Fact]
@@ -26,26 +25,46 @@ public class ViewSubmenuTests
     }
 
     [Fact]
-    public void ViewMenuHasThisViewSubmenuBeforeNewView()
+    public void ViewMenuIsStrictlySwitchingAndCreatingViews()
     {
         var click = Body(Read("ViewWindow.xaml.cs"), "void Pill_Click(");
-        RestoreListedTests.InOrder(click, "new MenuItem { Header = \"This view\" }", "AddViewOptions(thisView, _ws, withPark: false);",
-            "menu.Items.Add(thisView);", "NewViewItem.Make()","Header = \"Show all windows\"", "Header = \"Settings…\"");
-        // The split rows are in the submenu now, not loose in the menu.
+        RestoreListedTests.InOrder(click, "foreach (var v in _workspaces)", "new Separator()",
+            "NewViewItem.Make()", "Header = \"Show all windows\"", "Header = \"Settings…\"");
+        // No nested "This view" submenu or split rows in the left-click switcher menu.
+        Assert.DoesNotContain("Header = \"This view\"", click);
+        Assert.DoesNotContain("AddViewOptions", click);
         Assert.DoesNotContain("AddViewSplitRows", click);
     }
 
     [Fact]
-    public void TheOptionsAreOneBuilderForBothMenus()
+    public void PillRightClickKeepsAllPerViewOptions()
     {
         var code = Read("ViewWindow.xaml.cs");
         Assert.Contains("AddViewOptions(menu, ws, withPark: true);", Body(code, "void Pill_ContextMenuOpening("));
         var options = Body(code, "void AddViewOptions(");
         RestoreListedTests.InOrder(options, "Header = \"Rename\", InputGestureText = \"F2\"", "Header = \"Colour\"", "Header = \"Show app title bars\"",
             "AddViewSplitRows(menu, ws);", "if (withPark)", "Header = \"Park view\"", "Header = \"Close view\"");
-        // Park view stays in the right-click menu only: it sits inside the withPark block.
         var park = options.IndexOf("Header = \"Park view\"", StringComparison.Ordinal);
         Assert.True(options.IndexOf("if (withPark)", StringComparison.Ordinal) < park && park < options.IndexOf("Header = \"Close view\"", StringComparison.Ordinal));
         Assert.Equal(1, options.Split("Park view").Length - 1);
+    }
+
+    [Fact]
+    public void TrayMenuIsMinimal()
+    {
+        var rebuild = Body(Read("Tray.cs"), "void Rebuild()");
+        RestoreListedTests.InOrder(rebuild,
+            "Header = \"Open Focus\"",
+            "Later(_views.ShowLast)",
+            "if (_views.Views.Count > 0)",
+            "Header = \"Show all windows\"",
+            "IsChecked = _views.ShowingAll",
+            "if (!Native.SelfElevated && WindowGuard.HiddenAdminOrphanCount is var hidden and > 0)",
+            "Header = \"Show hidden admin windows…\"",
+            "new Separator()",
+            "Header = \"Settings…\"",
+            "Header = \"Quit\"");
+        foreach (var removed in new[] { "No views", "NewViewItem", "Start with Windows", "Show floating view switcher", "Report a glitch", "foreach (var ws in _views.Views)" })
+            Assert.DoesNotContain(removed, rebuild);
     }
 }

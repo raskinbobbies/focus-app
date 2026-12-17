@@ -336,10 +336,10 @@ public partial class ViewWindow
         _ = RefreshFrame();
     }
 
-    /// What the chrome shows that changes without an InvalidatePreviews: tab titles and icons, the new-email badge.
+    /// What the chrome shows that changes without an InvalidatePreviews: tab titles and icons.
     string ChromeVersion()
     {
-        var sb = new System.Text.StringBuilder(EmailBadge.IsVisible ? EmailBadgeText.Text : "");
+        var sb = new System.Text.StringBuilder();
         foreach (var t in _ws?.Tabs ?? []) sb.Append('|').Append(t.Title).Append('#').Append(t.Icon?.GetHashCode());
         return sb.ToString();
     }
@@ -351,7 +351,7 @@ public partial class ViewWindow
         // Per pane: which tab, where, its frame's time, and why it has no picture.
         var panes = string.Join(';', ShownBodies().Select(s => $"{s.Tab.GetHashCode()} {s.Body} "
             + $"{_frames.GetValueOrDefault(s.Tab)?.Taken} {(s.Tab is WindowTab w ? NoPicture(w) : null)}"));
-        var key = (panes, _active, _layoutEpoch, maxW, maxH, Emails.Shown, _leftShown,
+        var key = (panes, _active, _layoutEpoch, maxW, maxH, _leftShown,
             (Content as FrameworkElement)?.RenderSize, VisualTreeHelper.GetDpi(this).DpiScaleX, ChromeVersion());
         if (cache is { } c && c.Key.Equals(key)) return c.Image;
         var image = Compose(maxW, maxH);
@@ -389,12 +389,6 @@ public partial class ViewWindow
                         dc.DrawImage(f.Image, new Rect(pane.X + f.At.X, pane.Y + f.At.Y, f.At.Width, f.At.Height));
                     else if (tab is WindowTab or WebTab) DrawCard(dc, pane, tab, noPicture, px);
                     dc.Pop();
-                }
-                // The email panel's overlay, over the content area's right side.
-                if (Emails.Shown)
-                {
-                    var mw = Math.Min(MailWidth, host.Width);
-                    dc.DrawRectangle(Snapshot(Emails, mw, host.Height), null, new Rect(host.Right - mw, host.Y, mw, host.Height));
                 }
                 dc.Pop();
             }

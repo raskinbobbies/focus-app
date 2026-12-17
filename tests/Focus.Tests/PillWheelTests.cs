@@ -85,7 +85,7 @@ public class PillWheelTests
     public void OnlyTabBarTabsThatAreReadyAreStops()
     {
         Assert.True(IsStop(isEmail: false, isClosed: false, helperStopped: false));
-        Assert.False(IsStop(isEmail: true, isClosed: false, helperStopped: false));
+        Assert.True(IsStop(isEmail: true, isClosed: false, helperStopped: false));
         Assert.False(IsStop(isEmail: false, isClosed: true, helperStopped: false));   // greyed, admin placeholder too
         Assert.False(IsStop(isEmail: false, isClosed: false, helperStopped: true));
     }

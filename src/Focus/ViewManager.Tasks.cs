@@ -10,6 +10,7 @@ namespace FocusApp;
 public sealed partial class ViewManager
 {
     TaskPipeServer? _taskPipe;
+    SharedBridgeWatcher? _bridgeWatcher;
     TaskAskWindow? _taskAsk;
     TaskNoteWindow? _taskNote;
     readonly ITaskPipeClient _taskClient = new TaskPipeClient();
@@ -24,6 +25,9 @@ public sealed partial class ViewManager
     /// Raised when TaskPipeBindFailed changes (may fire on a background thread).
     public event Action? TaskPipeStateChanged;
 
+    /// Raised on the UI thread when AllowTaskOpenViews changes (local toggle or external bridge.json sync).
+    public event Action? AllowTaskOpenViewsChanged;
+
     /// Currently active task pushed by Task (running or ended), or null when idle / disconnected.
     public ActiveTaskSnapshot? ActiveTask { get; private set; }
 
@@ -32,18 +36,67 @@ public sealed partial class ViewManager
 
     void StartTaskPipe()
     {
+        var startup = SharedBridgeState.ReconcileStartup(Settings.Current.AllowTaskOpenViews, log: Store.Log);
+        if (startup.LocalChanged)
+        {
+            Settings.Current.AllowTaskOpenViews = startup.EffectiveEnabled;
+            Settings.Current.Save();
+            Store.Log($"task bridge: adopted shared state ({startup.EffectiveEnabled})");
+        }
+        else if (startup.SeededShared)
+        {
+            Store.Log("task bridge: seeded shared state (true)");
+        }
+
+        try
+        {
+            _bridgeWatcher = new SharedBridgeWatcher(OnSharedBridgeChanged, log: Store.Log);
+        }
+        catch (Exception ex)
+        {
+            Store.Log($"task bridge: failed to start watcher: {ex.Message}");
+        }
+
         Settings.ReadLateMerged += () => Application.Current?.Dispatcher.BeginInvoke(ApplyTaskPipe);
-        Application.Current.Exit += (_, _) => StopTaskPipe();
+        Application.Current.Exit += (_, _) => { StopBridgeWatcher(); StopTaskPipe(); };
         ApplyTaskPipe();
     }
 
-    /// Settings → Connect with Task: starts or stops the pipe immediately and saves settings.json.
+    void StopBridgeWatcher()
+    {
+        var watcher = _bridgeWatcher;
+        if (watcher == null) return;
+        _bridgeWatcher = null;
+        watcher.Dispose();
+    }
+
+    void OnSharedBridgeChanged(bool enabled)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.HasShutdownStarted) return;
+        dispatcher.BeginInvoke(() =>
+        {
+            if (Quitting) return;
+            SharedBridgeState.ApplyExternalChange(enabled, Settings.Current.AllowTaskOpenViews, on =>
+            {
+                Store.Log($"task bridge: external change -> {on}");
+                SetAllowTaskOpenViews(on, fromExternal: true);
+            });
+        });
+    }
+
+    /// Settings → Connect with Task (or external shared bridge change): starts or stops the pipe immediately
+    /// and saves settings.json. Writes bridge.json only on local toggles (never on external changes).
     /// False if saving failed (the change still applies until Focus quits).
-    public bool SetAllowTaskOpenViews(bool on)
+    public bool SetAllowTaskOpenViews(bool on, bool fromExternal = false)
     {
         Settings.Current.AllowTaskOpenViews = on;
         ApplyTaskPipe();
-        return Settings.Current.Save();
+        var saved = Settings.Current.Save();
+        if (!fromExternal)
+            SharedBridgeState.Write(on, "focus", log: Store.Log);
+        AllowTaskOpenViewsChanged?.Invoke();
+        return saved;
     }
 
     void ApplyTaskPipe()

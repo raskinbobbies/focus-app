@@ -29,6 +29,42 @@ public class SafeLinksTests
     public void RestoredWebTabsAreHttpOrBlank(string url, bool expected) => Assert.Equal(expected, SafeLinks.IsRestorableWebUrl(url));
 
     [Theory]
+    [InlineData("ms-excel:ofe|u|https://contoso.sharepoint.com/sites/Team/Shared%20Documents/Q4.xlsx", true)]
+    [InlineData("ms-word:ofe|u|https://contoso.sharepoint.com/sites/Team/Report.docx", true)]
+    [InlineData("ms-powerpoint:ofv|u|https://contoso.sharepoint.com/sites/Team/Deck.pptx", true)]
+    [InlineData("MS-EXCEL:ofe|u|https://contoso.sharepoint.com/Book.xlsx", true)]
+    [InlineData("ms-excel:https://contoso.sharepoint.com/Book.xlsx", true)]
+    [InlineData("ms-excel:", false)]
+    [InlineData("ms-excel:   ", false)]
+    [InlineData(@"ms-excel:ofe|u|\\evil\share\book.xlsx", false)]
+    [InlineData("ms-excel:ofe|u|//evil/share/book.xlsx", false)]
+    [InlineData("ms-excel://evil/share/book.xlsx", false)]
+    [InlineData("ms-excel:ofe|u|file://evil/share/book.xlsx", false)]
+    [InlineData("ms-excel:ofe|u|file:///C:/book.xlsx", false)]
+    [InlineData("ms-excel:ofe|u|https://contoso.sharepoint.com/book.xlsx\r\n", false)]
+    [InlineData("ms-settings:privacy", false)]
+    [InlineData("ms-officecmd:open", false)]
+    [InlineData("https://contoso.sharepoint.com/Book.xlsx", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void OnlySafeOfficeProtocolUrlsAreAllowed(string? url, bool expected) =>
+        Assert.Equal(expected, SafeLinks.IsOfficeProtocolUrl(url));
+
+    [Theory]
+    [InlineData("https://contoso.sharepoint.com/sites/Team/Book.xlsx", true)]
+    [InlineData("https://contoso-my.sharepoint.com/personal/me/Doc.docx", true)]
+    [InlineData("https://contoso.sharepoint.us/sites/Team/Book.xlsx", true)]
+    [InlineData("https://onedrive.live.com/edit.aspx", true)]
+    [InlineData("https://evilsharepoint.com/Book.xlsx", false)]
+    [InlineData("https://example.com/Book.xlsx", false)]
+    [InlineData("ms-excel:ofe|u|https://contoso.sharepoint.com/Book.xlsx", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void SharePointUrlsAreRecognised(string? url, bool expected) =>
+        Assert.Equal(expected, SafeLinks.IsSharePointUrl(url));
+
+    [Theory]
     [InlineData(@"\\server\share\book.xlsx", true)]
     [InlineData(@"\\?\UNC\server\share\book.xlsx", true)]
     [InlineData("//server/share/book.xlsx", true)]

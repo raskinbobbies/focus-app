@@ -86,17 +86,11 @@ public class FullScreenRuleTests
     public void ViewWindow_overlays_check_HeldAppFullScreen_and_unsubscribe_ShellFullScreen_on_Closed()
     {
         var sidebar = SourceText.Read("ViewWindow.Sidebar.cs");
-        var mail = SourceText.Read("ViewWindow.MailPanel.cs");
         var view = SourceText.Read("ViewWindow.xaml.cs");
 
         var placeSide = SourceText.Body(sidebar, "void PlaceSide()");
         Assert.Contains("HeldAppFullScreen()", placeSide);
         Assert.Contains("FullScreenRule.ShouldHideOverlays(", placeSide);
-
-        var placeMail = SourceText.Body(mail, "void PlaceMail(string why, bool slide = false)");
-        Assert.Contains("HeldAppFullScreen()", placeMail);
-        Assert.Contains("FullScreenRule.ShouldHideOverlays(", placeMail);
-        Assert.DoesNotContain("Emails.Shown = false", placeMail);
 
         var raiseSide = SourceText.Body(sidebar, "void RaiseSide(IntPtr fg)");
         Assert.Contains("CheckHeldFullScreen()", raiseSide);

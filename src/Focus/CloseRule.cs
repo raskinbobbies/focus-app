@@ -11,10 +11,13 @@ public sealed record CloseReads(Func<bool> GivenBack, Func<bool> InView, uint Sa
     Func<uint> Pid, Func<uint, uint, long, ZSeen?> Look, Func<uint, long> Start);
 
 /// The window to ask, as saved with its tab. GivenBack: as in CloseReads.
-public sealed record CloseTarget(IntPtr Hwnd, uint Pid, long Start, Func<bool> GivenBack);
+public sealed record CloseTarget(IntPtr Hwnd, uint Pid, long Start, Func<bool> GivenBack, string Process = "");
 
 /// The calls the checks and the close use. Look and Start: as in CloseReads. Post asks a window to close.
-public sealed record CloseCalls(Func<IntPtr, uint> Pid, Func<uint, uint, long, ZSeen?> Look, Func<uint, long> Start, Action<IntPtr> Post);
+/// CloseExcel: tries to close a single Excel workbook via COM so hidden workbooks in other views stay open;
+/// returns true when handled, false to fall back to Post.
+public sealed record CloseCalls(Func<IntPtr, uint> Pid, Func<uint, uint, long, ZSeen?> Look, Func<uint, long> Start, Action<IntPtr> Post,
+    Func<IntPtr, Task<bool>>? CloseExcel = null);
 
 /// A close that was refused. App: the name saved with the tab. AppListed: that name is on the Hands off list.
 public readonly record struct RefusedClose(string App, CloseEnd End, bool AppListed);
@@ -23,9 +26,40 @@ public readonly record struct RefusedClose(string App, CloseEnd End, bool AppLis
 /// app's by now, even a game's (Decision 18). Pure, so the tests can check their order. Nothing runs after a refusal.
 public static class CloseRule
 {
+    public static bool IsExcel(string? process) =>
+        process != null && process.Equals("EXCEL", StringComparison.OrdinalIgnoreCase);
+
     /// The window that's checked is the one that's asked.
-    public static CloseEnd Run(CloseTarget t, Func<bool> inView, Action mark, CloseCalls c) =>
-        Run(Reads(t, inView, c), mark, () => c.Post(t.Hwnd));
+    public static CloseEnd Run(CloseTarget t, Func<bool> inView, Action mark, CloseCalls c)
+    {
+        var reads = Reads(t, inView, c);
+        return Run(reads, mark, () => Ask(t, reads, c));
+    }
+
+    static void Ask(CloseTarget t, CloseReads reads, CloseCalls c)
+    {
+        if (!IsExcel(t.Process) || c.CloseExcel is not { } closeExcel)
+        {
+            c.Post(t.Hwnd);
+            return;
+        }
+        Task<bool> task;
+        try { task = closeExcel(t.Hwnd); }
+        catch (Exception) { c.Post(t.Hwnd); return; }
+        if (task.IsCompleted)
+        {
+            if (!task.IsCompletedSuccessfully || !task.Result) c.Post(t.Hwnd);
+            return;
+        }
+        var scheduler = SynchronizationContext.Current != null
+            ? TaskScheduler.FromCurrentSynchronizationContext()
+            : TaskScheduler.Default;
+        _ = task.ContinueWith(done =>
+        {
+            if ((!done.IsCompletedSuccessfully || !done.Result) && Check(reads) == CloseEnd.Ready)
+                c.Post(t.Hwnd);
+        }, CancellationToken.None, TaskContinuationOptions.None, scheduler);
+    }
 
     /// The same checks, but the window isn't asked to close.
     public static CloseEnd Check(CloseTarget t, Func<bool> inView, CloseCalls c) => Check(Reads(t, inView, c));

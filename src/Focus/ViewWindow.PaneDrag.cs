@@ -23,7 +23,7 @@ partial class ViewWindow
     bool PaneSpotAt(IReadOnlyList<TabBase> tabs, Native.POINT p)
     {
         if (!Settings.Current.SplitPanes || _ws is not { } ws) { HidePaneDrop(close: false); return false; }
-        var moving = tabs.Where(t => !t.IsEmail && ws.Tabs.Contains(t)).ToList();
+        var moving = tabs.Where(ws.Tabs.Contains).ToList();
         var spot = moving.Count == 0 ? null : SpotIn(moving, p, own: true);
         // Another view window only where this one isn't, and only when just one is there (their z-order isn't read).
         if (spot == null && moving.Count > 0 && !Covers(p))
@@ -82,7 +82,7 @@ partial class ViewWindow
     {
         if (_paneSpot is not { } spot || _ws is not { } ws) return false;
         _paneSpot = null;
-        var moving = tabs.Where(t => !t.IsEmail && ws.Tabs.Contains(t)).ToList();
+        var moving = tabs.Where(ws.Tabs.Contains).ToList();
         if (moving.Count == 0) return true;
         if (spot.Win != this)
         {
@@ -113,8 +113,7 @@ partial class ViewWindow
     {
         if (_ws != ws || ShownLayout() is not Split) return;
         var active = _active;
-        // Email items don't hold a pane open (sweep2 3): they show in the email panel, not in a pane.
-        var gone = PaneDrop.Emptied(ws.Layout, from, ws.Tabs.Where(t => !t.IsEmail).Select(t => t.PaneId)).ToList();
+        var gone = PaneDrop.Emptied(ws.Layout, from, ws.Tabs.Select(t => t.PaneId)).ToList();
         foreach (var pane in gone)
             if (PaneRules.Close(ws.Layout, ws.FocusedPane, active, ws.PaneShown, pane, [], (_, _) => { }) is { } done)
                 (ws.Layout, ws.FocusedPane, active) = (done.Layout, done.Focused, done.Active);
@@ -135,8 +134,7 @@ partial class ViewWindow
             foreach (var t in moving)
                 if (ws.Tabs.IndexOf(t) is var from and >= 0 && ws.Tabs.IndexOf(before) is var at and >= 0 && from != at)
                     ws.Tabs.Move(from, from < at ? at - 1 : at);
-        // Never an email: it neither keeps a pane open nor becomes a pane's shown tab (sweep2 3).
-        var (tree, focused, show) = PaneDrop.Move(ws.Layout, ws.FocusedPane, _active, ws.PaneShown, ws.Tabs.Where(t => !t.IsEmail).ToList(),
+        var (tree, focused, show) = PaneDrop.Move(ws.Layout, ws.FocusedPane, _active, ws.PaneShown, ws.Tabs.ToList(),
             t => t.PaneId, moving, pane, (t, p) => t.PaneId = p);
         Store.Log($"{moving.Count} tab(s) moved to a pane in \"{ws.Name}\"");
         ws.Layout = tree;
@@ -147,19 +145,18 @@ partial class ViewWindow
         Resume(); // hides what no pane shows now, and lays out the rest
     }
 
-    /// The tab menu's Move to pane ▸ Pane 1, Pane 2…, in a split view (in place of Move to ▸ an area). False: one pane.
-    bool PaneMoveItems(ContextMenu menu, Workspace ws, IReadOnlyList<TabBase> tabs)
+    /// The tab menu's Pane 1, Pane 2… rows in a split view (under Split ▸, in place of Tab bar ▸). False: one pane.
+    bool PaneMoveItems(ItemsControl target, Workspace ws, IReadOnlyList<TabBase> tabs)
     {
         if (_strips.Count == 0 || ShownLayout() is not Split layout) return false;
-        var move = new MenuItem { Header = "Move to pane" };
+        if (target.Items.Count > 0) target.Items.Add(new Separator());
         var n = 0;
         foreach (var id in SplitTree.Panes(layout).Select(p => p.Id))
         {
             var all = tabs.All(t => ShownRules.PaneOf(layout, t.PaneId) == id);
-            move.Items.Add(MenuRow($"Pane {++n}{(all ? " (here)" : "")}", !all,
-                () => Dispatcher.BeginInvoke(() => MoveToPane(ws, tabs.Where(t => !t.IsEmail && ws.Tabs.Contains(t)).ToList(), id))));
+            target.Items.Add(MenuRow($"Pane {++n}{(all ? " (here)" : "")}", !all,
+                () => Dispatcher.BeginInvoke(() => MoveToPane(ws, tabs.Where(ws.Tabs.Contains).ToList(), id))));
         }
-        menu.Items.Add(move);
         return true;
     }
 }

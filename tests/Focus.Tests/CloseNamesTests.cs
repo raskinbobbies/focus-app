@@ -46,15 +46,13 @@ public class CloseNamesTests
     }
 
     [Fact]
-    public void TheTabMenuHasGiveBackAndCloseWindowThenHandsOffInItsOwnGroup()
+    public void TheTabMenuHasGiveBackAndCloseWindowThenMoreWithHandsOff()
     {
         var menu = SourceText.Read("ViewWindow.xaml.cs");
         var at = menu.IndexOf("void TabMenu(", StringComparison.Ordinal);
         var body = menu[at..menu.IndexOf("void HandsOffApp(", at, StringComparison.Ordinal)];
         RestoreListedTests.InOrder(body, "CloseNames.DeleteItem(", "InputGestureText = \"Delete\"", "CloseNames.CloseWindow",
-            "CloseWindow(closable)", "new Separator()", "Hands off {exe}", "HandsOffApp(exe)");
-        // The separator before Hands off is the last one in the menu.
-        Assert.True(body.LastIndexOf("new Separator()", StringComparison.Ordinal) < body.IndexOf("Hands off {exe}", StringComparison.Ordinal));
+            "CloseWindow(closable)", "Header = \"More\"", "Hands off {exe}", "HandsOffApp(exe)", "menu.Items.Add(new Separator());", "menu.Items.Add(more);");
         Assert.Single(Regex.Matches(body, @"CloseWindow\(closable\)"));
     }
 

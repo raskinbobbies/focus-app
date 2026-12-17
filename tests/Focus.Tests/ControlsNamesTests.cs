@@ -91,20 +91,15 @@ public class ControlsNamesTests
     // ---- the view window ----
 
     [Fact]
-    public void The_email_button_has_a_name_and_the_tab_order_has_no_two_stops_alike()
+    public void The_email_button_is_removed_and_the_tab_order_has_no_two_stops_alike()
     {
         var row = Xaml("ViewWindow.xaml");
-        var email = Named(row, "EmailButton");
-        Assert.Equal("Email panel", (string?)email.Attribute(Auto));
-        Assert.NotNull(email.Attribute("AutomationProperties.HelpText"));
-        // The count joins the name in code, since the button's content is a Grid.
-        Assert.Contains("AutomationProperties.SetName(EmailButton, n > 0 ? $\"Email panel, {n} new\" : \"Email panel\");", SourceText.Read("ViewWindow.xaml.cs"));
+        Assert.DoesNotContain(row.Descendants(), e => (string?)e.Attribute(X + "Name") is "EmailButton" or "EmailBadge");
         // Every stop in the window-wide group has its own index (the pill and its rename box share 1: only one shows).
         var stops = row.Descendants().Select(e => (Name: (string?)e.Attribute(X + "Name"), Index: (string?)e.Attribute(Tab)))
             .Where(s => s.Index != null && s.Name != "RenameBox").Select(s => s.Index!).ToList();
         Assert.Equal(stops.Count, stops.Distinct().Count());
         Assert.Equal("6", (string?)Named(row, "OverviewButton").Attribute(Tab));
-        Assert.Equal("7", (string?)email.Attribute(Tab));
     }
 
     [Fact]
@@ -137,23 +132,24 @@ public class ControlsNamesTests
         Assert.Contains("Header = Text", glyph);
         Assert.Contains("Text = ((char)0xE710).ToString()", glyph);
         Assert.Contains("Icon = glyph", glyph);
-        foreach (var file in new[] { "ViewWindow.xaml.cs", "Tray.cs" })
-        {
-            var code = SourceText.Read(file);
-            Assert.DoesNotContain("\"+ New view\"", code);
-            Assert.DoesNotContain("Header = \"New view\"", code);
-            Assert.Contains("var add = NewViewItem.Make();", code);
-        }
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(SourceText.Read("ViewWindow.xaml.cs"), @"NewViewItem\.Make\(\)").Count); // the view menu and Move to view
+        var vw = SourceText.Read("ViewWindow.xaml.cs");
+        Assert.DoesNotContain("\"+ New view\"", vw);
+        Assert.DoesNotContain("Header = \"New view\"", vw);
+        Assert.Contains("var add = NewViewItem.Make();", vw);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(vw, @"NewViewItem\.Make\(\)").Count); // the view menu and Move to view
+        // The minimal tray menu no longer lists New view.
+        var tray = SourceText.Read("Tray.cs");
+        Assert.DoesNotContain("NewViewItem", tray);
+        Assert.DoesNotContain("New view", tray);
         // The pill's list and the drop strip already use this text and glyph.
         Assert.Contains("new SwitcherItem(\"New view\", null, AddGlyph,", SourceText.Read("ViewOverlay.xaml.cs"));
         Assert.Contains("AddTarget(\"New view\", null);", SourceText.Read("DropStrip.cs"));
     }
 
     [Fact]
-    public void The_floating_view_switcher_is_called_that_in_the_tray_and_Settings()
+    public void The_floating_view_switcher_is_called_that_in_Settings_and_removed_from_the_tray()
     {
-        Assert.Contains("Header = \"Show floating view switcher\"", SourceText.Read("Tray.cs"));
+        Assert.DoesNotContain("Show floating view switcher", SourceText.Read("Tray.cs"));
         Assert.DoesNotContain("Show view overlay", SourceText.Read("Tray.cs"));
         var settings = Xaml("SettingsWindow.xaml");
         var shown = settings.Descendants().SelectMany(e => new[] { (string?)e.Attribute("Content"), (string?)e.Attribute("Text"), (string?)e.Attribute(Auto) }).OfType<string>().ToList();

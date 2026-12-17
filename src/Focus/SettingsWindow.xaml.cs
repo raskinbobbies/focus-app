@@ -76,6 +76,13 @@ public partial class SettingsWindow : Window
         void TaskPipeChanged() => Dispatcher.BeginInvoke(ShowTaskPipeStatus);
         _views.TaskPipeStateChanged += TaskPipeChanged;
         Closed += (_, _) => _views.TaskPipeStateChanged -= TaskPipeChanged;
+        void AllowTaskOpenViewsChanged() => Dispatcher.BeginInvoke(() =>
+        {
+            TaskOpenViews.IsChecked = Settings.Current.AllowTaskOpenViews;
+            ShowTaskPipeStatus();
+        });
+        _views.AllowTaskOpenViewsChanged += AllowTaskOpenViewsChanged;
+        Closed += (_, _) => _views.AllowTaskOpenViewsChanged -= AllowTaskOpenViewsChanged;
         void UpdatesChanged() => Dispatcher.BeginInvoke(ShowUpdates);
         _views.Updates.Changed += UpdatesChanged;
         Closed += (_, _) => _views.Updates.Changed -= UpdatesChanged;
@@ -156,7 +163,6 @@ public partial class SettingsWindow : Window
         OverlayFullScreen.IsChecked = s.HideOverlayInFullScreen;
         OverviewKey.IsChecked = s.OverviewShortcut;
         SavePower.IsChecked = s.SaveBackgroundPower;
-        KeepMail.IsChecked = s.KeepEmailPanelOpen;
         SplitPanes.IsChecked = s.SplitPanes;
         OutlookCategories.IsChecked = s.ChangeOutlookCategories;
         Startup.IsChecked = StartWithWindows.IsOn();
@@ -494,7 +500,7 @@ public partial class SettingsWindow : Window
 
     void TaskOpenViews_Click(object sender, RoutedEventArgs e)
     {
-        if (!_views.SetAllowTaskOpenViews(TaskOpenViews.IsChecked == true)) Say("Couldn't save settings. This change lasts until Focus quits.");
+        if (!_views.SetAllowTaskOpenViews(TaskOpenViews.IsChecked == true, fromExternal: false)) Say("Couldn't save settings. This change lasts until Focus quits.");
         ShowTaskPipeStatus();
     }
 
@@ -527,13 +533,6 @@ public partial class SettingsWindow : Window
     void NewWindowsJoin_Click(object sender, RoutedEventArgs e)
     {
         Settings.Current.NewWindowsJoin = NewWindowsJoin.IsChecked == true;
-        Persist();
-    }
-
-    void KeepMail_Click(object sender, RoutedEventArgs e)
-    {
-        Settings.Current.KeepEmailPanelOpen = KeepMail.IsChecked == true;
-        ViewWindow.RaiseKeepEmailPanelOpenChanged(); // a countdown already running stops, or one starts
         Persist();
     }
 
@@ -594,6 +593,13 @@ public partial class SettingsWindow : Window
         Say(null);
         try { await _views.Updates.InstallAsync(); }
         catch (Exception ex) { Store.Log($"[updates] install from Settings: {ex}"); }
+    }
+
+    void ReportGlitch_Click(object sender, RoutedEventArgs e)
+    {
+        ReportGlitchStatus.Text = GlitchRules.SavedMessage(Glitch.WriteReport(), Glitch.LastCount);
+        ReportGlitchStatus.Visibility = Visibility.Visible;
+        UIElementAutomationPeer.CreatePeerForElement(ReportGlitchStatus)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     /// The admin helper's line and buttons (docs/ELEVATED_APPS.md): Install or Update, and Remove.

@@ -697,7 +697,7 @@
             <CheckBox x:Name="SplitPanes" Content="Split panes" Style="{StaticResource Switch}" Click="SplitPanes_Click"
                       AutomationProperties.HelpText="On: a view saved with split panes shows one window in each pane. Off: it shows as one pane, and its split is kept for when you turn this on."/>
         </DockPanel>
-        <TextBlock Text="Show a view as several panes. Split from a tab's right-click menu (Split right with this tab), from the view menu (click the view's name) under This view, or from the view name's right-click menu. Turning this off hides those entries."
+        <TextBlock Text="Show a view as several panes. Split from a tab's right-click menu (Split right with this tab) or from the view name's right-click menu. Turning this off hides those entries."
                    Style="{StaticResource Line}" Margin="0,-4,0,8"/>
         </StackPanel>
         <StackPanel local:SettingRow.Id="OverviewKey">
@@ -815,17 +815,6 @@
         <StackPanel x:Name="EmailPage" AutomationProperties.Name="Email &amp; Outlook">
         <TextBlock Text="Email &amp; Outlook" Style="{StaticResource PageTitle}"/>
         <Border Height="12"/>
-        <StackPanel local:SettingRow.Id="KeepMail">
-        <DockPanel>
-            <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Keep email panel open"
-                    AutomationProperties.HelpText="Off: the email panel hides by itself 2 seconds after the pointer leaves it. On: it stays until you hide it.">
-                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
-            </Button>
-            <CheckBox x:Name="KeepMail" Content="Keep email panel open" Style="{StaticResource Switch}" Click="KeepMail_Click"
-                      AutomationProperties.HelpText="Off: the email panel hides by itself 2 seconds after the pointer leaves it. On: it stays until you hide it."/>
-        </DockPanel>
-        <TextBlock Text="Stops the email panel hiding by itself." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
-        </StackPanel>
         <StackPanel local:SettingRow.Id="OutlookCategories">
         <DockPanel>
             <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Let Focus change Outlook categories"
@@ -894,6 +883,14 @@
             <Button x:Name="UpdateInstallButton" Content="Install &amp; restart" Style="{StaticResource PrimaryBtn}" Margin="0,0,0,6"
                     Visibility="Collapsed" Click="UpdateInstall_Click"/>
         </WrapPanel>
+        </StackPanel>
+        <StackPanel local:SettingRow.Id="ReportGlitchButton">
+        <TextBlock Text="Diagnostics" Style="{StaticResource Heading}" Margin="0,16,0,6"/>
+        <TextBlock Text="Save the last layout events to a file next to debug.log. No screenshots." Style="{StaticResource Line}"/>
+        <Button x:Name="ReportGlitchButton" Content="Report a glitch" Style="{StaticResource Btn}" HorizontalAlignment="Left"
+                Click="ReportGlitch_Click"/>
+        <TextBlock x:Name="ReportGlitchStatus" Style="{StaticResource Caption}" Margin="0,8,0,0" Visibility="Collapsed"
+                   AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
         </StackPanel>
         <StackPanel x:Name="HandsOffPage" AutomationProperties.Name="Hands off">

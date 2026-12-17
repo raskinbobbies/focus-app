@@ -326,9 +326,9 @@ public class CloseRuleTests
     public void CloseAskUsesTheGatedStartTime()
     {
         var (ask, calls) = (Source()["CloseAsk.cs"], Source()["CloseAsk.Calls.cs"]);
-        Assert.Contains("CloseTarget Target(WindowTab w) => new(w.Hwnd, w.Saved.Pid, w.Saved.ProcessStart, () => w.GivenBack);", ask);
+        Assert.Contains("CloseTarget Target(WindowTab w) => new(w.Hwnd, w.Saved.Pid, w.Saved.ProcessStart, () => w.GivenBack, w.Process);", ask);
         Assert.Contains("CloseCalls Calls = new(Native.GetPid, HandsOff.LookPid, Native.GetProcessStartTime,", calls);
-        Assert.Contains("h => PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero));", calls);
+        Assert.Contains("h => PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero), OfficeDocs.TryCloseWorkbookAsync);", calls);
         Assert.Contains("=>\n        CloseRule.Run(Target(w), inView, () => mark?.Invoke(), Calls);", ask);
         Assert.Contains("=> CloseRule.Check(Target(w), inView, Calls);", ask);
         Assert.DoesNotContain("StartTimeToUndo", ask + calls);

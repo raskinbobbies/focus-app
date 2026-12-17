@@ -83,24 +83,55 @@ public class TaskStep2aUiTests
     }
 
     [Fact]
-    public void ViewWindow_TaskBar_is_in_Row1_and_cleans_up_on_close()
+    public void FormatBadgeTooltip_includes_status_title_and_optional_next_step()
+    {
+        var running = new ActiveTaskSnapshot(ActiveTaskMode.Running, TaskA, "Write Q3 report", Now.AddMinutes(10), null);
+        Assert.Equal("Time left: Write Q3 report", ActiveTaskDisplay.FormatBadgeTooltip(running));
+
+        var runningWithNext = new ActiveTaskSnapshot(ActiveTaskMode.Running, TaskA, "Write Q3 report", Now.AddMinutes(10), "Send draft to Sam");
+        Assert.Equal("Time left: Write Q3 report\nNext: Send draft to Sam", ActiveTaskDisplay.FormatBadgeTooltip(runningWithNext));
+
+        var ended = new ActiveTaskSnapshot(ActiveTaskMode.Ended, TaskA, "Write Q3 report", null, null);
+        Assert.Equal("Time's up: Write Q3 report", ActiveTaskDisplay.FormatBadgeTooltip(ended));
+
+        var endedWithNext = new ActiveTaskSnapshot(ActiveTaskMode.Ended, TaskA, "Write Q3 report", null, "Wrap up slide 4");
+        Assert.Equal("Time's up: Write Q3 report\nNext: Wrap up slide 4", ActiveTaskDisplay.FormatBadgeTooltip(endedWithNext));
+    }
+
+    [Fact]
+    public void ViewWindow_inline_task_controls_live_in_TopRow_and_clean_up_on_close()
     {
         var doc = XDocument.Parse(File.ReadAllText(Path.Combine(
             Path.GetDirectoryName(typeof(SourceText).Assembly.Location)!, "..", "..", "..", "..", "..", "src", "Focus", "ViewWindow.xaml")));
         XNamespace p = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
 
-        var topRow = doc.Descendants().Single(e => (string?)e.Attribute(x + "Name") == "TopRow");
-        Assert.DoesNotContain(topRow.Descendants(), e => (string?)e.Attribute(x + "Name") == "TaskBar");
+        // Separate Row 1 TaskBar and duplicated title/next-step elements are removed.
+        var allNames = doc.Descendants().Select(e => (string?)e.Attribute(x + "Name")).ToHashSet();
+        Assert.DoesNotContain("TaskBar", allNames);
+        Assert.DoesNotContain("TaskTitleText", allNames);
+        Assert.DoesNotContain("TaskNextSep", allNames);
+        Assert.DoesNotContain("TaskNextStepText", allNames);
 
-        var taskBar = doc.Descendants(p + "Border").Single(e => (string?)e.Attribute(x + "Name") == "TaskBar");
-        Assert.Equal("36", (string?)taskBar.Attribute("Height"));
-        var badge = taskBar.Descendants(p + "Border").Single(e => (string?)e.Attribute(x + "Name") == "TaskTimerBadge");
-        Assert.Equal("12", (string?)badge.Attribute("CornerRadius"));
-        Assert.Equal("24", (string?)badge.Attribute("Height"));
+        var topRow = doc.Descendants(p + "DockPanel").Single(e => (string?)e.Attribute(x + "Name") == "TopRow");
+        Assert.Equal("0", (string?)topRow.Attribute("Grid.Row"));
+
+        var topChildren = topRow.Elements().ToList();
+        var pillGridIndex = topChildren.FindIndex(e => e.Descendants().Any(d => (string?)d.Attribute(x + "Name") == "Pill"));
+        var badge = topRow.Elements(p + "Border").Single(e => (string?)e.Attribute(x + "Name") == "TaskTimerBadge");
+        var badgeIndex = topChildren.IndexOf(badge);
+        var popIndex = topChildren.FindIndex(e => (string?)e.Attribute(x + "Name") == "PopButton");
+        Assert.True(pillGridIndex >= 0 && badgeIndex == pillGridIndex + 1 && popIndex == badgeIndex + 1);
+
+        Assert.Equal("Left", (string?)badge.Attribute("DockPanel.Dock"));
+        Assert.Equal("Collapsed", (string?)badge.Attribute("Visibility"));
+        Assert.Equal("Center", (string?)badge.Attribute("VerticalAlignment"));
+        Assert.Equal("0,0,6,0", (string?)badge.Attribute("Margin"));
+        Assert.Equal("26", (string?)badge.Attribute("Height"));
+        Assert.Equal("13", (string?)badge.Attribute("CornerRadius"));
         Assert.Equal("9,0", (string?)badge.Attribute("Padding"));
-        Assert.Equal("0,0,10,0", (string?)badge.Attribute("Margin"));
         Assert.Equal("1", (string?)badge.Attribute("BorderThickness"));
+
         var timerText = badge.Descendants(p + "TextBlock").Single(e => (string?)e.Attribute(x + "Name") == "TaskTimerText");
         Assert.Equal("14", (string?)timerText.Attribute("FontSize"));
         Assert.Equal("Bold", (string?)timerText.Attribute("FontWeight"));
@@ -111,17 +142,32 @@ public class TaskStep2aUiTests
         foreach (var el in new[] { badge, timerText, timerDot })
             foreach (var a in el.Attributes().Where(a => a.Name.LocalName is "Background" or "BorderBrush" or "Foreground" or "Fill"))
                 Assert.StartsWith("{DynamicResource ", a.Value);
-        Assert.Contains("TaskTitleText", taskBar.Descendants().Select(e => (string?)e.Attribute(x + "Name")));
-        Assert.Contains("TaskNextSep", taskBar.Descendants().Select(e => (string?)e.Attribute(x + "Name")));
-        Assert.Contains("TaskNextStepText", taskBar.Descendants().Select(e => (string?)e.Attribute(x + "Name")));
-        Assert.Equal("Collapsed", (string?)taskBar.Attribute("Visibility"));
+
+        var actions = topRow.Elements(p + "StackPanel").Single(e => (string?)e.Attribute(x + "Name") == "TaskActionsPanel");
+        var overviewPanelIndex = topChildren.FindIndex(e => e.Descendants().Any(d => (string?)d.Attribute(x + "Name") == "OverviewButton"));
+        var actionsIndex = topChildren.IndexOf(actions);
+        var topSlotIndex = topChildren.FindIndex(e => (string?)e.Attribute(x + "Name") == "TopSlot");
+        // In WPF DockPanel, a Dock="Right" element placed after Overview/Email/Add docks visually to its left.
+        Assert.True(overviewPanelIndex >= 0 && actionsIndex == overviewPanelIndex + 1 && topSlotIndex == actionsIndex + 1);
+        Assert.Equal("Right", (string?)actions.Attribute("DockPanel.Dock"));
+        Assert.Equal("Horizontal", (string?)actions.Attribute("Orientation"));
+        Assert.Equal("Center", (string?)actions.Attribute("VerticalAlignment"));
+        Assert.Equal("Collapsed", (string?)actions.Attribute("Visibility"));
+
         foreach (var btnName in new[] { "TaskKeepGoingButton", "TaskDoneButton", "TaskSnoozeButton", "TaskNoteButton" })
         {
-            var btn = taskBar.Descendants(p + "Button").Single(e => (string?)e.Attribute(x + "Name") == btnName);
+            var btn = actions.Elements(p + "Button").Single(e => (string?)e.Attribute(x + "Name") == btnName);
+            Assert.Equal("24", (string?)btn.Attribute("Height"));
+            Assert.Equal("8,0", (string?)btn.Attribute("Padding"));
+            Assert.Equal("12", (string?)btn.Attribute("FontSize"));
             Assert.False(string.IsNullOrWhiteSpace((string?)btn.Attribute("ToolTip")));
         }
-        var row1 = taskBar.Ancestors(p + "Grid").FirstOrDefault(g => (string?)g.Attribute("Grid.Row") == "1");
-        Assert.NotNull(row1);
+
+        var divider = actions.Elements(p + "Border").Single();
+        Assert.Equal("1", (string?)divider.Attribute("Width"));
+        Assert.Equal("16", (string?)divider.Attribute("Height"));
+        Assert.Equal("{DynamicResource Stroke}", (string?)divider.Attribute("Background"));
+        Assert.Equal("6,0,2,0", (string?)divider.Attribute("Margin"));
 
         var barCode = SourceText.Read("ViewWindow.TaskBar.cs");
         Assert.Contains("_views.ActiveTaskChanged += RefreshTaskBar;", barCode);
@@ -135,8 +181,17 @@ public class TaskStep2aUiTests
         Assert.Contains("ended ? \"AccentFg\" : \"Accent\"", style);
         Assert.Contains("ended ? \"AccentFg\" : \"Fg\"", style);
         Assert.Contains("AutomationProperties.SetName(TaskTimerBadge", style);
-        Assert.Contains("StyleTaskTimerBadge(", SourceText.Body(barCode, "void RefreshTaskBar("));
+        var refresh = SourceText.Body(barCode, "void RefreshTaskBar(");
+        Assert.Contains("StyleTaskTimerBadge(", refresh);
+        Assert.Contains("ActiveTaskDisplay.FormatBadgeTooltip(active)", refresh);
+        Assert.Contains("TaskTimerBadge.Visibility = Visibility.Collapsed;", refresh);
+        Assert.Contains("TaskActionsPanel.Visibility = Visibility.Collapsed;", refresh);
+        Assert.Contains("TaskTimerBadge.Visibility = Visibility.Visible;", refresh);
+        Assert.Contains("TaskActionsPanel.Visibility = Visibility.Visible;", refresh);
         Assert.Contains("Closed += (_, _) => DisposeTaskBar();", barCode);
+
+        var captionCode = SourceText.Read("ViewWindow.Caption.cs");
+        Assert.Contains("ReferenceEquals(d, TaskTimerBadge)", SourceText.Body(captionCode, "bool IsCaption("));
 
         var viewCode = SourceText.Read("ViewWindow.xaml.cs");
         Assert.Contains("InitTaskBar();", viewCode);

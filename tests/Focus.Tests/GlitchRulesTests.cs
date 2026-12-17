@@ -179,14 +179,15 @@ public class GlitchRulesTests
     }
 
     [Fact]
-    public void Wiring_LayoutHideAndTray()
+    public void Wiring_LayoutHideAndSettings()
     {
         var vw = Read("ViewWindow.xaml.cs");
         Assert.Contains("Glitch.Act(this, \"hide\");", Read("Models.cs"));
         Assert.Contains("Glitch.Note(line);", Read("ViewWindow.TabLog.cs"));
         var tray = Read("Tray.cs");
-        Assert.Contains("Header = \"Report a glitch\"", tray);
-        Assert.Contains("Glitch.WriteReport()", tray);
+        Assert.DoesNotContain("Report a glitch", tray);
+        Assert.Contains("Content=\"Report a glitch\"", Read("SettingsWindow.xaml"));
+        Assert.Contains("Glitch.WriteReport()", Body(Read("SettingsWindow.xaml.cs"), "void ReportGlitch_Click("));
     }
 
     [Fact]

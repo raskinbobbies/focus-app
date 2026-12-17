@@ -86,7 +86,7 @@ public class Sweep2UiTests
         int fill = build.IndexOf("ShownRules.FillUnshown(layout, ws.FocusedPane, ws.PaneShown, ws.Tabs, t => t.PaneId,"),
             sync = build.IndexOf("SyncPaneStrips();");
         Assert.True(fill >= 0 && fill < sync, "filled before the strips sync and the windows are placed");
-        Assert.Contains("t => !t.IsEmail && !IsPopped(t) && t is not WindowTab { Released: true });", build);
+        Assert.Contains("t => !IsPopped(t) && t is not WindowTab { Released: true });", build);
         var leave = Body(Read("ViewWindow.xaml.cs"), "void LeaveMany(");
         int pane = leave.IndexOf("var shownPane = shown?.PaneId;"), others = leave.IndexOf("ShownRules.Leaving(ws.PaneShown, tabs, At);"),
             run = leave.IndexOf("try { leave(); }");
@@ -123,11 +123,11 @@ public class Sweep2UiTests
     }
 
     [Fact]
-    public void Wiring_InASplitView_NeighborNeverHandsAnAppTabsPlaceToAnEmail() // review-292 S1
+    public void Wiring_NeighborStaysInSamePaneAndSkipsPoppedOutTabs()
     {
         var neighbor = Body(Read("ViewWindow.xaml.cs"), "static TabBase? Neighbor(");
-        Assert.Contains("?? ws.Tabs.FirstOrDefault(t => Here(t) && (gone.IsEmail || !t.IsEmail || ShownRules.LayoutOf(ws) is Pane));", neighbor);
-        Assert.DoesNotContain("FirstOrDefault(Here)", neighbor);
+        Assert.Contains("bool Here(TabBase t) => !IsPopped(t) && ShownRules.SamePane(ShownRules.LayoutOf(ws), t.PaneId, pane ?? gone.PaneId);", neighbor);
+        Assert.Contains("?? ws.Tabs.Skip(idx).FirstOrDefault(Here) ?? ws.Tabs.LastOrDefault(Here);", neighbor);
     }
 
     [Fact]

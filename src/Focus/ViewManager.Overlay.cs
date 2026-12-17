@@ -62,11 +62,11 @@ public sealed partial class ViewManager
     /// a press on its search section finds it still open: no time window is needed for a deactivate-then-click race.
     public bool PillSearchOpen => _switcher is { AtPillSearch: true };
 
-    /// ws's app and web tabs (not emails) in tab-bar order across its areas: as its view window shows them,
+    /// ws's tabs in tab-bar order across its areas: as its view window shows them,
     /// else top, left by group, bottom.
     public List<TabBase> PillTabs(Workspace ws) =>
         HostWindowOf(ws)?.TabOrder(ws)
-        ?? PillWheel.ByArea(ws.Tabs.Where(t => !t.IsEmail), t => (int)t.Area, t => (int)t.Group);
+        ?? PillWheel.ByArea(ws.Tabs, t => (int)t.Area, t => (int)t.Group);
 
     /// A tab picked on the view overlay (its list, or the wheel over its apps half) or in the quick switcher: what a click on that tab
     /// does in its view, with the view opened first as a click on it in the view list does. A popped-out tab's

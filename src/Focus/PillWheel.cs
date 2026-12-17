@@ -51,10 +51,10 @@ public static class PillWheel
     /// row brings it (ViewManager.Open), whichever pill the wheel turns over.
     public static bool IsViewStop(bool parked) => !parked;
 
-    /// A tab the wheel stops at: an app or web tab of the tab bars. Not an email (the email panel), a greyed
-    /// closed tab (stepping onto it would start the app or open the file) or an admin tab whose helper stopped
-    /// (its click restarts the helper). The list still offers those, and picking one there does what a click does.
-    public static bool IsStop(bool isEmail, bool isClosed, bool helperStopped) => !isEmail && !isClosed && !helperStopped;
+    /// A tab the wheel stops at: an app, email or web tab of the tab bars. Not a greyed closed tab (stepping onto
+    /// it would start the app or open the file) or an admin tab whose helper stopped (its click restarts the helper).
+    /// The list still offers those, and picking one there does what a click does.
+    public static bool IsStop(bool isEmail, bool isClosed, bool helperStopped) => !isClosed && !helperStopped;
 
     /// The tabs in tab-bar order when no view window shows them: top, then left (by its groups), then bottom;
     /// the view's own order within each. area: 0 top, 1 left, 2 bottom.

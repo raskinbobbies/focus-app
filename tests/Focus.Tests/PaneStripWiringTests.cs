@@ -44,7 +44,7 @@ public class PaneStripWiringTests
         Assert.Contains("foreach (var w in before.OfType<WindowTab>().Where(w => !w.PoppedOut && !ShownHere(w))) HideWindow(w);", focus);
         Assert.Contains("var bar = new TabBar(TabArea.Top, t => ShownRules.PaneOf(ShownLayout(), t.PaneId) == id);", strips);
         Assert.Contains("WireList(bar);", Body(strips, "PaneStrip NewStrip("));
-        Assert.Contains("if (_syncingStrips) return;\n            if (list == Emails", Body(Read("ViewWindow.xaml.cs"), "void WireList("));
+        Assert.Contains("if (_syncingStrips) return;\n            Activate(t);", Body(Read("ViewWindow.xaml.cs"), "void WireList("));
         Assert.Contains("body.MouseLeftButtonDown += (_, _) => FocusPane(id);", strips);
         Assert.Contains("var shown = id == focus ? _active : ws.PaneShown.GetValueOrDefault(id);", Body(strips, "void SyncPaneStrips()"));
         Assert.Contains("PanePlacement.Bodies(ShownLayout(), tl.X, tl.Y, br.X, br.Y, VisualTreeHelper.GetDpi(this).DpiScaleX, StripPx(), PaneFloors());",

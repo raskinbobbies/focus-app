@@ -17,7 +17,7 @@ public class IconGlyphTests
     public void AppFallbackIsNotThePopOutGlyph()
     {
         var models = SourceText.Read("Models.cs");
-        Assert.Contains("FallbackGlyph => \"\\uE737\";", models);
+        Assert.Contains("FallbackGlyph => IsEmail ? \"\\uE715\" : \"\\uE737\";", models);
         Assert.DoesNotContain("uE8A7", models, StringComparison.OrdinalIgnoreCase);
         var closed = SourceText.Read("ClosedTab.cs");
         Assert.Contains("IsApp ? \"\\uE737\"", closed);

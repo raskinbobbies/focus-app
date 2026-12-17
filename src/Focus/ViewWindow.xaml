@@ -54,9 +54,6 @@
                         <!-- Show all windows (quick switcher, key 0): no view is focused until one is picked. -->
                         <TextBlock x:Name="PillStepOut" Text="Not focused" Margin="0,0,6,0" FontWeight="SemiBold"
                                    Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Visibility="Collapsed"/>
-                        <!-- Another view has new emails (4b); the view menu says which. -->
-                        <Ellipse x:Name="PillNew" Width="6" Height="6" Margin="0,0,6,0" Fill="{DynamicResource Accent}"
-                                 VerticalAlignment="Center" Visibility="Collapsed"/>
                         <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="10"
                                    Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                     </StackPanel>
@@ -66,6 +63,19 @@
                          AutomationProperties.Name="View name" KeyDown="RenameBox_KeyDown"
                          LostKeyboardFocus="RenameBox_LostKeyboardFocus"/>
             </Grid>
+            <!-- Active task timer badge (Step 2a): inline in TopRow beside the view pill; tooltip shows title + next step. -->
+            <Border x:Name="TaskTimerBadge" DockPanel.Dock="Left" Visibility="Collapsed"
+                    VerticalAlignment="Center" Margin="0,0,6,0" Height="26" CornerRadius="13" Padding="9,0"
+                    BorderThickness="1" SnapsToDevicePixels="True"
+                    Background="{DynamicResource SubtleDeep}" BorderBrush="{DynamicResource Accent}">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse x:Name="TaskTimerDot" Width="7" Height="7" Margin="0,0,6,0"
+                             VerticalAlignment="Center" Fill="{DynamicResource Accent}"/>
+                    <TextBlock x:Name="TaskTimerText" FontSize="14" FontWeight="Bold"
+                               Foreground="{DynamicResource Fg}" Typography.NumeralAlignment="Tabular"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+            </Border>
             <!-- Pop out (main window) or Pop back in (a popped-out view's own window); set in code. -->
             <!-- No vertical margins on the 32 px buttons: the pill and the tabs set the row's height,
                  which the content area (and attached windows' placement) sits under. -->
@@ -87,21 +97,6 @@
                 <Button x:Name="OverviewButton" Style="{StaticResource IconBtn}" Content="&#xE80A;" Margin="0,0,4,0" Click="Overview_Click"
                         ToolTip="Overview of all views" ToolTipOpening="OverviewButton_ToolTipOpening"
                         AutomationProperties.Name="Overview" KeyboardNavigation.TabIndex="6"/>
-                <!-- Also a drop target for emails dragged from Outlook's list (4b). The badge: new emails. Its content is
-                     a Grid, so the button is named here and its count is added to the name in code (ShowNewMail). -->
-                <Button x:Name="EmailButton" Style="{StaticResource IconBtn}" AutomationProperties.Name="Email panel"
-                        AutomationProperties.HelpText="Shows or hides the email panel. Drop emails from Outlook on it to add them to this view."
-                        Click="ToggleEmailPanel_Click" ToolTip="Show or hide the email panel" KeyboardNavigation.TabIndex="7">
-                    <Grid>
-                        <TextBlock Text="&#xE715;" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <Border x:Name="EmailBadge" MinWidth="14" Height="14" Padding="3,0" CornerRadius="7" Margin="0,-9,-12,0"
-                                HorizontalAlignment="Right" VerticalAlignment="Top" Background="{DynamicResource Accent}"
-                                Visibility="Collapsed" IsHitTestVisible="False">
-                            <TextBlock x:Name="EmailBadgeText" FontFamily="Segoe UI" FontSize="9" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource AccentFg}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                    </Grid>
-                </Button>
                 <!-- New web tab · Add open window. Click (or right-click) opens the menu. -->
                 <Button x:Name="AddButton" Style="{StaticResource RoundIconBtn}" Content="&#xE710;" Margin="4,0,0,0"
                         Click="Add_Click" ToolTip="Add a web tab or an open window" KeyboardNavigation.TabIndex="3"
@@ -115,14 +110,40 @@
                     </Button.ContextMenu>
                 </Button>
             </StackPanel>
+            <!-- Active task action buttons (Step 2a): docked on the right, visually to the left of Overview/Email/Add. -->
+            <StackPanel x:Name="TaskActionsPanel" DockPanel.Dock="Right" Orientation="Horizontal"
+                        VerticalAlignment="Center" Margin="6,0,0,0" Visibility="Collapsed">
+                <Button x:Name="TaskKeepGoingButton" Content="Keep going" Style="{StaticResource AccentTextBtn}"
+                        Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0" Visibility="Collapsed"
+                        Click="TaskKeepGoing_Click" ToolTip="Keep working on this task in Task"
+                        AutomationProperties.Name="Keep going"/>
+                <Button x:Name="TaskDoneButton" Content="Done" Style="{StaticResource Btn}"
+                        Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0"
+                        Click="TaskDone_Click" ToolTip="Mark the active task done"
+                        AutomationProperties.Name="Done"/>
+                <Button x:Name="TaskSnoozeButton" Style="{StaticResource Btn}"
+                        Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0"
+                        Click="TaskSnooze_Click" ToolTip="Snooze the active task"
+                        AutomationProperties.Name="Snooze">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Snooze" VerticalAlignment="Center"/>
+                        <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="9"
+                                   Foreground="{DynamicResource Muted}" Margin="5,1,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="TaskNoteButton" Content="Note" Style="{StaticResource Btn}"
+                        Height="24" Padding="8,0" FontSize="12"
+                        Click="TaskNote_Click" ToolTip="Add or edit a next-step note"
+                        AutomationProperties.Name="Note"/>
+                <Border Width="1" Height="16" Background="{DynamicResource Stroke}" Margin="6,0,2,0" VerticalAlignment="Center"/>
+            </StackPanel>
             <!-- The top tab area; hidden while it has no tabs (its space then drags the window). -->
             <ContentControl x:Name="TopSlot" Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
         </DockPanel>
 
         <!-- Row 1: the left tab area's rail · content. The rail's space is empty here: the tab bar lives in an
              overlay window over it (ViewWindow.Sidebar.cs), so its open width can cover attached app windows and
-             web pages without resizing them. The email panel is an overlay too, over the content's right side
-             (ViewWindow.MailPanel.cs). -->
+             web pages without resizing them. -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="SideCol" Width="0"/>
@@ -133,65 +154,6 @@
                     BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,1,0"/>
 
             <DockPanel Grid.Column="1">
-                <!-- Active task bar (Step 2a): slim 36 px bar in Row 1 (never TopRow), shown only when the
-                     active task is linked to this view. -->
-                <Border x:Name="TaskBar" DockPanel.Dock="Top" Height="36" Visibility="Collapsed"
-                        Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Stroke}"
-                        BorderThickness="0,1,0,1" Padding="10,0,8,0" SnapsToDevicePixels="True">
-                    <DockPanel LastChildFill="True">
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
-                            <Button x:Name="TaskKeepGoingButton" Content="Keep going" Style="{StaticResource AccentTextBtn}"
-                                    Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0" Visibility="Collapsed"
-                                    Click="TaskKeepGoing_Click" ToolTip="Keep working on this task in Task"
-                                    AutomationProperties.Name="Keep going"/>
-                            <Button x:Name="TaskDoneButton" Content="Done" Style="{StaticResource Btn}"
-                                    Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0"
-                                    Click="TaskDone_Click" ToolTip="Mark the active task done"
-                                    AutomationProperties.Name="Done"/>
-                            <Button x:Name="TaskSnoozeButton" Style="{StaticResource Btn}"
-                                    Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0"
-                                    Click="TaskSnooze_Click" ToolTip="Snooze the active task"
-                                    AutomationProperties.Name="Snooze">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="Snooze" VerticalAlignment="Center"/>
-                                    <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="9"
-                                               Foreground="{DynamicResource Muted}" Margin="5,1,0,0" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="TaskNoteButton" Content="Note" Style="{StaticResource Btn}"
-                                    Height="24" Padding="8,0" FontSize="12"
-                                    Click="TaskNote_Click" ToolTip="Add or edit a next-step note"
-                                    AutomationProperties.Name="Note"/>
-                        </StackPanel>
-                        <Grid VerticalAlignment="Center">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto" MaxWidth="360"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Border x:Name="TaskTimerBadge" Grid.Column="0" CornerRadius="12" Height="24" Padding="9,0"
-                                    Margin="0,0,10,0" VerticalAlignment="Center" BorderThickness="1" SnapsToDevicePixels="True"
-                                    Background="{DynamicResource SubtleDeep}" BorderBrush="{DynamicResource Accent}">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Ellipse x:Name="TaskTimerDot" Width="7" Height="7" Margin="0,0,6,0"
-                                             VerticalAlignment="Center" Fill="{DynamicResource Accent}"/>
-                                    <TextBlock x:Name="TaskTimerText" FontSize="14" FontWeight="Bold"
-                                               Foreground="{DynamicResource Fg}" Typography.NumeralAlignment="Tabular"
-                                               VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </Border>
-                            <TextBlock x:Name="TaskTitleText" Grid.Column="1" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Fg}" TextTrimming="CharacterEllipsis"
-                                       VerticalAlignment="Center"/>
-                            <TextBlock x:Name="TaskNextSep" Grid.Column="3" Text="·" Margin="8,0"
-                                       Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Visibility="Collapsed"/>
-                            <TextBlock x:Name="TaskNextStepText" Grid.Column="4" Foreground="{DynamicResource Muted}"
-                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Visibility="Collapsed"/>
-                        </Grid>
-                    </DockPanel>
-                </Border>
                 <!-- Address bar, shown for web tabs only (code sets AddressBar.Visibility; the pill follows it):
                      a lock or globe glyph, the address, and Refresh. -->
                 <Border DockPanel.Dock="Top" Margin="8,6" Height="32" Style="{StaticResource FieldFrame}" CornerRadius="16"

@@ -88,8 +88,8 @@
     <Compile Include="..\..\src\Focus\Tasks\TaskMailRules.cs" Link="Rules\TaskMailRules.cs" />
     <Compile Include="..\..\src\Focus\Tasks\TaskPipeServer.cs" Link="Rules\TaskPipeServer.cs" />
     <Compile Include="..\..\src\Focus\Tasks\TaskPipeClient.cs" Link="Rules\TaskPipeClient.cs" />
+    <Compile Include="..\..\src\Focus\Tasks\SharedBridgeState.cs" Link="Rules\SharedBridgeState.cs" />
     <Compile Include="..\..\src\Focus\PlacementRules.cs" Link="Rules\PlacementRules.cs" />
-    <Compile Include="..\..\src\Focus\MailAutoHide.cs" Link="Rules\MailAutoHide.cs" />
     <Compile Include="..\..\src\Focus\Outlook\MailIdRule.cs" Link="Rules\MailIdRule.cs" />
     <Compile Include="..\..\src\Focus\Outlook\OutlookAttachRule.cs" Link="Rules\OutlookAttachRule.cs" />
     <Compile Include="..\..\src\Focus\Outlook\OutlookPollRule.cs" Link="Rules\OutlookPollRule.cs" />

@@ -9,8 +9,8 @@ using System.Windows.Media;
 
 namespace FocusApp;
 
-/// The app and web tabs in one of a view's tab areas: a horizontal strip (top, bottom), or a vertical
-/// list grouped Files · Web · Apps (left). Emails are left out; they belong to the email panel.
+/// The app, email and web tabs in one of a view's tab areas: a horizontal strip (top, bottom), or a vertical
+/// list grouped Files · Web · Apps (left).
 public partial class TabBar : TabListBase
 {
     readonly bool _vertical;
@@ -128,7 +128,8 @@ public partial class TabBar : TabListBase
 
     protected override ListBox List => _vertical ? Side : Strip;
     protected override bool CanPick => true;
-    protected override bool Accepts(TabBase tab) => !tab.IsEmail && (_inPane?.Invoke(tab) ?? tab.Area == Area);
+    protected override bool Accepts(TabBase tab) => _inPane?.Invoke(tab) ?? tab.Area == Area;
+    protected override bool DeferClickOnly(TabBase tab) => tab is WindowTab { PoppedOut: true, IsEmail: true };
 
     /// Its tabs again, after tabs moved between panes (a pane strip: a pane id is no property that tells).
     public void Refilter() => View?.Refresh();

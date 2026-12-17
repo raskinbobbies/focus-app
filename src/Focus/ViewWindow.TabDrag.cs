@@ -19,7 +19,7 @@ public partial class ViewWindow : ITabDragHost
     // Where the last DragOver would drop: the drag (and its zones) ends just before Drop runs.
     (TabArea Area, TabBase? Before)? _dropSpot;
 
-    IReadOnlyList<TabBase> ITabDragHost.DragTabs(TabBase tab) => tab.IsEmail ? [tab] : MenuTabs(tab);
+    IReadOnlyList<TabBase> ITabDragHost.DragTabs(TabBase tab) => MenuTabs(tab);
 
     void ITabDragHost.DragZones(bool show)
     {
@@ -115,11 +115,11 @@ public partial class ViewWindow : ITabDragHost
         if (DropOnPane(tabs) || _ws is not { } ws || _dropSpot is not { } spot) return;
         _dropSpot = null;
         var (area, before) = spot;
-        var moving = tabs.Where(t => !t.IsEmail && ws.Tabs.Contains(t)).ToList();
+        var moving = tabs.Where(ws.Tabs.Contains).ToList();
         foreach (var t in moving)
         {
             var index = before == null ? int.MaxValue
-                : ws.Tabs.Where(o => !o.IsEmail && o.Area == area && o != t).ToList().IndexOf(before);
+                : ws.Tabs.Where(o => o.Area == area && o != t).ToList().IndexOf(before);
             MoveTab(t, area, index < 0 ? int.MaxValue : index);
         }
         if (area == TabArea.Left) foreach (var g in moving.Select(t => t.Group).Distinct()) _left.Unfold(g);

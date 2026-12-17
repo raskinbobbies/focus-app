@@ -313,7 +313,7 @@ sealed class OverviewWindow : Window
             var rect = OverviewRules.PaneInTile(new OvRect(px.Left, px.Top, px.Width, px.Height), window, tile);
             panes.Add((pane.ToString(), rect));
             DrawPane(OverviewZoom.PaneTab(shown, view.FocusedPane, view.ActiveTab, view.PaneShown, view.Tabs, t => t.PaneId,
-                t => t.IsEmail, pane), rect);
+                t => t.PoppedOut, pane), rect);
         }
         _tiles.Add(new OvTile(view.Id.ToString(), labelRect, tile, panes));
     }

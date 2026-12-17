@@ -126,7 +126,7 @@ public class OverviewThumbsTests
         var window = Regex.Replace(Read("OverviewWindow.cs"), "//.*", "");
         var read = Regex.Matches(window, @"\.(\w+)").Select(m => m.Groups[1].Value).Where(members.Contains).ToHashSet();
         // PropertyChanged: 9a watches each view's (ActiveTab), Focus's own notification; no tab's is read.
-        string[] allowed = ["ExeFile", "GivenBack", "Saved", "HelperStopped", "Icon", "FallbackGlyph", "Title", "IsEmail", "PaneId", "PropertyChanged"];
+        string[] allowed = ["ExeFile", "GivenBack", "Saved", "HelperStopped", "Icon", "FallbackGlyph", "Title", "PoppedOut", "PaneId", "PropertyChanged"];
         Assert.Empty(read.Except(allowed));
         // Of Saved (the window's record), ViaHelper only.
         Assert.All(Regex.Matches(window, @"\.Saved\.(\w+)"), m => Assert.Equal("ViaHelper", m.Groups[1].Value));

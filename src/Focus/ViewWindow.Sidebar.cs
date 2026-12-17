@@ -109,7 +109,6 @@ public partial class ViewWindow
         }
         if (_sidePinned && !_sideOpen) Widen(); // expanded, back on screen (restored, a tab in the area again)
         var w = _sideWide ? SideWidth * px : br.X - tl.X;
-        if (_sideWide && MailLeft() is { } mailLeft) w = Math.Max(br.X - tl.X, Math.Min(w, mailLeft - tl.X));
         _side.Place(_hwnd, new Native.RECT
         {
             Left = (int)Math.Round(tl.X), Top = (int)Math.Round(tl.Y),
@@ -128,7 +127,7 @@ public partial class ViewWindow
         return (tl, br, (br.X - tl.X) / SideRail.ActualWidth);
     }
 
-    /// The sidebar and email panel back on top of this view's app window, which came to the front (a tab
+    /// The sidebar back on top of this view's app window, which came to the front (a tab
     /// was shown, or clicked).
     void RaiseSide(IntPtr fg)
     {
@@ -138,15 +137,7 @@ public partial class ViewWindow
         if (!FullScreenRule.ShouldHideOverlays(_heldFullScreen) && ViewOnTop())
         {
             if (_side.IsVisible) PlaceSide();
-            if (_mail.IsVisible)
-            {
-                // Activating a held app puts it over the panel until this re-raise: logged, as a possible flicker.
-                var top = fg != IntPtr.Zero ? fg : (_active as WindowTab)?.Hwnd ?? IntPtr.Zero; // zero: a tab was shown
-                if (top != IntPtr.Zero && Above(top, _mail.Handle))
-                    Store.Log($"email panel: {(HandsOff.WindowOrUnknown(top) ? "a Hands off app" : $"{Native.GetClass(top)} {top}")} came over it; raised again");
-                PlaceMail("foreground changed");
-            }
-            if (_toast is { IsVisible: true }) PlaceToast(); // last: a toast stays over the panels
+            if (_toast is { IsVisible: true }) PlaceToast(); // last: a toast stays over the sidebar
         }
         CheckTopmost();
     }
@@ -204,11 +195,11 @@ public partial class ViewWindow
         return false;
     }
 
-    /// Hide _side and _mail while a held app in this view is full-screen; restore them (and settle the
+    /// Hide _side while a held app in this view is full-screen; restore it (and settle the
     /// active tab back into its pane) once it leaves full-screen.
     void CheckHeldFullScreen()
     {
-        if (_closed || _side == null || _mail == null) return;
+        if (_closed || _side == null) return;
         var full = IsVisible && WindowState != WindowState.Minimized && _hwnd != IntPtr.Zero && !Native.IsIconic(_hwnd) && HeldAppFullScreen();
         var wasFull = _heldFullScreen;
         _heldFullScreen = full;
@@ -216,16 +207,10 @@ public partial class ViewWindow
         {
             if (_sideOpen || _sideWide) Shut();
             if (_side.IsVisible) _side.Hide();
-            if (_mail.IsVisible)
-            {
-                Store.Log("email panel window: hidden (held app full screen)");
-                _mail.Hide();
-            }
         }
         else if (wasFull)
         {
             PlaceSide();
-            PlaceMail("left full screen");
             if (_active is WindowTab { Released: false, PoppedOut: false } activeWin && !IsHeldWindowFullScreen(activeWin.Hwnd))
                 PositionActiveWindow();
         }
@@ -237,7 +222,7 @@ public partial class ViewWindow
     void SyncFullScreenWatch()
     {
         var run = !_closed && IsVisible && WindowState != WindowState.Minimized
-            && (_leftShown || Emails.Shown || _heldFullScreen) && ViewInFront();
+            && (_leftShown || _heldFullScreen) && ViewInFront();
         if (run)
         {
             if (!_fullScreenWatch.IsEnabled) _fullScreenWatch.Start();
@@ -254,26 +239,24 @@ public partial class ViewWindow
     /// an overlay is topmost (the held app may quit, hide or minimise with no foreground change).
     void CheckTopmost()
     {
-        if (_side == null || _mail == null || _toast == null) return; // before all overlays exist
-        if (_side.IsTopmost || _mail.IsTopmost || _toast.IsTopmost)
+        if (_side == null || _toast == null) return; // before all overlays exist
+        if (_side.IsTopmost || _toast.IsTopmost)
         {
             _zAt = 0;
             if (!ViewOnTop())
             {
                 var fg = Native.GetForegroundWindow();
                 _side.Demote(fg, ZDemote);
-                _mail.Demote(fg, ZDemote);
                 _toast.Demote(fg, ZDemote);
             }
             else if (ZFind(_side.Handle, ZWhen.OnTop) is { Topmost: false, Go: not ZGo.Unsure })
             {
                 // In front: back just above the held windows (Place leaves the band); a hidden one just leaves it.
                 if (_side.IsVisible) PlaceSide(); else _side.Demote(IntPtr.Zero, ZDemote);
-                if (_mail.IsVisible) PlaceMail("topmost check"); else _mail.Demote(IntPtr.Zero, ZDemote);
                 if (_toast.IsVisible) PlaceToast(); else _toast.Demote(IntPtr.Zero, ZDemote);
             }
         }
-        _topWatch.IsEnabled = _side.IsTopmost || _mail.IsTopmost || _toast.IsTopmost;
+        _topWatch.IsEnabled = _side.IsTopmost || _toast.IsTopmost;
     }
 
     readonly DispatcherTimer _topWatch = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -300,7 +283,7 @@ public partial class ViewWindow
     /// a click must take the keyboard.
     bool ViewOnTop() => ViewInFront() || RaisedOverForeground();
 
-    bool IsOverlay(IntPtr h) => h == _side.Handle || h == _mail.Handle || _toast != null && h == _toast.Handle;
+    bool IsOverlay(IntPtr h) => h == _side.Handle || _toast != null && h == _toast.Handle;
 
     /// Where an overlay goes in the z-order while this view is in front: just above the topmost of this
     /// window and its shown app windows, so a window it doesn't hold (Settings, an app's Find dialog,
@@ -466,7 +449,7 @@ public partial class ViewWindow
         }
         else if (e.Key == Key.F6 && Keyboard.Modifiers == ModifierKeys.None)
         {
-            if (!FocusMail() && !FocusToast()) LeaveSide(giveBack: true); // on to the email panel or a toast (this closes as focus leaves), or back
+            if (!FocusToast()) LeaveSide(giveBack: true); // on to a toast (this closes as focus leaves), or back
             e.Handled = true;
         }
         else if (e.Key != Key.F2) OnPreviewKeyDown(e);

@@ -79,6 +79,89 @@ public static class OfficeDocs
         return r ?? (null, null);
     }
 
+    /// Closes only the Excel workbook shown by hwnd when the Excel process has more than one workbook open,
+    /// so closing a visible tab doesn't quit Excel and close hidden workbooks in other views.
+    /// Returns true if COM handled the close (including when the user cancels a "Save changes?" prompt or
+    /// the prompt stays open past CallLimit), or false when CloseAsk should fall back to posting a window
+    /// close (only one workbook open, COM resolution failed, Excel hung before Close, or cooldown active).
+    public static async Task<bool> TryCloseWorkbookAsync(IntPtr hwnd)
+    {
+        Native.GetWindowThreadProcessId(hwnd, out var pid);
+        lock (Gate)
+            if (!Hang.MayAsk(pid, Environment.TickCount64)) return false;
+        var com = Com;
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = 0;
+        var closeInvoked = 0;
+        _ = com.BeginInvoke(() =>
+        {
+            Volatile.Write(ref started, 1);
+            try { tcs.SetResult(TryCloseWorkbookOnCom(hwnd, () => Volatile.Write(ref closeInvoked, 1))); }
+            catch (Exception ex)
+            {
+                Store.Log($"[office] close of {hwnd}: {ex.GetType().Name}: {ex.Message}");
+                tcs.SetResult(Volatile.Read(ref closeInvoked) == 1);
+            }
+        });
+        try { return await tcs.Task.WaitAsync(CallLimit).ConfigureAwait(false); }
+        catch (TimeoutException)
+        {
+            var invoked = Volatile.Read(ref closeInvoked) == 1;
+            var hung = Volatile.Read(ref started) == 1 && !invoked;
+            Abandon(com);
+            if (hung) lock (Gate) Hang.Hung(pid, Environment.TickCount64);
+            Store.Log($"[office] close of {hwnd} (pid {pid}): no answer in {CallLimit.TotalSeconds:0} s, COM thread replaced"
+                + (invoked ? " (workbook Close already invoked; save prompt likely open)"
+                    : hung ? $", not asked again for {OfficeHangRule.CooldownMs / 1000} s"
+                    : " (queued behind another call)"));
+            return invoked;
+        }
+    }
+
+    static bool TryCloseWorkbookOnCom(IntPtr hwnd, Action onCloseInvoked)
+    {
+        if (!Native.IsWindow(hwnd)) return false;
+        var pane = FindChild(hwnd, "EXCEL7");
+        if (pane == IntPtr.Zero) return false;
+        var iid = IID_IDispatch;
+        if (AccessibleObjectFromWindow(pane, OBJID_NATIVEOM, ref iid, out var win) != 0 || win == null) return false;
+        object? wbObj = null, appObj = null, booksObj = null;
+        try
+        {
+            dynamic w = win;
+            wbObj = w.Parent; // Excel's Window.Parent is its Workbook
+            if (wbObj == null) return false;
+            dynamic wb = wbObj;
+            appObj = wb.Application;
+            if (appObj == null) return false;
+            dynamic app = appObj;
+            booksObj = app.Workbooks;
+            if (booksObj == null) return false;
+            dynamic books = booksObj;
+            int count = (int)books.Count;
+            if (count <= 1) return false;
+            onCloseInvoked();
+            try
+            {
+                wb.Close();
+            }
+            catch (COMException ex)
+            {
+                // User cancelled Save prompt (e.g. RPC_E_CALL_REJECTED / 0x800A03EC):
+                // workbook close was already requested, so do not fall back to posting a window close.
+                Store.Log($"[office] close of {hwnd}: COMException (0x{ex.HResult:X8}): {ex.Message}");
+            }
+            return true;
+        }
+        finally
+        {
+            OutlookCom.FinalRelease(booksObj);
+            OutlookCom.FinalRelease(appObj);
+            OutlookCom.FinalRelease(wbObj);
+            OutlookCom.FinalRelease(win);
+        }
+    }
+
     /// Runs read on the Office COM thread, for at most CallLimit (then the thread is given up: TimedOut, for
     /// the call that was running; one queued behind it just gets no answer). An app that timed out isn't
     /// asked again for a while (OfficeHangRule), and neither is any app while too many given-up threads are

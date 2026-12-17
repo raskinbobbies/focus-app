@@ -144,28 +144,12 @@ public class TaskStep2cTests
     }
 
     [Fact]
-    public void ViewWindow_EmailPanel_and_ViewManager_wire_step2c_make_this_a_task()
+    public void ViewWindow_and_ViewManager_wire_step2c_make_this_a_task()
     {
         var tabMenuBody = SourceText.Body(SourceText.Read("ViewWindow.xaml.cs"), "void TabMenu(");
         Assert.Contains("tabs.Count == 1 && Settings.Current.AllowTaskOpenViews", tabMenuBody);
         Assert.Contains("Header = \"Make this a task\"", tabMenuBody);
         Assert.Contains("_views.CreateTaskFromViewAsync(ws, TaskCreateRules.FromTab(tab))", tabMenuBody);
-
-        var viewWindowCode = SourceText.Read("ViewWindow.xaml.cs");
-        Assert.Contains("Emails.MailMakeTaskRequested +=", viewWindowCode);
-        Assert.Contains("CreateTaskFromViewAsync(_ws, TaskCreateRules.FromMail(", viewWindowCode);
-
-        var emailPanelCode = SourceText.Read("EmailPanel.xaml.cs");
-        Assert.Contains("public event Action<OutlookMail>? MailMakeTaskRequested;", emailPanelCode);
-        var mailMenuBody = SourceText.Body(emailPanelCode, "void ShowMailMenu(");
-        Assert.Contains("Settings.Current.AllowTaskOpenViews", mailMenuBody);
-        Assert.Contains("Header = \"Make this a task\"", mailMenuBody);
-        Assert.Contains("if (Workspace == ws) MailMakeTaskRequested?.Invoke(r.Mail)", mailMenuBody);
-        var addMakeTask = mailMenuBody.IndexOf("menu.Items.Add(makeTask);", StringComparison.Ordinal);
-        var addSep = mailMenuBody.IndexOf("menu.Items.Add(new Separator());", StringComparison.Ordinal);
-        var addRemove = mailMenuBody.IndexOf("menu.Items.Add(remove);", StringComparison.Ordinal);
-        Assert.True(addMakeTask > 0 && addSep > addMakeTask && addRemove > addSep,
-            "Make this a task and a Separator should appear above Remove from view");
 
         var createBody = SourceText.Body(SourceText.Read("ViewManager.Tasks.cs"), "public async Task CreateTaskFromViewAsync(");
         Assert.Contains("if (Quitting || !Settings.Current.AllowTaskOpenViews) return;", createBody);
