@@ -132,21 +132,39 @@ public class TopCutTests
     [InlineData("CabinetWClass", false, false)]       // Explorer keeps its crop
     [InlineData("Qt6121QWindowIcon", false, true)]    // Telegram Desktop (Qt 6): never cut (2026-12-18)
     [InlineData("Qt51515QWindowIcon", false, true)]   // Qt 5 window icon class: never cut
+    [InlineData("XLMAIN", false, true)]               // Excel: Office custom frame draws green line across TopRow (2026-12-18)
+    [InlineData("OpusApp", false, true)]              // Word
+    [InlineData("PPTFrameClass", false, true)]        // PowerPoint
+    [InlineData("rctrl_renwnd32", false, true)]       // Classic Outlook
     [InlineData("CabinetWClass", true, true)]         // an app that replaced Focus's crop in a row
     [InlineData("Chrome_WidgetWin_1", true, true)]
-    public void Chromium_Qt_windows_and_repeat_replacers_shape_themselves(string cls, bool replaced, bool shapes) =>
+    public void Chromium_Qt_Office_windows_and_repeat_replacers_shape_themselves(string cls, bool replaced, bool shapes) =>
         Assert.Equal(shapes, TopCut.ShapesItself(cls, replaced));
 
     [Theory]
     [InlineData("Qt6121QWindowIcon", true)]
     [InlineData("Qt51515QWindowIcon", true)]
     [InlineData("Notepad", false)]
-    [InlineData("XLMAIN", false)]
+    [InlineData("CabinetWClass", false)]
     [InlineData("QtQWindowIcon", false)]
     [InlineData("Qt6abcQWindowIcon", false)]
     public void Only_Qt_digit_QWindowIcon_classes_match_IsQtWindow(string cls, bool expected)
     {
         Assert.Equal(expected, TopCut.IsQtWindow(cls));
+        Assert.Equal(expected, TopCut.ShapesItself(cls, replacesCrop: false));
+    }
+
+    [Theory]
+    [InlineData("XLMAIN", true)]
+    [InlineData("OpusApp", true)]
+    [InlineData("PPTFrameClass", true)]
+    [InlineData("rctrl_renwnd32", true)]
+    [InlineData("xlmain", false)]
+    [InlineData("Notepad", false)]
+    [InlineData("CabinetWClass", false)]
+    public void Only_Office_window_classes_match_IsOfficeWindow(string cls, bool expected)
+    {
+        Assert.Equal(expected, TopCut.IsOfficeWindow(cls));
         Assert.Equal(expected, TopCut.ShapesItself(cls, replacesCrop: false));
     }
 
