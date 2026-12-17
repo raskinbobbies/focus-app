@@ -11,11 +11,11 @@
         Background="{DynamicResource Content}" Foreground="{DynamicResource Fg}"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" UseLayoutRounding="True">
     <Window.Resources>
-        <!-- A section heading: 12 semibold Muted, flush with the page's left edge (Task rhythm: 24 above, 6 below). -->
+        <!-- A section heading matching Task's Settings.Heading: 14 SemiBold ink, 24 above and 6 below. -->
         <Style x:Key="Heading" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontSize" Value="14"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="0,24,0,6"/>
             <Setter Property="AutomationProperties.HeadingLevel" Value="Level2"/>
@@ -27,7 +27,7 @@
         </Style>
         <!-- One choice of a segmented control: choice chip matching Task (accent tint + border when checked). -->
         <Style x:Key="Segment" TargetType="RadioButton">
-            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="MinHeight" Value="36"/>
             <Setter Property="MinWidth" Value="72"/>
             <Setter Property="Padding" Value="12,0"/>
             <Setter Property="Margin" Value="0,0,6,6"/>
@@ -43,7 +43,7 @@
                     <ControlTemplate TargetType="RadioButton">
                         <Grid x:Name="Root" SnapsToDevicePixels="True">
                             <Border x:Name="Fill" CornerRadius="8" Background="{DynamicResource Accent}" Opacity="0"/>
-                            <Border x:Name="Hover" CornerRadius="8" Background="{DynamicResource Subtle}" Opacity="0"/>
+                            <Border x:Name="Hover" CornerRadius="8" Background="{TemplateBinding Foreground}" Opacity="0"/>
                             <Border x:Name="Chip" CornerRadius="8" BorderThickness="1"
                                     BorderBrush="{DynamicResource Stroke}" Background="Transparent"/>
                             <ContentPresenter Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"
@@ -52,8 +52,8 @@
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Hover" Property="Opacity" Value="1"/>
-                                <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource Fg}"/>
+                                <Setter TargetName="Hover" Property="Opacity" Value="0.07"/>
+                                <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource Muted}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Fill" Property="Opacity" Value="0.12"/>
@@ -69,6 +69,58 @@
                                 </MultiDataTrigger.Conditions>
                                 <Setter TargetName="Fill" Property="Opacity" Value="1"/>
                                 <Setter Property="Foreground" Value="{DynamicResource AccentFg}"/>
+                            </MultiDataTrigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Primary CTA matching Task's Button.Primary (used for "Install & restart"). -->
+        <Style x:Key="PrimaryBtn" TargetType="Button" BasedOn="{StaticResource Btn}">
+            <Setter Property="Background" Value="{DynamicResource Accent}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentFg}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid x:Name="Root" RenderTransformOrigin="0.5,0.5" SnapsToDevicePixels="True">
+                            <Border x:Name="Chrome" CornerRadius="8" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
+                            <Border x:Name="Wash" CornerRadius="8" Background="{TemplateBinding Foreground}" Opacity="0"/>
+                            <ContentPresenter Margin="{TemplateBinding Padding}" RecognizesAccessKey="True"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver" Value="True"/>
+                                    <Condition Property="IsEnabled" Value="True"/>
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Wash" Property="Opacity" Value="0.1"/>
+                            </MultiTrigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Wash" Property="Opacity" Value="0.18"/>
+                                <Setter TargetName="Root" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="0.98" ScaleY="0.98"/>
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Wash" Property="Opacity" Value="0"/>
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource Fg}"/>
+                                <Setter TargetName="Chrome" Property="BorderThickness" Value="2"/>
                             </MultiDataTrigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Root" Property="Opacity" Value="0.4"/>
@@ -101,17 +153,16 @@
                                 </ContentPresenter.Resources>
                             </ContentPresenter>
                             <Border x:Name="Track" Grid.Column="1" Width="40" Height="20" CornerRadius="10" Margin="16,0,0,0"
-                                    VerticalAlignment="Center" BorderThickness="1.5" BorderBrush="{DynamicResource Muted}"
+                                    VerticalAlignment="Center" BorderThickness="1.5" BorderBrush="{DynamicResource Stroke}"
                                     Background="Transparent" SnapsToDevicePixels="True">
                                 <Ellipse x:Name="Knob" Width="12" Height="12" Margin="3,0" HorizontalAlignment="Left"
-                                         Fill="{DynamicResource Muted}"/>
+                                         Fill="{DynamicResource Stroke}"/>
                             </Border>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Track" Property="Background" Value="{DynamicResource Subtle}"/>
-                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Fg}"/>
-                                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource Fg}"/>
+                                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource Muted}"/>
+                                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource Muted}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent}"/>
@@ -131,7 +182,8 @@
             </Setter>
         </Style>
         <!-- A page in the left rail matching Task: 36 px, radius 8, Subtle on hover; the shown page is Accent-tinted
-             and semibold with a short round Accent bar on its left (no square buttons, Decision 13). -->
+             and semibold with a short round Accent bar on its left (no square buttons, Decision 13). Tag="Update"
+             shows a cobalt update-available dot while another tab is selected. -->
         <Style x:Key="NavItem" TargetType="ListBoxItem">
             <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
             <Setter Property="FontSize" Value="13"/>
@@ -148,7 +200,11 @@
                             <Border x:Name="Hover" CornerRadius="8" Background="{DynamicResource Subtle}" Opacity="0"/>
                             <Border x:Name="Bar" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left"
                                     VerticalAlignment="Center" Background="{DynamicResource Accent}" Visibility="Collapsed"/>
-                            <ContentPresenter Margin="12,6" VerticalAlignment="Center"/>
+                            <DockPanel Margin="12,6" VerticalAlignment="Center">
+                                <Ellipse x:Name="UpdateDot" DockPanel.Dock="Right" Width="6" Height="6" Margin="8,0,0,0"
+                                         Fill="{DynamicResource Accent}" Visibility="Collapsed" VerticalAlignment="Center"/>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </DockPanel>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -163,6 +219,15 @@
                             </Trigger>
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Update"/>
+                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="False"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="UpdateDot" Property="Visibility" Value="Visible"/>
+                                <Setter Property="AutomationProperties.HelpText" Value="Update available. Open this tab to install."/>
+                                <Setter Property="ToolTip" Value="Update available"/>
+                            </MultiDataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
                                     <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
                                 </MultiDataTrigger.Conditions>
@@ -170,6 +235,134 @@
                                 <Setter TargetName="Bar" Property="Background" Value="{DynamicResource AccentFg}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource AccentFg}"/>
                             </MultiDataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Thin 8 px minimal pill overlay scrollbars matching Task (shown on hover, always visible in High Contrast). -->
+        <Style x:Key="ScrollBar.Page" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Rectangle Fill="Transparent"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ScrollBar.Thumb" TargetType="Thumb">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border x:Name="Bar" CornerRadius="3" Margin="1" Background="{DynamicResource Stroke}"/>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bar" Property="Background" Value="{DynamicResource Muted}"/>
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="Bar" Property="Background" Value="{DynamicResource Muted}"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                                <Setter TargetName="Bar" Property="Background" Value="{DynamicResource Stroke}"/>
+                            </DataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Bar" Property="Background" Value="{DynamicResource Accent}"/>
+                            </MultiDataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                                    <Condition Binding="{Binding IsDragging, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter TargetName="Bar" Property="Background" Value="{DynamicResource Accent}"/>
+                            </MultiDataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="8"/>
+            <Setter Property="MinWidth" Value="8"/>
+            <Setter Property="Height" Value="Auto"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource ScrollBar.Page}" Command="ScrollBar.PageUpCommand"/>
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource ScrollBar.Page}" Command="ScrollBar.PageDownCommand"/>
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Style="{StaticResource ScrollBar.Thumb}" MinHeight="24"/>
+                            </Track.Thumb>
+                        </Track>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Width" Value="Auto"/>
+                    <Setter Property="MinWidth" Value="0"/>
+                    <Setter Property="Height" Value="8"/>
+                    <Setter Property="MinHeight" Value="8"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ScrollBar">
+                                <Track x:Name="PART_Track">
+                                    <Track.DecreaseRepeatButton>
+                                        <RepeatButton Style="{StaticResource ScrollBar.Page}" Command="ScrollBar.PageLeftCommand"/>
+                                    </Track.DecreaseRepeatButton>
+                                    <Track.IncreaseRepeatButton>
+                                        <RepeatButton Style="{StaticResource ScrollBar.Page}" Command="ScrollBar.PageRightCommand"/>
+                                    </Track.IncreaseRepeatButton>
+                                    <Track.Thumb>
+                                        <Thumb Style="{StaticResource ScrollBar.Thumb}" MinWidth="24"/>
+                                    </Track.Thumb>
+                                </Track>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style TargetType="ScrollViewer">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollViewer">
+                        <Grid Background="{TemplateBinding Background}">
+                            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="{TemplateBinding Padding}"
+                                                    CanContentScroll="{TemplateBinding CanContentScroll}"/>
+                            <ScrollBar x:Name="PART_VerticalScrollBar" Orientation="Vertical" HorizontalAlignment="Right" Opacity="0"
+                                       Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}"
+                                       Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                       Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" Cursor="Arrow"/>
+                            <ScrollBar x:Name="PART_HorizontalScrollBar" Orientation="Horizontal" VerticalAlignment="Bottom" Opacity="0"
+                                       Maximum="{TemplateBinding ScrollableWidth}" ViewportSize="{TemplateBinding ViewportWidth}"
+                                       Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                       Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}" Cursor="Arrow"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="PART_VerticalScrollBar" Property="Opacity" Value="1"/>
+                                <Setter TargetName="PART_HorizontalScrollBar" Property="Opacity" Value="1"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                                <Setter TargetName="PART_VerticalScrollBar" Property="Opacity" Value="1"/>
+                                <Setter TargetName="PART_HorizontalScrollBar" Property="Opacity" Value="1"/>
+                            </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -364,7 +557,7 @@
         <TextBlock Text="General" Style="{StaticResource PageTitle}"/>
         <StackPanel local:SettingRow.Id="Looks">
         <StackPanel Orientation="Horizontal">
-            <TextBlock Text="APPEARANCE" Style="{StaticResource Heading}"/>
+            <TextBlock Text="Appearance" Style="{StaticResource Heading}" Margin="0,16,0,6"/>
             <Button Style="{StaticResource InfoTip}" Margin="6,0,0,6" VerticalAlignment="Bottom" AutomationProperties.Name="About: Appearance"
                     AutomationProperties.HelpText="Focus's own windows, the view buttons and built-in web tabs. Apps you add keep their own look. Windows high contrast always wins.">
                 <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
@@ -438,7 +631,7 @@
         <TextBlock Text="Views &amp; tabs" Style="{StaticResource PageTitle}"/>
         <StackPanel local:SettingRow.Id="Areas">
         <StackPanel Orientation="Horizontal">
-            <TextBlock Text="NEW TABS GO TO" Style="{StaticResource Heading}"/>
+            <TextBlock Text="New tabs go to" Style="{StaticResource Heading}" Margin="0,16,0,6"/>
             <Button Style="{StaticResource InfoTip}" Margin="6,0,0,6" VerticalAlignment="Bottom" AutomationProperties.Name="About: New tabs go to"
                     AutomationProperties.HelpText="The tab area a new tab joins. Right-click any tab and pick Move to for another area.">
                 <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
@@ -453,7 +646,7 @@
         </StackPanel>
         <StackPanel local:SettingRow.Id="Webs">
         <StackPanel Orientation="Horizontal">
-            <TextBlock Text="WEB TABS" Style="{StaticResource Heading}"/>
+            <TextBlock Text="Web tabs" Style="{StaticResource Heading}"/>
             <Button Style="{StaticResource InfoTip}" Margin="6,0,0,6" VerticalAlignment="Bottom" AutomationProperties.Name="About: Web tabs open in"
                     AutomationProperties.HelpText="Where New web tab (Ctrl+T) opens. A default-browser window is an app tab with your logins, extensions and history.">
                 <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
@@ -523,7 +716,7 @@
         <TextBlock Text="Rules" Style="{StaticResource PageTitle}"/>
         <StackPanel local:SettingRow.Id="RuleRows">
         <StackPanel Orientation="Horizontal">
-            <TextBlock Text="RULES" Style="{StaticResource Heading}"/>
+            <TextBlock Text="Rules" Style="{StaticResource Heading}" Margin="0,16,0,6"/>
             <Button Style="{StaticResource InfoTip}" Margin="6,0,0,6" VerticalAlignment="Bottom" AutomationProperties.Name="About: Rules"
                     AutomationProperties.HelpText="New windows and new mail that go to a view by themselves. Make one from a tab's or an email's right-click menu: Always put … here.">
                 <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
@@ -541,7 +734,7 @@
         <TextBlock Text="Apps &amp; windows" Style="{StaticResource PageTitle}"/>
         <StackPanel local:SettingRow.Id="Ignored">
         <StackPanel Orientation="Horizontal">
-            <TextBlock Text="DON'T ADD AUTOMATICALLY" Style="{StaticResource Heading}"/>
+            <TextBlock Text="Don't add automatically" Style="{StaticResource Heading}" Margin="0,16,0,6"/>
             <Button Style="{StaticResource InfoTip}" Margin="6,0,0,6" VerticalAlignment="Bottom" AutomationProperties.Name="About: Don't add automatically"
                     AutomationProperties.HelpText="These apps never show the drop strip, never join a view on their own, and can't be picked in Add open window.">
                 <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
@@ -584,7 +777,7 @@
         </StackPanel>
         <StackPanel local:SettingRow.Id="Positions">
         <StackPanel Orientation="Horizontal">
-            <TextBlock Text="DROP STRIP" Style="{StaticResource Heading}"/>
+            <TextBlock Text="Drop strip" Style="{StaticResource Heading}"/>
             <Button Style="{StaticResource InfoTip}" Margin="6,0,0,6" VerticalAlignment="Bottom" AutomationProperties.Name="About: Drop strip position"
                     AutomationProperties.HelpText="Where the strip appears while you drag a window. It moves on the next drag.">
                 <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
@@ -602,7 +795,7 @@
             <!-- Opens itself while the helper needs an update or has a problem, or admin windows are hidden
                  (SettingsMore.AppsOpensItself, from ShowHelper). -->
             <StackPanel local:SettingRow.Id="HelperState">
-        <TextBlock Text="ADMIN APPS" Style="{StaticResource Heading}" Margin="0,4,0,8"/>
+        <TextBlock Text="Admin apps" Style="{StaticResource Heading}" Margin="0,4,0,6"/>
         <TextBlock Text="Lets Focus hold windows of apps that run as administrator." Style="{StaticResource Line}" Margin="0,0,0,2"/>
         <TextBlock x:Name="HelperState" Style="{StaticResource Caption}" Margin="0,0,0,8"/>
         <WrapPanel Orientation="Horizontal">
@@ -649,7 +842,7 @@
         <StackPanel x:Name="ShortcutsPage" AutomationProperties.Name="Shortcuts">
         <TextBlock Text="Shortcuts" Style="{StaticResource PageTitle}"/>
         <StackPanel local:SettingRow.Id="SwitcherKey">
-        <TextBlock Text="QUICK SWITCHER SHORTCUT" Style="{StaticResource Heading}"/>
+        <TextBlock Text="Quick switcher shortcut" Style="{StaticResource Heading}" Margin="0,16,0,6"/>
         <TextBlock Text="Search every view and tab from anywhere." Style="{StaticResource Line}"/>
         <WrapPanel x:Name="SwitcherKey" Orientation="Horizontal" Margin="0,0,0,2" AutomationProperties.Name="Quick switcher shortcut">
             <RadioButton Content="Ctrl+Alt+Space" Tag="{x:Static local:SwitcherShortcut.CtrlAltSpace}" Style="{StaticResource Segment}" GroupName="SwitcherKey" Checked="SwitcherKey_Checked"/>
@@ -659,7 +852,7 @@
         </StackPanel>
         <!-- Read-only (SettingsWindow.ShowKeys, ShortcutList): every key and gesture; global keys only if registered. -->
         <StackPanel local:SettingRow.Id="Keys">
-        <TextBlock Text="KEYBOARD &amp; MOUSE" Style="{StaticResource Heading}"/>
+        <TextBlock Text="Keyboard &amp; mouse" Style="{StaticResource Heading}"/>
         <TextBlock Text="Every key and mouse gesture Focus listens for." Style="{StaticResource Line}" Margin="0,0,0,2"/>
         <ItemsControl x:Name="Keys" AutomationProperties.Name="Keyboard and mouse" Focusable="False">
             <ItemsControl.ItemTemplate>
@@ -698,7 +891,7 @@
                    AutomationProperties.LiveSetting="Polite"/>
         <WrapPanel Orientation="Horizontal">
             <Button x:Name="UpdateCheckButton" Content="Check now" Style="{StaticResource Btn}" Margin="0,0,8,6" Click="UpdateCheck_Click"/>
-            <Button x:Name="UpdateInstallButton" Content="Install &amp; restart" Style="{StaticResource Btn}" Margin="0,0,0,6"
+            <Button x:Name="UpdateInstallButton" Content="Install &amp; restart" Style="{StaticResource PrimaryBtn}" Margin="0,0,0,6"
                     Visibility="Collapsed" Click="UpdateInstall_Click"/>
         </WrapPanel>
         </StackPanel>
@@ -706,7 +899,7 @@
         <StackPanel x:Name="HandsOffPage" AutomationProperties.Name="Hands off">
         <TextBlock Text="Hands off" Style="{StaticResource PageTitle}"/>
         <StackPanel local:SettingRow.Id="HandsOffRows">
-        <TextBlock Text="HANDS OFF (NEVER TOUCH)" Style="{StaticResource Heading}"/>
+        <TextBlock Text="Hands off (never touch)" Style="{StaticResource Heading}" Margin="0,16,0,6"/>
         <TextBlock Text="Stricter than Don't add automatically, which only stops Focus adding an app by itself." Style="{StaticResource Line}" Margin="0,0,0,2"/>
         <TextBlock Text="Focus acts as if these apps don't exist: it never looks inside their process, watches, asks, draws or holds their windows. For games with anti-cheat. Held windows go back to the desktop when added. No program can promise an anti-cheat won't flag it."
                    Style="{StaticResource Caption}" Margin="0,0,0,8"/>

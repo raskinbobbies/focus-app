@@ -50,13 +50,17 @@ public class AppUpdaterTests
     {
         var v7 = Parse("v0.1.0-preview.7");
         var v8 = Parse("v0.1.0-preview.8");
+        var v9 = Parse("v0.1.0-preview.9");
+        var v10 = Parse("v0.1.0-preview.10");
         var v14 = Parse("v0.1.0-preview.14");
         var vAlpha = Parse("v0.1.0-preview.alpha");
         var vRel = Parse("v0.1.0");
         var vNext = Parse("v0.2.0");
 
         Assert.True(v7 < v8);
-        Assert.True(v8 < v14);
+        Assert.True(v8 < v9);
+        Assert.True(v9 < v10);
+        Assert.True(v10 < v14);
         Assert.True(v14 < vAlpha); // numeric < non-numeric per SemVer 2.0.0
         Assert.True(vAlpha < vRel); // prerelease < release
         Assert.True(vRel < vNext);
@@ -143,6 +147,158 @@ public class AppUpdaterTests
         Assert.Equal("Focus-win-x64.zip", res.Release.AssetFileName);
         Assert.NotNull(res.Release.ChecksumsDownloadUrl);
         Assert.NotNull(res.Release.ReleasePageUrl);
+    }
+
+    [Fact]
+    public async Task CheckLatestAsync_requests_per_page_30_and_selects_highest_semver_out_of_order()
+    {
+        Uri? requestedUri = null;
+        var json = """
+            [
+              {
+                "tag_name": "v0.1.0-preview.9",
+                "draft": false,
+                "html_url": "https://github.com/raskinbobbies/focus-app/releases/tag/v0.1.0-preview.9",
+                "assets": [
+                  { "name": "Focus-win-x64.zip", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.9/Focus-win-x64.zip" },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.9/SHA256SUMS.txt" }
+                ]
+              },
+              {
+                "tag_name": "v0.1.0-preview.8",
+                "draft": false,
+                "html_url": "https://github.com/raskinbobbies/focus-app/releases/tag/v0.1.0-preview.8",
+                "assets": [
+                  { "name": "Focus-win-x64.zip", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.8/Focus-win-x64.zip" },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.8/SHA256SUMS.txt" }
+                ]
+              },
+              {
+                "tag_name": "v0.1.0-preview.10",
+                "draft": false,
+                "html_url": "https://github.com/raskinbobbies/focus-app/releases/tag/v0.1.0-preview.10",
+                "assets": [
+                  { "name": "Focus-win-x64.zip", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.10/Focus-win-x64.zip" },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.10/SHA256SUMS.txt" }
+                ]
+              }
+            ]
+            """;
+
+        using var updater = new GitHubReleaseUpdater(new StubHandler(req =>
+        {
+            requestedUri = req.RequestUri;
+            return JsonResponse(json);
+        }));
+
+        var res = await updater.CheckLatestAsync(Parse("v0.1.0-preview.9"));
+
+        Assert.NotNull(requestedUri);
+        Assert.Contains("per_page=30", requestedUri!.Query);
+        Assert.Equal(UpdateCheckStatus.UpdateAvailable, res.Status);
+        Assert.NotNull(res.Release);
+        Assert.Equal("v0.1.0-preview.10", res.Release!.Tag);
+        Assert.Equal(Parse("v0.1.0-preview.10"), res.Release.Version);
+        Assert.Equal(
+            new Uri("https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.10/Focus-win-x64.zip"),
+            res.Release.AssetDownloadUrl);
+    }
+
+    [Fact]
+    public async Task CheckLatestAsync_skips_newer_draft_and_unparseable_releases_to_select_highest_published()
+    {
+        var json = """
+            [
+              "not-an-object",
+              {
+                "tag_name": "v0.1.0-preview.11",
+                "draft": true,
+                "assets": [
+                  { "name": "Focus-win-x64.zip", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.11/Focus-win-x64.zip" },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.11/SHA256SUMS.txt" }
+                ]
+              },
+              {
+                "tag_name": "nightly-build",
+                "draft": false,
+                "assets": []
+              },
+              {
+                "tag_name": "v0.1.0-preview.9",
+                "draft": false,
+                "assets": [
+                  { "name": "Focus-win-x64.zip", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.9/Focus-win-x64.zip" },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.9/SHA256SUMS.txt" }
+                ]
+              },
+              {
+                "tag_name": "v0.1.0-preview.10",
+                "draft": false,
+                "assets": [
+                  { "name": "Focus-win-x64.zip", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.10/Focus-win-x64.zip" },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.10/SHA256SUMS.txt" }
+                ]
+              }
+            ]
+            """;
+
+        using var updater = new GitHubReleaseUpdater(new StubHandler(_ => JsonResponse(json)));
+        var res = await updater.CheckLatestAsync(Parse("v0.1.0-preview.9"));
+
+        Assert.Equal(UpdateCheckStatus.UpdateAvailable, res.Status);
+        Assert.NotNull(res.Release);
+        Assert.Equal("v0.1.0-preview.10", res.Release!.Tag);
+    }
+
+    [Fact]
+    public async Task CheckLatestAsync_fails_closed_when_highest_release_is_missing_assets_or_untrusted()
+    {
+        var missingAssetsJson = """
+            [
+              {
+                "tag_name": "v0.1.0-preview.10",
+                "draft": false,
+                "assets": [
+                  { "name": "Focus-win-x64.zip", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.10/Focus-win-x64.zip" },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.10/SHA256SUMS.txt" }
+                ]
+              },
+              {
+                "tag_name": "v0.1.0-preview.11",
+                "draft": false,
+                "assets": [
+                  { "name": "Focus-win-x64.zip", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.11/Focus-win-x64.zip" }
+                ]
+              }
+            ]
+            """;
+
+        using var uMissing = new GitHubReleaseUpdater(new StubHandler(_ => JsonResponse(missingAssetsJson)));
+        Assert.Equal(UpdateCheckStatus.Failed, (await uMissing.CheckLatestAsync(Parse("v0.1.0-preview.9"))).Status);
+
+        var untrustedHighestJson = """
+            [
+              {
+                "tag_name": "v0.1.0-preview.10",
+                "draft": false,
+                "assets": [
+                  { "name": "Focus-win-x64.zip", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.10/Focus-win-x64.zip" },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.10/SHA256SUMS.txt" }
+                ]
+              },
+              {
+                "tag_name": "v0.1.0-preview.11",
+                "draft": false,
+                "assets": [
+                  { "name": "Focus-win-x64.zip", "browser_download_url": "https://evil.example.com/Focus-win-x64.zip" },
+                  { "name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/raskinbobbies/focus-app/releases/download/v0.1.0-preview.11/SHA256SUMS.txt" }
+                ]
+              }
+            ]
+            """;
+
+        using var uUntrusted = new GitHubReleaseUpdater(new StubHandler(_ => JsonResponse(untrustedHighestJson)));
+        Assert.Equal(UpdateCheckStatus.Failed, (await uUntrusted.CheckLatestAsync(Parse("v0.1.0-preview.9"))).Status);
     }
 
     [Fact]

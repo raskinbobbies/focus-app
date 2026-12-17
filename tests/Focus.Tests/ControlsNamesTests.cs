@@ -181,11 +181,11 @@ public class ControlsNamesTests
         string Row(string id) => string.Join("\n", settings.Descendants(P + "TextBlock").Where(t => Under(t, id)).Select(t => (string?)t.Attribute("Text")));
         var dont = Row("Ignored");
         var off = Row("HandsOffRows");
-        Assert.Contains("DON'T ADD AUTOMATICALLY", dont);
+        Assert.Contains("Don't add automatically", dont);
         Assert.Contains("For games, use Hands off.", dont);
-        Assert.Contains("HANDS OFF (NEVER TOUCH)", off);
+        Assert.Contains("Hands off (never touch)", off);
         Assert.Contains("Stricter than Don't add automatically", off);
-        Assert.DoesNotContain("IGNORED APPS", dont);
+        Assert.DoesNotContain("Ignored apps", dont, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(["Don't add automatically", "Hands off (never touch)"], SettingsIndex.All.Where(e => e.Id is "Ignored" or "HandsOffRows").Select(e => e.Title));
         // The old name still finds the first list; the page and its nav name stay "Hands off".
         Assert.Contains("Ignored", SettingsIndex.Search("ignored").Select(h => h.Entry.Id));

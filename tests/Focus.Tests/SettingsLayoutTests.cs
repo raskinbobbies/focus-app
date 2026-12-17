@@ -171,12 +171,65 @@ public class SettingsLayoutTests
         Assert.Equal("1,0,0,0", (string?)rightPane.Attribute("BorderThickness"));
         Assert.Equal("{DynamicResource Stroke}", (string?)rightPane.Attribute("BorderBrush"));
 
-        // Switch style uses label-left, 40x20 track flush-right, MinHeight 36.
+        // Switch style uses label-left, 40x20 track flush-right, MinHeight 36, Stroke off-state border/knob.
         var sw = w.Descendants(P + "Style").Single(s => (string?)s.Attribute(X + "Key") == "Switch");
         var root = sw.Descendants(P + "Grid").Single(g => (string?)g.Attribute(X + "Name") == "Root");
         Assert.Equal("36", (string?)root.Attribute("MinHeight"));
         var track = sw.Descendants(P + "Border").Single(b => (string?)b.Attribute(X + "Name") == "Track");
-        Assert.Equal(("40", "20", "1"), ((string?)track.Attribute("Width"), (string?)track.Attribute("Height"), (string?)track.Attribute("Grid.Column")));
+        Assert.Equal(("40", "20", "1", "{DynamicResource Stroke}"),
+            ((string?)track.Attribute("Width"), (string?)track.Attribute("Height"), (string?)track.Attribute("Grid.Column"), (string?)track.Attribute("BorderBrush")));
+        var knob = sw.Descendants(P + "Ellipse").Single(e => (string?)e.Attribute(X + "Name") == "Knob");
+        Assert.Equal(("12", "12", "{DynamicResource Stroke}"),
+            ((string?)knob.Attribute("Width"), (string?)knob.Attribute("Height"), (string?)knob.Attribute("Fill")));
+
+        // Heading style matches Task's Settings.Heading (14 SemiBold Fg).
+        var heading = w.Descendants(P + "Style").Single(s => (string?)s.Attribute(X + "Key") == "Heading");
+        string Setter(XElement style, string property) =>
+            (string?)style.Elements(P + "Setter").Single(s => (string?)s.Attribute("Property") == property).Attribute("Value") ?? "";
+        Assert.Equal("14", Setter(heading, "FontSize"));
+        Assert.Equal("SemiBold", Setter(heading, "FontWeight"));
+        Assert.Equal("{DynamicResource Fg}", Setter(heading, "Foreground"));
+
+        // Segment style uses MinHeight 36; UpdateInstallButton uses PrimaryBtn with Accent/AccentFg.
+        var segment = w.Descendants(P + "Style").Single(s => (string?)s.Attribute(X + "Key") == "Segment");
+        Assert.Equal("36", Setter(segment, "MinHeight"));
+        var primary = w.Descendants(P + "Style").Single(s => (string?)s.Attribute(X + "Key") == "PrimaryBtn");
+        Assert.Equal("{DynamicResource Accent}", Setter(primary, "Background"));
+        Assert.Equal("{DynamicResource AccentFg}", Setter(primary, "Foreground"));
+        Assert.Equal("{StaticResource PrimaryBtn}", (string?)Panel("UpdateInstallButton").Attribute("Style"));
+    }
+
+    [Fact]
+    public void Updates_nav_tab_shows_cobalt_dot_when_update_is_available_and_tab_is_unselected()
+    {
+        var w = Xaml();
+        var navItem = w.Descendants(P + "Style").Single(s => (string?)s.Attribute(X + "Key") == "NavItem");
+        var dot = navItem.Descendants(P + "Ellipse").Single(e => (string?)e.Attribute(X + "Name") == "UpdateDot");
+        Assert.Equal(("6", "6", "{DynamicResource Accent}", "Collapsed", "Right"),
+            ((string?)dot.Attribute("Width"), (string?)dot.Attribute("Height"), (string?)dot.Attribute("Fill"),
+             (string?)dot.Attribute("Visibility"), (string?)dot.Attribute("DockPanel.Dock")));
+        var trigger = navItem.Descendants(P + "MultiDataTrigger").Single(t =>
+            t.Descendants(P + "Condition").Any(c => (string?)c.Attribute("Value") == "Update"));
+        Assert.Contains(trigger.Descendants(P + "Condition"), c => (string?)c.Attribute("Value") == "False");
+        Assert.Contains(trigger.Elements(P + "Setter"), s => (string?)s.Attribute("TargetName") == "UpdateDot" && (string?)s.Attribute("Value") == "Visible");
+        Assert.Contains(trigger.Elements(P + "Setter"), s => (string?)s.Attribute("Property") == "ToolTip" && (string?)s.Attribute("Value") == "Update available");
+        Assert.Contains(trigger.Elements(P + "Setter"), s => (string?)s.Attribute("Property") == "AutomationProperties.HelpText" && (string?)s.Attribute("Value") == "Update available. Open this tab to install.");
+
+        var showUpdates = SourceText.Body(SourceText.Read("SettingsWindow.xaml.cs"), "void ShowUpdates()");
+        Assert.Contains("Nav.Items[SettingsIndex.UpdatesPage] is ListBoxItem updatesTab", showUpdates);
+        Assert.Contains("updatesTab.Tag = u.HasUpdate ? \"Update\" : null;", showUpdates);
+    }
+
+    [Fact]
+    public void Minimal_pill_scrollbars_are_defined_in_SettingsWindow_resources()
+    {
+        var resources = Xaml().Element(P + "Window.Resources")!;
+        var sbStyle = resources.Elements(P + "Style").Single(s => (string?)s.Attribute("TargetType") == "ScrollBar" && s.Attribute(X + "Key") == null);
+        Assert.Equal("8", (string?)sbStyle.Elements(P + "Setter").Single(s => (string?)s.Attribute("Property") == "Width").Attribute("Value"));
+        var svStyle = resources.Elements(P + "Style").Single(s => (string?)s.Attribute("TargetType") == "ScrollViewer" && s.Attribute(X + "Key") == null);
+        var vBar = svStyle.Descendants(P + "ScrollBar").Single(b => (string?)b.Attribute(X + "Name") == "PART_VerticalScrollBar");
+        Assert.Equal("0", (string?)vBar.Attribute("Opacity"));
+        Assert.Contains(svStyle.Descendants(P + "DataTrigger"), t => ((string?)t.Attribute("Binding") ?? "").Contains("SystemParameters.HighContrast"));
     }
 
     [Fact]

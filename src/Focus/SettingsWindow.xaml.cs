@@ -572,6 +572,8 @@ public partial class SettingsWindow : Window
         UpdateCheckButton.IsEnabled = !u.IsBusy;
         UpdateInstallButton.IsEnabled = !u.IsBusy;
         UpdateInstallButton.Visibility = u.HasUpdate ? Visibility.Visible : Visibility.Collapsed;
+        if (SettingsIndex.UpdatesPage < Nav.Items.Count && Nav.Items[SettingsIndex.UpdatesPage] is ListBoxItem updatesTab)
+            updatesTab.Tag = u.HasUpdate ? "Update" : null;
     }
 
     void CheckUpdates_Click(object sender, RoutedEventArgs e)

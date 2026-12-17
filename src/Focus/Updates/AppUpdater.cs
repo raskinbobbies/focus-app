@@ -206,7 +206,7 @@ public interface IUpdateClient
 /// Checks GitHub Releases for Focus and downloads + SHA-256 verifies Focus-win-x64.zip.
 public sealed class GitHubReleaseUpdater : IUpdateClient, IDisposable
 {
-    public const string ReleasesApiUrl = "https://api.github.com/repos/raskinbobbies/focus-app/releases?per_page=1";
+    public const string ReleasesApiUrl = "https://api.github.com/repos/raskinbobbies/focus-app/releases?per_page=30";
     public const string ExpectedAssetFileName = "Focus-win-x64.zip";
     public const string ChecksumsFileName = "SHA256SUMS.txt";
     public const string UserAgent = "FocusApp";
@@ -317,21 +317,29 @@ public sealed class GitHubReleaseUpdater : IUpdateClient, IDisposable
             if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0)
                 return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
 
-            var rel = doc.RootElement[0];
-            if (rel.ValueKind != JsonValueKind.Object)
-                return new UpdateCheckResult(UpdateCheckStatus.Failed, Error: "Couldn't check for updates");
+            JsonElement? bestRelease = null;
+            ReleaseVersion? bestVersion = null;
+            string? bestTag = null;
 
-            if (rel.TryGetProperty("draft", out var draftProp) && draftProp.ValueKind == JsonValueKind.True)
-                return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
+            foreach (var candidate in doc.RootElement.EnumerateArray())
+            {
+                if (candidate.ValueKind != JsonValueKind.Object) continue;
+                if (candidate.TryGetProperty("draft", out var draftProp) && draftProp.ValueKind == JsonValueKind.True) continue;
+                if (!candidate.TryGetProperty("tag_name", out var tagProp) || tagProp.ValueKind != JsonValueKind.String) continue;
 
-            if (!rel.TryGetProperty("tag_name", out var tagProp) || tagProp.ValueKind != JsonValueKind.String)
-                return new UpdateCheckResult(UpdateCheckStatus.Failed, Error: "Couldn't check for updates");
+                var candidateTag = tagProp.GetString();
+                if (string.IsNullOrWhiteSpace(candidateTag) || !ReleaseVersion.TryParse(candidateTag, out var candidateVersion) || candidateVersion == null)
+                    continue;
 
-            var tag = tagProp.GetString();
-            if (string.IsNullOrWhiteSpace(tag) || !ReleaseVersion.TryParse(tag, out var latestVersion) || latestVersion == null)
-                return new UpdateCheckResult(UpdateCheckStatus.Failed, Error: "Couldn't check for updates");
+                if (bestVersion == null || candidateVersion > bestVersion)
+                {
+                    bestVersion = candidateVersion;
+                    bestTag = candidateTag;
+                    bestRelease = candidate;
+                }
+            }
 
-            if (latestVersion <= currentVersion)
+            if (bestRelease is not { } rel || bestVersion == null || bestTag == null || bestVersion <= currentVersion)
                 return new UpdateCheckResult(UpdateCheckStatus.UpToDate);
 
             if (!rel.TryGetProperty("assets", out var assetsProp) || assetsProp.ValueKind != JsonValueKind.Array)
@@ -377,7 +385,7 @@ public sealed class GitHubReleaseUpdater : IUpdateClient, IDisposable
                 pageUrl = parsedPage;
             }
 
-            var info = new ReleaseInfo(tag, latestVersion, assetName, assetUrl, checksumsUrl, pageUrl);
+            var info = new ReleaseInfo(bestTag, bestVersion, assetName, assetUrl, checksumsUrl, pageUrl);
             return new UpdateCheckResult(UpdateCheckStatus.UpdateAvailable, info);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
