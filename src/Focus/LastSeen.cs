@@ -44,6 +44,13 @@ static class LastSeen
             if (_throttle.Due(tab.Hwnd, Environment.TickCount64, true, false, overviewOpening: true)) _ = Capture(tab, viewHwnd, () => stillHere(tab));
     }
 
+    /// A view is about to hide on a view switch: try each shown tab now, behind the gate and throttle. Never waited for.
+    public static void ViewLeaving(IEnumerable<WindowTab> shown, IntPtr viewHwnd, bool busy, Func<WindowTab, bool> stillHere)
+    {
+        foreach (var tab in shown)
+            if (_throttle.Due(tab.Hwnd, Environment.TickCount64, true, busy)) _ = Capture(tab, viewHwnd, () => stillHere(tab));
+    }
+
     /// The fail-closed gate every picture of a held window goes through, the overview's and the taskbar preview's
     /// (LastSeenRules.Check, whose first line is OverviewRules.Preview). May throw: the caller then draws nothing.
     public static LastSeenEnd Gate(WindowTab tab, IntPtr viewHwnd, bool adoptPid = false) =>

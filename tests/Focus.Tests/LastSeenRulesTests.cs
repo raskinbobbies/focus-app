@@ -366,14 +366,42 @@ public class LastSeenRulesTests
         Assert.StartsWith("if (OverviewRules.Preview(", check);
     }
 
-    /// Only the overview's wiring (ViewManager.Overview.cs, 9a) calls Refresh or OverviewOpening; it checks the
-    /// setting before a background refresh (OverviewKeysTests.RefreshOnlyWhileTheSettingIsOn).
+    /// Only the overview's wiring (ViewManager.Overview.cs, 9a) calls Refresh, OverviewOpening, or ViewLeaving; it
+    /// checks the setting before a background refresh (OverviewKeysTests.RefreshOnlyWhileTheSettingIsOn).
     [Fact]
     public void OnlyTheOverviewCaptures()
     {
         var callers = Directory.GetFiles(Path.Combine(Src(), "Focus"), "*.cs", SearchOption.AllDirectories)
-            .Where(f => !f.EndsWith("LastSeen.cs") && Regex.IsMatch(File.ReadAllText(f), @"LastSeen\.(Refresh|OverviewOpening)\("))
+            .Where(f => !f.EndsWith("LastSeen.cs") && Regex.IsMatch(File.ReadAllText(f), @"LastSeen\.(Refresh|OverviewOpening|ViewLeaving)\("))
             .Select(Path.GetFileName);
         Assert.Equal(["ViewManager.Overview.cs"], callers);
+    }
+
+    [Fact]
+    public void ViewSwitch_captures_outgoing_view_before_hiding_through_gate_and_throttle()
+    {
+        var viewWin = File.ReadAllText(Path.Combine(Src(), "Focus", "ViewWindow.xaml.cs")).ReplaceLineEndings("\n");
+        var switchTo = viewWin[viewWin.IndexOf("public void SwitchTo(", StringComparison.Ordinal)..];
+        switchTo = switchTo[..switchTo.IndexOf("void WireList(", StringComparison.Ordinal)];
+        int cap = switchTo.IndexOf("_views.CaptureLeaving(old);", StringComparison.Ordinal);
+        int suspend = switchTo.IndexOf("Suspend(old);", StringComparison.Ordinal);
+        Assert.True(cap > 0 && cap < suspend, "SwitchTo must capture outgoing view before Suspend hides it");
+
+        var hideView = viewWin[viewWin.IndexOf("public void HideView()", StringComparison.Ordinal)..];
+        hideView = hideView[..hideView.IndexOf("public void Destroy()", StringComparison.Ordinal)];
+        int hideCap = hideView.IndexOf("_views.CaptureLeaving(_ws);", StringComparison.Ordinal);
+        int hideSuspend = hideView.IndexOf("Suspend(_ws);", StringComparison.Ordinal);
+        Assert.True(hideCap > 0 && hideCap < hideSuspend, "HideView must capture view before Suspend hides it");
+
+        var overview = File.ReadAllText(Path.Combine(Src(), "Focus", "ViewManager.Overview.cs")).ReplaceLineEndings("\n");
+        var captureLeaving = overview[overview.IndexOf("internal void CaptureLeaving(Workspace ws)", StringComparison.Ordinal)..];
+        captureLeaving = captureLeaving[..captureLeaving.IndexOf("public void ToggleOverview(", StringComparison.Ordinal)];
+        Assert.Contains("LastSeen.ViewLeaving(onScreen, h.Handle, _dragHwnd != IntPtr.Zero, t => FindWindowTab(t.Hwnd)?.Tab == t);", captureLeaving);
+
+        var lastSeen = File.ReadAllText(Path.Combine(Src(), "Focus", "LastSeen.cs")).ReplaceLineEndings("\n");
+        var viewLeaving = lastSeen[lastSeen.IndexOf("public static void ViewLeaving(", StringComparison.Ordinal)..];
+        viewLeaving = viewLeaving[..viewLeaving.IndexOf("public static LastSeenEnd Gate(", StringComparison.Ordinal)];
+        Assert.Contains("_throttle.Due(tab.Hwnd, Environment.TickCount64, true, busy)", viewLeaving);
+        Assert.Contains("_ = Capture(tab, viewHwnd, () => stillHere(tab));", viewLeaving);
     }
 }

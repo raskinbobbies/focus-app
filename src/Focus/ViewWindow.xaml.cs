@@ -193,9 +193,10 @@ public partial class ViewWindow : Window, IViewHost
         if (_renaming) EndRename(true);
         if (old != null)
         {
+            old.ActiveTab = _active;
+            _views.CaptureLeaving(old);
             old.PropertyChanged -= ViewPropertyChanged;
             old.Tabs.CollectionChanged -= TabsChanged;
-            old.ActiveTab = _active;
         }
         ClearPicks();
         NoteLeaving(_active);
@@ -326,6 +327,7 @@ public partial class ViewWindow : Window, IViewHost
         _views.EndShowAll(); // Suspend hides this view's windows: leave "Not focused" for every view
         if (_ws != null)
         {
+            _views.CaptureLeaving(_ws);
             if (!Shared) _ws.IsOpen = false;
             _ = Suspend(_ws); // hides the app windows before its first await
         }

@@ -75,12 +75,26 @@ public sealed partial class ViewManager
         }
     }
 
+    /// Right before a view's windows hide on a view switch: snapshot its visible tabs (behind LastSeen's gate and
+    /// throttle, non-blocking) so hidden views already have a preview the first time the overview opens.
+    internal void CaptureLeaving(Workspace ws)
+    {
+        if (Quitting || OverviewWindow.Current != null) return;
+        if (HostOf(ws) is not { } h) return;
+        var onScreen = ws.Tabs.OfType<WindowTab>().Where(t => OnScreen(ws, t)).ToList();
+        if (onScreen.Count > 0) LastSeen.ViewLeaving(onScreen, h.Handle, _dragHwnd != IntPtr.Zero, t => FindWindowTab(t.Hwnd)?.Tab == t);
+    }
+
     /// Alt+Q, the chrome and pill buttons, Ctrl+wheel over a tab strip: opens the overview over the view window in
     /// front, or closes it if it's open. Never over a Hands off or unknown app in front (only its pid and exe name
     /// are looked at, as for Alt+`).
     public void ToggleOverview(string how)
     {
-        if (OverviewWindow.Current is { Leaving: false } open) { open.Close(); return; }
+        if (OverviewWindow.Current is { } open)
+        {
+            if (!open.Leaving) open.Close();
+            return;
+        }
         if (Quitting) return;
         var fg = Native.GetForegroundWindow();
         var pid = fg == IntPtr.Zero ? 0u : Native.GetPid(fg);

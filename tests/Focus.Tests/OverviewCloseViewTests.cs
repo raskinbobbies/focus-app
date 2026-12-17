@@ -73,7 +73,7 @@ public class OverviewCloseViewTests
         Assert.Contains("Deactivated += (_, _) => { if (!_closed && !_leaving && !_closingView) { _landed = null; Close(); } };", code);
 
         var closeView = Body(code, "void CloseView(Workspace view)");
-        Assert.StartsWith("if (_closed || _leaving || _landing || _close == null || !OverviewKeys.CanCloseView(_all.Count)) return;", closeView.Trim());
+        Assert.StartsWith("if (_closed || _leaving || _close == null || !OverviewKeys.CanCloseView(_all.Count)) return;", closeView.Trim());
         Assert.Contains("_closingView = true;", closeView);
         Assert.Contains("try { _close(view); }", closeView);
         Assert.Contains("finally { _closingView = false; }", closeView);

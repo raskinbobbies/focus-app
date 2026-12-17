@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -17,7 +16,7 @@ namespace FocusApp;
 /// picture (OverviewThumbs, behind the Hands off gate); a hidden one gets LastSeen's picture where the gate allows it,
 /// else its tab's icon from Focus's own records, with no call on its window. Opened by ViewManager.ToggleOverview (9a);
 /// arrows, Enter, Esc and typing (a filter) work inside, a click on a pane lands on that view with that pane focused,
-/// and switching away closes it. It zooms out from the view it came from and into the one picked (9b, OverviewZoom).
+/// and switching away closes it. Tiles are shown immediately at OvCamera.Identity without frame-by-frame DWM zoom.
 sealed class OverviewWindow : Window
 {
     const double Gap = 24, LabelH = 22, Edge = 32, Inset = 2;
@@ -29,11 +28,10 @@ sealed class OverviewWindow : Window
     readonly ObservableCollection<Workspace> _all;
     /// The views watched now: _all as it was at the last change (a deleted view drops its tile and its watch).
     readonly List<Workspace> _views = [];
-    readonly Workspace? _from;
     readonly Func<TabBase, bool> _shown;
     readonly Action<Workspace, Guid?> _pick;
     readonly Action<Workspace>? _close;
-    /// The tiles in world units; the camera is its RenderTransform. The stage clips it to the window.
+    /// The tiles in world units; the stage clips it to the window and hosts the top-right close button.
     readonly Canvas _world = new();
     readonly Grid _stage = new() { ClipToBounds = true };
     readonly List<(WindowTab Tab, OvRect Rect)> _live = [];
@@ -43,16 +41,11 @@ sealed class OverviewWindow : Window
     /// Each drawn tile's frame, in _drawn's order: an arrow key restyles two of them, nothing is drawn again (sweep2 5).
     readonly List<Border> _frames = [];
     OverviewThumbs? _thumbs;
-    /// World to screen: Identity shows the grid; the zoom (OverviewZoom) moves it from one tile to the grid and back.
-    OvCamera _camera = OvCamera.Identity;
-    /// The zoom running: from, to, its clock (Rendering is hooked only while one runs, never once closed).
-    OvCamera _zoomFrom, _zoomTo;
-    readonly Stopwatch _zoomClock = new();
-    bool _zooming, _landing;
     /// What a landing does once the overview has closed (switch to the picked view and pane); null: just leave.
     Action? _landed;
+    OverviewKeys.OvDrawKey? _lastDraw;
     string _filter = "";
-    int _at, _cols = 1;
+    int _at, _cols = 1, _stateVersion;
     bool _closed, _leaving, _drawQueued, _closingView;
     internal bool Leaving => _leaving || _closed;
 
@@ -65,7 +58,7 @@ sealed class OverviewWindow : Window
         var w = new OverviewWindow(host, views, from, shown, pick, close);
         Current = w;
         w.Show();
-        if (!w._closed && !w.IsActive) w.Activate(); // it takes the keys; Deactivated closes it
+        if (!w._closed && !w.IsActive) w.BringToForeground(); // it takes the keys; Deactivated closes it
         return w;
     }
 
@@ -74,7 +67,6 @@ sealed class OverviewWindow : Window
     {
         _host = host;
         _all = views;
-        _from = from;
         _shown = shown;
         _pick = pick;
         _close = close;
@@ -86,22 +78,45 @@ sealed class OverviewWindow : Window
         Title = "Focus overview";
         SetResourceReference(BackgroundProperty, "SubtleDeep");
         _stage.Children.Add(_world);
+        var closeBtn = new Button
+        {
+            Width = 28, Height = 28,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 4, 4, 0),
+            Focusable = false,
+            ToolTip = "Close overview (Esc)",
+        };
+        closeBtn.SetResourceReference(StyleProperty, "TabCloseBtn");
+        AutomationProperties.SetName(closeBtn, "Close overview");
+        closeBtn.MouseLeftButtonUp += (_, e) => e.Handled = true;
+        closeBtn.Click += (_, e) => { e.Handled = true; Close(); };
+        _stage.Children.Add(closeBtn);
         Content = _stage;
         Watch();
         _at = Math.Max(0, _views.IndexOf(from!));
         _all.CollectionChanged += OnViews;
-        SourceInitialized += (_, _) => CoverHost();
+        SourceInitialized += (_, _) => { CoverHost(); BringToForeground(); };
         SizeChanged += (_, _) => Draw();
         // A move to a monitor of another scale: sit on the host again, then draw at the new scale.
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(() => { CoverHost(); Draw(); }, DispatcherPriority.Loaded);
-        KeyDown += (_, e) => { if (Press(Map(e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key), null)) e.Handled = true; };
+        PreviewKeyDown += (_, e) => { if (Press(Map(e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key), null)) e.Handled = true; };
         TextInput += (_, e) => { if (Press(OvKey.None, e.Text)) e.Handled = true; };
-        Loaded += (_, _) => ZoomOut();
+        Loaded += (_, _) => { BringToForeground(); Draw(); };
         MouseLeftButtonUp += (_, e) => { if (!FromCloseButton(e.OriginalSource)) Click(e.GetPosition(_stage)); };
         // Switching away (Alt+Tab, a click on another app) leaves the overview: it never stays on top of that app.
         // A landing cut short by the switch drops its view switch: Focus never takes the front back from that app.
         Deactivated += (_, _) => { if (!_closed && !_leaving && !_closingView) { _landed = null; Close(); } };
         Closing += (_, _) => _leaving = true; // a deactivate from here on mustn't Close again (WPF throws)
+    }
+
+    void BringToForeground()
+    {
+        if (_closed || _leaving) return;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero) Native.SetForegroundWindow(hwnd);
+        Activate();
+        Focus();
     }
 
     static OvKey Map(Key k) => k switch
@@ -114,9 +129,8 @@ sealed class OverviewWindow : Window
     bool Press(OvKey key, string? typed)
     {
         if (_closed || _leaving || (key == OvKey.None && string.IsNullOrEmpty(typed))) return false;
-        if (_landing) return true; // the zoom in is under way: keys wait for the view
         var (act, at, filter) = OverviewKeys.Press(key, typed, _at, _filter, _drawn.Count, _cols);
-        if (act == OvAct.Close) { Land(null, null); return true; }
+        if (act == OvAct.Close) { Close(); return true; }
         if (act == OvAct.Pick) { Land(_drawn[at], null); return true; }
         var changed = filter != _filter;
         var was = _at;
@@ -136,75 +150,23 @@ sealed class OverviewWindow : Window
 
     void Click(Point p)
     {
-        if (_closed || _leaving || _landing) return;
-        var land = OverviewRules.Land(p.X, p.Y, _camera, _tiles);
+        if (_closed || _leaving) return;
+        var land = OverviewRules.Land(p.X, p.Y, OvCamera.Identity, _tiles);
         var id = OverviewKeys.PickedView(land);
         // A pane clicked: that view with that pane focused (OverviewZoom.LandPane); its name or frame: the view as it was.
         if (id != null && _drawn.FirstOrDefault(v => v.Id.ToString() == id) is { } view)
             Land(view, OverviewZoom.LandPane(land!.Value, ShownRules.LayoutOf(view)));
-        else Land(null, null); // empty space: back to the view it was opened from
+        else Close(); // empty space: back to the view it was opened from
     }
 
-    /// Zooms into view's tile (null: the view it was opened from, no switch), then closes; once closed, the view is
-    /// switched to and pane focused. Closed first, so the view's window can come to the front. With Windows animations
-    /// off (OverviewZoom.Animates) it closes at once. Alt+Q during the zoom lands at once; a switch to another app drops it.
+    /// Closes the overview, then switches to view and focuses pane (null: just close).
+    /// Closed first, so the view's window can come to the front.
     void Land(Workspace? view, Guid? pane)
     {
-        if (_closed || _leaving || _landing) return;
-        _landing = true;
+        if (_closed || _leaving) return;
         if (view != null) _landed = () => _pick(view, pane);
-        var tile = TileOf(view ?? _from);
-        if (!OverviewZoom.Animates(SystemParameters.ClientAreaAnimation, tile, Screen())) { Close(); return; }
-        Zoom(OverviewRules.Fit(tile!.Value, Screen()));
+        Close();
     }
-
-    /// The overview opens zoomed onto the view it came from (its tile over the whole window, as the window was), then
-    /// zooms out to the grid. Instant with Windows animations off.
-    void ZoomOut()
-    {
-        var tile = TileOf(_from);
-        if (_closed || _landing || !OverviewZoom.Animates(SystemParameters.ClientAreaAnimation, tile, Screen())) return;
-        _camera = OverviewRules.Fit(tile!.Value, Screen());
-        ApplyCamera();
-        PlaceLive();
-        Zoom(OvCamera.Identity);
-    }
-
-    OvRect Screen() => new(0, 0, ActualWidth, ActualHeight);
-
-    OvRect? TileOf(Workspace? view) =>
-        view != null && _tiles.FirstOrDefault(t => t.ViewId == view.Id.ToString()) is { } t ? t.Frame : null;
-
-    void Zoom(OvCamera to)
-    {
-        (_zoomFrom, _zoomTo) = (_camera, to);
-        _zoomClock.Restart();
-        if (!_zooming) CompositionTarget.Rendering += OnFrame;
-        _zooming = true;
-    }
-
-    /// One frame of the zoom: the camera moves, and the live pictures already registered move with it (Place only:
-    /// nothing is registered here). At the end of a landing, the overview closes.
-    void OnFrame(object? sender, EventArgs e)
-    {
-        if (_closed) { StopZoom(); return; }
-        var (camera, done) = OverviewZoom.Step(_zoomFrom, _zoomTo, Screen(), _zoomClock.Elapsed.TotalMilliseconds);
-        _camera = camera;
-        ApplyCamera();
-        PlaceLive();
-        if (!done) return;
-        StopZoom();
-        if (_landing) Close();
-    }
-
-    void StopZoom()
-    {
-        if (_zooming) CompositionTarget.Rendering -= OnFrame;
-        _zooming = false;
-        _zoomClock.Stop();
-    }
-
-    void ApplyCamera() => _world.RenderTransform = new MatrixTransform(_camera.Scale, 0, 0, _camera.Scale, _camera.Dx, _camera.Dy);
 
     /// Sits exactly on the host window: Focus's own windows only, in pixels so a per-monitor DPI host fits.
     void CoverHost()
@@ -224,9 +186,15 @@ sealed class OverviewWindow : Window
     }
 
     /// Builds every tile again and registers the live pictures afresh (the old ones are unregistered first).
+    /// Skipped until the window has positive size and whenever size, DPI, filter, and view/tab state are unchanged.
     void Draw()
     {
         if (_closed) return;
+        double w = ActualWidth, h = ActualHeight;
+        if (!(w > 0 && h > 0)) return;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        if (!OverviewKeys.ShouldDraw(_lastDraw, w, h, dpi.DpiScaleX, dpi.DpiScaleY, _filter, _stateVersion, out var key)) return;
+        _lastDraw = key;
         _thumbs?.Dispose();
         _thumbs = new OverviewThumbs(new WindowInteropHelper(this).Handle);
         _world.Children.Clear();
@@ -236,13 +204,12 @@ sealed class OverviewWindow : Window
         _drawn.Clear();
         _drawn.AddRange(OverviewKeys.Matching(_views.Select(v => v.Name).ToList(), _filter).Select(i => _views[i]));
         _at = Math.Clamp(_at, 0, Math.Max(0, _drawn.Count - 1));
-        double w = ActualWidth, h = ActualHeight;
         var window = new OvRect(0, 0, w, h);
         var area = new OvRect(Edge, Edge, w - 2 * Edge, h - 2 * Edge);
         if (_filter.Length > 0) Put(Text($"Views matching “{_filter}”" + (_drawn.Count == 0 ? ": none" : ""), "Muted"),
             new OvRect(Edge, 4, Math.Max(0, w - 2 * Edge), Edge - 8));
-        if (h > 0) _cols = OverviewRules.Grid(_drawn.Count, area.W, area.H, w / h, Gap, LabelH).Cols;
-        var tiles = h > 0 ? OverviewRules.Tiles(_drawn.Count, area, w / h, Gap, LabelH) : [];
+        _cols = OverviewRules.Grid(_drawn.Count, area.W, area.H, w / h, Gap, LabelH).Cols;
+        var tiles = OverviewRules.Tiles(_drawn.Count, area, w / h, Gap, LabelH);
         for (var i = 0; i < tiles.Count; i++) DrawView(_drawn[i], tiles[i], window, i == _at);
         PlaceLive();
     }
@@ -256,7 +223,7 @@ sealed class OverviewWindow : Window
 
     void CloseView(Workspace view)
     {
-        if (_closed || _leaving || _landing || _close == null || !OverviewKeys.CanCloseView(_all.Count)) return;
+        if (_closed || _leaving || _close == null || !OverviewKeys.CanCloseView(_all.Count)) return;
         _closingView = true;
         try { _close(view); }
         finally { _closingView = false; }
@@ -376,14 +343,14 @@ sealed class OverviewWindow : Window
         _world.Children.Add(e);
     }
 
-    /// Moves each live picture onto its pane, in this window's physical pixels.
+    /// Moves each live picture onto its pane, in this window's physical pixels (at OvCamera.Identity).
     void PlaceLive()
     {
         if (_thumbs == null) return;
         var dpi = VisualTreeHelper.GetDpi(this);
         foreach (var (tab, world) in _live)
         {
-            var r = _camera.Map(new OvRect(world.X + Inset, world.Y + Inset, world.W - 2 * Inset, world.H - 2 * Inset));
+            var r = OvCamera.Identity.Map(new OvRect(world.X + Inset, world.Y + Inset, world.W - 2 * Inset, world.H - 2 * Inset));
             int Px(double v, double s) => (int)Math.Round(v * s);
             _thumbs.Place(tab, Px(r.X, dpi.DpiScaleX), Px(r.Y, dpi.DpiScaleY), Px(r.Right, dpi.DpiScaleX), Px(r.Bottom, dpi.DpiScaleY));
         }
@@ -404,13 +371,18 @@ sealed class OverviewWindow : Window
     void OnViews(object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (_closed) return;
+        _stateVersion++;
         Watch();
         Draw();
     }
 
     void OnView(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(Workspace.ActiveTab) or nameof(Workspace.Name) or nameof(Workspace.Layout)) DrawSoon();
+        if (e.PropertyName is nameof(Workspace.ActiveTab) or nameof(Workspace.Name) or nameof(Workspace.Layout))
+        {
+            _stateVersion++;
+            DrawSoon();
+        }
     }
 
     /// A tab left a view: drop its live picture at once, then draw again (its pane shows the next tab, or none). A tab
@@ -418,6 +390,7 @@ sealed class OverviewWindow : Window
     void OnTabs(object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (_closed) return;
+        _stateVersion++;
         if (e.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move) { DrawSoon(); return; }
         foreach (var (tab, _) in _live.ToList())
             if (!_views.Any(v => v.Tabs.Contains(tab))) _thumbs?.Unregister(tab);
@@ -427,7 +400,6 @@ sealed class OverviewWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
-        StopZoom(); // no frame runs once closed
         _all.CollectionChanged -= OnViews;
         Watch();
         _thumbs?.Dispose();
@@ -435,7 +407,7 @@ sealed class OverviewWindow : Window
         _live.Clear();
         if (Current == this) Current = null;
         base.OnClosed(e);
-        // A landing switches view once closed, also when Alt+Q cuts it short (a deactivate cleared _landed: no switch).
+        // A landing switches view once closed (a deactivate cleared _landed: no switch).
         var landed = _landed;
         _landed = null;
         landed?.Invoke();

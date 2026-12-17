@@ -88,10 +88,14 @@ public class OverviewThumbsTests
         Assert.DoesNotContain("IconicBitmaps", window);
         Assert.DoesNotContain("HandsOff.", window);
         Assert.DoesNotContain("DllImport", window);
-        // Its only Win32 calls are on Focus's own windows, in CoverHost.
+        // Its only Win32 calls are on Focus's own windows, in CoverHost and BringToForeground.
         var cover = Body(window, "void CoverHost()");
-        Assert.Equal(window.Split("Native.").Length - 1, cover.Split("Native.").Length - 1);
+        var foreground = Body(window, "void BringToForeground()");
+        Assert.Equal(window.Split("Native.").Length - 1,
+            (cover.Split("Native.").Length - 1) + (foreground.Split("Native.").Length - 1));
         Assert.Contains("new WindowInteropHelper(_host).Handle", cover);
+        Assert.Contains("new WindowInteropHelper(this).Handle", foreground);
+        Assert.Contains("Native.SetForegroundWindow(", foreground);
     }
 
     [Fact]

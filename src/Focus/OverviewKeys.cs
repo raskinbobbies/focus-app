@@ -61,4 +61,16 @@ public static class OverviewKeys
 
     /// A view can only be closed when at least two views exist (the last view stays open).
     public static bool CanCloseView(int totalViews) => totalViews >= 2;
+
+    /// Inputs that determine the overview's drawn layout, used to skip redundant redraws.
+    public readonly record struct OvDrawKey(double Width, double Height, double DpiX, double DpiY, string Filter, int Version);
+
+    /// Whether the overview should draw: only with a positive finite window size and when size, DPI, filter,
+    /// or view/tab state has changed since the last draw.
+    public static bool ShouldDraw(OvDrawKey? previous, double width, double height, double dpiX, double dpiY,
+        string filter, int version, out OvDrawKey next)
+    {
+        next = new(width, height, dpiX, dpiY, filter, version);
+        return double.IsFinite(width) && width > 0 && double.IsFinite(height) && height > 0 && previous != next;
+    }
 }

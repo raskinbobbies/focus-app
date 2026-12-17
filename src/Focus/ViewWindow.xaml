@@ -22,7 +22,8 @@
                  email panel are overlay windows of their own: F6 moves into them and back. -->
             <!-- 4 + 28 + 4: no higher than the tab strip (37.3), so the row keeps its height. -->
             <Grid DockPanel.Dock="Left" Margin="8,4" VerticalAlignment="Center">
-                <Button x:Name="Pill" Foreground="{DynamicResource Fg}" Click="Pill_Click" PreviewMouseLeftButtonDown="Pill_PreviewMouseLeftButtonDown"
+                <Button x:Name="Pill" Width="168" HorizontalContentAlignment="Stretch"
+                        Foreground="{DynamicResource Fg}" Click="Pill_Click" PreviewMouseLeftButtonDown="Pill_PreviewMouseLeftButtonDown"
                         ContextMenuOpening="Pill_ContextMenuOpening" PreviewGotKeyboardFocus="Pill_PreviewGotKeyboardFocus"
                         LostKeyboardFocus="Pill_LostKeyboardFocus" KeyboardNavigation.TabIndex="1"
                         FocusVisualStyle="{x:Null}"
@@ -38,7 +39,7 @@
                             <Border x:Name="Bd" Height="28" Background="{DynamicResource Subtle}" CornerRadius="14"
                                     BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="10,0,8,0"
                                     SnapsToDevicePixels="True">
-                                <ContentPresenter VerticalAlignment="Center"/>
+                                <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
@@ -47,19 +48,26 @@
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </Button.Template>
-                    <StackPanel Orientation="Horizontal">
-                        <Ellipse x:Name="PillDot" Width="10" Height="10" Fill="{Binding Colour}" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="PillName" Text="{Binding Name}" Margin="8,0,6,0" MaxWidth="200" FontWeight="SemiBold"
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Ellipse x:Name="PillDot" Grid.Column="0" Width="10" Height="10" Margin="0,0,8,0"
+                                 Fill="{Binding Colour}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="PillName" Grid.Column="1" Text="{Binding Name}" Margin="0,0,6,0" FontWeight="SemiBold"
                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                         <!-- Show all windows (quick switcher, key 0): no view is focused until one is picked. -->
-                        <TextBlock x:Name="PillStepOut" Text="Not focused" Margin="0,0,6,0" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Visibility="Collapsed"/>
-                        <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="10"
+                        <TextBlock x:Name="PillStepOut" Grid.Column="1" Text="Not focused" Margin="0,0,6,0" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" Visibility="Collapsed"/>
+                        <TextBlock Grid.Column="2" Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="10"
                                    Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
-                    </StackPanel>
+                    </Grid>
                 </Button>
                 <!-- Inline rename; shown in place of the pill. -->
-                <TextBox x:Name="RenameBox" Style="{StaticResource Field}" Visibility="Collapsed" MinWidth="160" KeyboardNavigation.TabIndex="1"
+                <TextBox x:Name="RenameBox" Style="{StaticResource Field}" Visibility="Collapsed" Width="168" MinWidth="168" KeyboardNavigation.TabIndex="1"
                          AutomationProperties.Name="View name" KeyDown="RenameBox_KeyDown"
                          LostKeyboardFocus="RenameBox_LostKeyboardFocus"/>
             </Grid>

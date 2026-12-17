@@ -1,12 +1,12 @@
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using FocusApp;
 using Xunit;
 
 namespace Focus.Tests;
 
-/// Pins how the overview's zoom is wired (fractal PR 9b), by reading the source with comments stripped and line endings
-/// normalised: frames only move pictures already registered, nothing runs once closed, animations off is instant, and
-/// the tiles read the tree each view is shown with.
+/// Pins how the overview is wired: no frame-by-frame DWM thumbnail zoom (no flicker), immediate exit on Esc /
+/// close button / empty space / ToggleOverview, no empty-size or redundant Draw(), and tiles read ShownRules.LayoutOf.
 public class OverviewZoomWiringTests
 {
     static string Src([CallerFilePath] string me = "") => Path.Combine(Path.GetDirectoryName(me)!, "..", "..", "src", "Focus");
@@ -34,50 +34,81 @@ public class OverviewZoomWiringTests
     static int Count(string code, string s) => code.Split(s).Length - 1;
 
     [Fact]
-    public void A_frame_only_moves_registered_pictures()
+    public void No_frame_by_frame_dwm_zoom_loop_and_places_at_identity()
     {
         var code = Read("OverviewWindow.cs");
-        var frame = Body(code, "void OnFrame(");
-        // Only these calls, so no Draw, DrawSoon, Register or capture can slip in (review-257 L1).
-        string[] allowed = ["if", "var", "StopZoom", "OverviewZoom.Step", "Screen", "ApplyCamera", "PlaceLive", "Close"];
-        var calls = Regex.Matches(frame, @"([A-Za-z_][\w.]*)\s*\(").Select(m => m.Groups[1].Value).Distinct().ToList();
-        Assert.Empty(calls.Except(allowed));
-        Assert.DoesNotContain("Draw", frame);
-        Assert.Contains("PlaceLive();", frame);
-        Assert.DoesNotContain("Register", frame);
-        Assert.DoesNotContain("Draw(", frame);
-        Assert.DoesNotContain("Capture", frame);
+        Assert.DoesNotContain("CompositionTarget.Rendering", code);
+        Assert.DoesNotContain("ZoomOut", code);
+        Assert.DoesNotContain("OnFrame", code);
+        Assert.DoesNotContain("DispatcherTimer", code);
+        Assert.DoesNotContain("_landing", code);
         var place = Body(code, "void PlaceLive()");
+        Assert.Contains("OvCamera.Identity.Map(", place);
         Assert.Contains("_thumbs.Place(", place);
         Assert.DoesNotContain("Register", place);
-        Assert.DoesNotContain("Register", Body(code, "void Zoom("));
-        Assert.DoesNotContain("Register", Body(code, "void StopZoom()"));
     }
 
     [Fact]
-    public void Frames_are_hooked_only_while_a_zoom_runs_and_never_once_closed()
+    public void Immediate_exit_on_Esc_close_button_empty_space_and_toggle()
     {
         var code = Read("OverviewWindow.cs");
-        Assert.Equal(1, Count(code, "CompositionTarget.Rendering +="));
-        Assert.Equal(1, Count(code, "CompositionTarget.Rendering -="));
-        Assert.Contains("if (!_zooming) CompositionTarget.Rendering += OnFrame;", Body(code, "void Zoom("));
-        Assert.Contains("if (_zooming) CompositionTarget.Rendering -= OnFrame;", Body(code, "void StopZoom()"));
-        Assert.StartsWith("if (_closed) { StopZoom(); return; }", Body(code, "void OnFrame(").Trim());
-        var closed = Body(code, "protected override void OnClosed(");
-        var stop = closed.IndexOf("StopZoom();", StringComparison.Ordinal);
-        Assert.True(stop >= 0, "OnClosed must stop the zoom");
-        Assert.True(stop < closed.IndexOf("_thumbs?.Dispose();", StringComparison.Ordinal));
-        Assert.DoesNotContain("DispatcherTimer", code);
-    }
+        Assert.Contains("PreviewKeyDown +=", code);
+        Assert.DoesNotContain("\n        KeyDown +=", code);
+        Assert.Contains("ToolTip = \"Close overview (Esc)\"", code);
+        Assert.Contains("AutomationProperties.SetName(closeBtn, \"Close overview\");", code);
+        Assert.Contains("closeBtn.Click += (_, e) => { e.Handled = true; Close(); };", code);
+        Assert.Contains("SourceInitialized += (_, _) => { CoverHost(); BringToForeground(); };", code);
+        Assert.Contains("Loaded += (_, _) => { BringToForeground(); Draw(); };", code);
 
-    [Fact]
-    public void Animations_off_lands_and_opens_at_once()
-    {
-        var code = Read("OverviewWindow.cs");
+        var fg = Body(code, "void BringToForeground()");
+        Assert.Contains("Native.SetForegroundWindow(hwnd);", fg);
+        Assert.Contains("Activate();", fg);
+        Assert.Contains("Focus();", fg);
+
+        var press = Body(code, "bool Press(OvKey key, string? typed)");
+        Assert.Contains("if (act == OvAct.Close) { Close(); return true; }", press);
+        Assert.DoesNotContain("_landing", press);
+
+        var click = Body(code, "void Click(Point p)");
+        Assert.Contains("else Close();", click);
+        Assert.DoesNotContain("_landing", click);
+
         var land = Body(code, "void Land(Workspace? view, Guid? pane)");
-        Assert.Contains("if (!OverviewZoom.Animates(SystemParameters.ClientAreaAnimation, tile, Screen())) { Close(); return; }", land);
-        Assert.True(land.IndexOf("Close();", StringComparison.Ordinal) < land.IndexOf("Zoom(", land.IndexOf("Close();", StringComparison.Ordinal), StringComparison.Ordinal));
-        Assert.Contains("!OverviewZoom.Animates(SystemParameters.ClientAreaAnimation, tile, Screen())) return;", Body(code, "void ZoomOut()"));
+        Assert.Contains("Close();", land);
+        Assert.DoesNotContain("Zoom(", land);
+
+        var toggle = Body(Read("ViewManager.Overview.cs"), "public void ToggleOverview(string how)");
+        Assert.StartsWith("if (OverviewWindow.Current is { } open)", toggle.Trim());
+        Assert.Contains("if (!open.Leaving) open.Close();", toggle);
+    }
+
+    [Fact]
+    public void Draw_skips_empty_size_and_unchanged_state_before_disposing_thumbs()
+    {
+        var draw = Body(Read("OverviewWindow.cs"), "void Draw()");
+        int sizeGuard = draw.IndexOf("if (!(w > 0 && h > 0)) return;", StringComparison.Ordinal);
+        int dedupGuard = draw.IndexOf("if (!OverviewKeys.ShouldDraw(_lastDraw, w, h, dpi.DpiScaleX, dpi.DpiScaleY, _filter, _stateVersion, out var key)) return;", StringComparison.Ordinal);
+        int dispose = draw.IndexOf("_thumbs?.Dispose();", StringComparison.Ordinal);
+        Assert.True(sizeGuard > 0 && dedupGuard > sizeGuard && dispose > dedupGuard,
+            "Draw must guard empty size and unchanged state before disposing OverviewThumbs");
+    }
+
+    [Fact]
+    public void ShouldDraw_rejects_empty_or_non_finite_size_and_duplicate_inputs()
+    {
+        Assert.False(OverviewKeys.ShouldDraw(null, 0, 800, 1, 1, "", 0, out _));
+        Assert.False(OverviewKeys.ShouldDraw(null, 1200, 0, 1, 1, "", 0, out _));
+        Assert.False(OverviewKeys.ShouldDraw(null, -10, 800, 1, 1, "", 0, out _));
+        Assert.False(OverviewKeys.ShouldDraw(null, double.NaN, 800, 1, 1, "", 0, out _));
+        Assert.False(OverviewKeys.ShouldDraw(null, 1200, double.PositiveInfinity, 1, 1, "", 0, out _));
+
+        Assert.True(OverviewKeys.ShouldDraw(null, 1200, 800, 1, 1, "", 0, out var first));
+        Assert.False(OverviewKeys.ShouldDraw(first, 1200, 800, 1, 1, "", 0, out _));
+        Assert.True(OverviewKeys.ShouldDraw(first, 1280, 800, 1, 1, "", 0, out _));
+        Assert.True(OverviewKeys.ShouldDraw(first, 1200, 900, 1, 1, "", 0, out _));
+        Assert.True(OverviewKeys.ShouldDraw(first, 1200, 800, 1.25, 1.25, "", 0, out _));
+        Assert.True(OverviewKeys.ShouldDraw(first, 1200, 800, 1, 1, "work", 0, out _));
+        Assert.True(OverviewKeys.ShouldDraw(first, 1200, 800, 1, 1, "", 1, out _));
     }
 
     [Fact]
@@ -104,19 +135,6 @@ public class OverviewZoomWiringTests
         // _landed is set only by a landing and cleared only on a deactivate and once it has run.
         Assert.Equal(1, Count(code, "_landed = () =>"));
         Assert.Equal(2, Count(code, "_landed = null;"));
-    }
-
-    [Fact]
-    public void Keys_and_clicks_wait_while_a_landing_zooms()
-    {
-        var code = Read("OverviewWindow.cs");
-        var press = Body(code, "bool Press(OvKey key, string? typed)");
-        var guard = press.IndexOf("if (_landing) return true;", StringComparison.Ordinal);
-        Assert.True(guard >= 0, "Press must wait during a landing");
-        Assert.True(guard < press.IndexOf("OverviewKeys.Press(", StringComparison.Ordinal));
-        var click = Body(code, "void Click(Point p)").Trim();
-        Assert.StartsWith("if (_closed || _leaving || _landing) return;", click);
-        Assert.StartsWith("if (_closed || _leaving || _landing) return;", Body(code, "void Land(Workspace? view, Guid? pane)").Trim());
     }
 
     [Fact]
