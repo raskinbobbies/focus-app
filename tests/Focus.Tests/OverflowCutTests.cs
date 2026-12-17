@@ -102,12 +102,10 @@ public class OverflowCutTests
     }
 
     [Fact]
-    public void Wiring_CutAfterTheMoveInBothCropModes_TitleBarModeHasNone()
+    public void Wiring_CutAfterTheMoveInFramelessMode_TitleBarModeHasNone()
     {
         var src = Read("ViewWindow.xaml.cs");
-        var cropped = Body(src, "bool PlaceCropped(");
-        Assert.True(cropped.IndexOf("CutOverflow(", StringComparison.Ordinal) > cropped.IndexOf("KeepCropAfterMove()", StringComparison.Ordinal));
-        Assert.Contains("ApplyCrop(before)", cropped);
+        Assert.DoesNotContain("PlaceCropped", src);
         var frameless = Body(src, "bool PlaceFrameless(");
         Assert.True(frameless.IndexOf("CutOverflow(", StringComparison.Ordinal) > frameless.IndexOf("KeepCropAfterMove()", StringComparison.Ordinal));
         Assert.Contains("ApplyCrop(before, whole:", frameless);

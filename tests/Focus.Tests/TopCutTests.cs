@@ -295,10 +295,10 @@ public class TopCutTests
     }
 
     [Fact]
-    public void Wiring_decides_by_class_after_Hands_off_and_lays_out_again_from_the_dispatcher()
+    public void Wiring_decides_by_class_after_Hands_off_and_always_places_inside_body()
     {
         var src = Read("ViewWindow.xaml.cs");
-        var check = src.IndexOf("if (win.Saved.ViaHelper || HandsOff.Pid(win.Saved.Pid)) return true;", StringComparison.Ordinal);
+        var check = src.IndexOf("if (win.Saved.ViaHelper || HandsOff.Pid(win.Saved.Pid)) return false;", StringComparison.Ordinal);
         var cls = src.IndexOf("var cls = Native.GetClass(win.Hwnd);", StringComparison.Ordinal);
         Assert.True(check > 0 && cls > check);
         var hides = Body(src, "static bool RegionHidesFor(WindowTab win)");
@@ -306,7 +306,8 @@ public class TopCutTests
         Assert.Contains("win.Saved.OwnFrame = TopCut.Chromium(cls);", hides);
         Assert.Contains("ex, shapes, TopCut.Chromium(cls)));", hides);                              // the never-cut reason
         Assert.DoesNotContain("GetWindowRect", hides);                                             // no rect reads any more
-        Assert.Contains("return TopCut.RegionHides(ex, shapes);", src);
+        Assert.Contains("return false;", hides);                                                   // always strictly inside pane body
+        Assert.DoesNotContain("return TopCut.RegionHides(", hides);
         Assert.Contains("ApplyCrop(before, whole: !win.RegionHides && ToBox(before) == ToBox(plain))", src);
         Assert.Contains("if (!TopCut.FlippedInLayout(shapedBefore, win.Saved.ShapesItself, win.RegionHides)", src);
         Assert.Contains("|| win.Saved.ViaHelper || HandsOff.Pid(win.Saved.Pid) || !_insideQueued.Add(win.Hwnd)) return;", src);
@@ -345,13 +346,16 @@ public class TopCutTests
     }
 
     [Fact]
-    public void Wiring_never_crops_a_composed_window_and_logs_one_pane_layouts()
+    public void Wiring_never_crops_above_body_and_always_places_inside_area()
     {
         var src = Read("ViewWindow.xaml.cs");
-        Assert.Contains("win.RegionHides = RegionHidesFor(win);", src);
-        Assert.Contains("if (_ws is not { ShowTitleBars: false } || !win.RegionHides ||", src);
+        var active = Body(src, "bool PlaceActiveTab(");
+        Assert.Contains("win.RegionHides = RegionHidesFor(win);", active);
+        Assert.DoesNotContain("PlaceCropped", src);
+        Assert.DoesNotContain("ShowTitleBars", active);
         Assert.Contains("var pb = TopCut.Borders(ToPx(win.Saved.Borders()), win.RegionHides);", src);
-        Assert.Contains("LayoutRect(win, tl, br, clip ?? (win.RegionHides && !_noBar ? null : AreaOf(tl, br)))", src);
+        Assert.Contains("LayoutRect(win, tl, br, clip ?? AreaOf(tl, br))", active);
+        Assert.Contains("var r = LayoutRect(t, tl, br, AreaOf(tl, br));", Body(src, "void PlaceShownAdminWindows("));
         Assert.Contains("else LogPaneLayout(win, AreaOf(tl, br), onePane: true);", src);
         Assert.Contains("Store.Log(PanePlacement.OverflowLine(win.Process, hidden, win.RegionHides, win.Saved.ShapesItself));", src);
         Assert.Contains("if (key == win.OnePaneLogged) return;", src);
@@ -359,8 +363,51 @@ public class TopCutTests
         Assert.DoesNotContain("_regionHides", src);
         Assert.DoesNotContain("_stylesLogged", src);
         // The style read comes after the Hands off and admin check, never before it.
-        var check = src.IndexOf("if (win.Saved.ViaHelper || HandsOff.Pid(win.Saved.Pid)) return true;", StringComparison.Ordinal);
+        var check = src.IndexOf("if (win.Saved.ViaHelper || HandsOff.Pid(win.Saved.Pid)) return false;", StringComparison.Ordinal);
         var read = src.IndexOf("Native.GetWindowLongPtr(win.Hwnd, Native.GWL_EXSTYLE)", StringComparison.Ordinal);
         Assert.True(check > 0 && read > check);
+    }
+
+    [Theory]
+    [InlineData("Notepad")]
+    [InlineData("CabinetWClass")]
+    [InlineData("XLMAIN")]
+    [InlineData("Qt6121QWindowIcon")]
+    [InlineData("Chrome_WidgetWin_1")]
+    [InlineData("ApplicationFrameWindow")]
+    public void Every_window_class_placed_with_regionHides_false_stays_strictly_inside_body(string windowClass)
+    {
+        _ = windowClass; // placement never depends on class for staying inside its pane body
+        var borders = new PxRect(8, 3, 8, 8);
+        // Frameless path (DrawsOwnFrame Chromium/Electron): TopCut.Borders(..., false) is default, so window == body.
+        var pb = TopCut.Borders(borders, regionHides: false);
+        Assert.Equal(default, pb);
+        var (framelessWin, region) = PanePlacement.Frameless(Body, pb);
+        Assert.Equal(Body, framelessWin);
+        Assert.Equal(new CropRules.Box(0, 0, Body.Width, Body.Height), region);
+        // Title-bar path (all other windows): LayoutRect clips to body so no edge extends above Host.Top or past body.
+        var outer = PanePlacement.Outer(Body, borders);
+        var clipped = PanePlacement.Clip(outer, Body);
+        Assert.Equal(Body, clipped);
+        Assert.True(clipped.Top >= Body.Top);
+        Assert.True(clipped.Left >= Body.Left);
+        Assert.True(clipped.Right <= Body.Right);
+        Assert.True(clipped.Bottom <= Body.Bottom);
+    }
+
+    [Fact]
+    public void Saved_ShowTitleBars_false_still_deserializes_and_defaults_are_true()
+    {
+        // New settings and workspaces default to true, while older JSON with false still parses cleanly.
+        Assert.True(new Settings().NewViewsShowTitleBars);
+        Assert.False(Settings.Parse("""{"NewViewsShowTitleBars": false}""").NewViewsShowTitleBars);
+        Assert.True(Settings.Parse("""{}""").NewViewsShowTitleBars);
+
+        // Workspace defaults ShowTitleBars = true and old workspaces.json with ShowTitleBars = false does not trigger cropping.
+        var models = Read("Models.cs");
+        Assert.Contains("public bool ShowTitleBars { get; set; } = true;", models);
+        Assert.Contains("ShowTitleBars = w.ShowTitleBars ?? true,", models);
+        Assert.DoesNotContain("ShowTitleBars", Body(Read("ViewWindow.xaml.cs"), "bool PlaceActiveTab("));
+        Assert.DoesNotContain("ToggleTitleBars", Read("ViewWindow.xaml.cs"));
     }
 }

@@ -76,9 +76,10 @@ public class FrameOnLogTests
     public void PlaceActiveTab_LogsWhyTheFrameStaysOn_OnlyWhenItDoes()
     {
         var b = Flat(Body(SourceText.Read("ViewWindow.xaml.cs"), "bool PlaceActiveTab(WindowTab win"));
-        Assert.Contains("_frameOnWhy = null; _noBar = false; var cropped = mayCrop && PlaceCropped(", b);
-        Assert.Contains("var frameOff = cropped || mayCrop && !_noBar && PlaceFrameless(win, tl, br, clip);", b);
-        Assert.Contains("NoteFrameOn(win, frameOff ? null : !mayCrop ? \"layout failed earlier, until next shown\" : _noBar ? CropRules.NoBarWhy : _frameOnWhy);", b);
+        Assert.Contains("_frameOnWhy = null;", b);
+        Assert.DoesNotContain("PlaceCropped", b);
+        Assert.Contains("var frameOff = mayCrop && PlaceFrameless(win, tl, br, clip);", b);
+        Assert.Contains("NoteFrameOn(win, frameOff ? null : !mayCrop ? \"layout failed earlier, until next shown\" : _frameOnWhy);", b);
         Assert.Contains("if (!frameOff) {", b);
     }
 

@@ -54,9 +54,10 @@ public sealed partial class Settings
     readonly List<string> _ignoredApps = new();
     // The same apps by AppKey, for IsIgnored (asked on every drag and every new window).
     readonly HashSet<string> _ignoredKeys = new(StringComparer.OrdinalIgnoreCase);
-    /// A new view starts with its apps' title bars shown (Decision 12's per-view toggle, on).
+    /// Kept for settings.json backwards compatibility; held windows are always placed strictly inside their pane body
+    /// with their own title bars.
     public bool NewViewsShowTitleBars { get => _newViewsShowTitleBars; set => Set(ref _newViewsShowTitleBars, value); }
-    bool _newViewsShowTitleBars;
+    bool _newViewsShowTitleBars = true;
     /// Apps whose every window is in a view not on screen run in Windows efficiency mode (Efficiency.cs).
     public bool SaveBackgroundPower { get => _saveBackgroundPower; set => Set(ref _saveBackgroundPower, value); }
     bool _saveBackgroundPower = true;

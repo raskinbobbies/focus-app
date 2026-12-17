@@ -176,7 +176,7 @@ public class PanePlacementTests
         Assert.Contains("PlaceShown(_active, Corner(focused.Left, focused.Top), Corner(focused.Right, focused.Bottom), focused, activate);", body);
         // Every shown window gets its edge blockers: an unconditional statement of PlaceShown, never inside an if (P3).
         var place = Body(code, "void PlaceShown(TabBase? tab,").Split('\n');
-        var at = Array.FindIndex(place, l => l == "        PlaceEdges(win, tl, br, CropRules.TopEdgeCovered(cropped, _asked?.How, _noBar), regionOnly: clip != null && _asked?.How == FramelessHow);");
+        var at = Array.FindIndex(place, l => l == "        PlaceEdges(win, tl, br, CropRules.TopEdgeCovered(cropped, _asked?.How), regionOnly: clip != null && _asked?.How == FramelessHow);");
         Assert.True(at > 0, "PlaceEdges is not a statement of its own in PlaceShown");
         Assert.DoesNotMatch(@"^\s*(if|else|for|foreach|while)\b.*\)\s*$|^\s*else\s*$", place[at - 1]);
         Assert.Contains("void RaiseShown() { foreach (var w in ShownWindowsHere()) RaiseActive(w); }", code); // P9

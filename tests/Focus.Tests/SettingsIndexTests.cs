@@ -192,8 +192,8 @@ public class SettingsIndexTests
         var pill = SettingsIndex.Search("pill"); // Show floating view switcher (main) and Hide it in full screen (General's More)
         Assert.True(SettingsIndex.MoreOpens(pill, 0));
         Assert.False(SettingsIndex.MoreOpens(SettingsIndex.Search("dark"), 1));
-        Assert.True(SettingsIndex.MoreOpens(SettingsIndex.Search("title bar"), 1));
-        Assert.False(SettingsIndex.MoreOpens(SettingsIndex.Search("title bar"), 0));
+        Assert.True(SettingsIndex.MoreOpens(SettingsIndex.Search("join"), 1));
+        Assert.False(SettingsIndex.MoreOpens(SettingsIndex.Search("join"), 0));
         Assert.True(SettingsIndex.MoreOpens(SettingsIndex.Search("admin"), 4));
         // A hit only in the main part leaves More closed, and no hits leave every More closed.
         Assert.False(SettingsIndex.MoreOpens(SettingsIndex.Search("dark"), 0));
@@ -213,7 +213,7 @@ public class SettingsIndexTests
     [Fact]
     public void New_windows_join_is_one_switch_in_Views_and_tabs_More_with_one_index_entry()
     {
-        Assert.Equal(22, SettingsIndex.All.Count);
+        Assert.Equal(21, SettingsIndex.All.Count);
         Assert.Single(SettingsIndex.All, e => e.Id == "NewWindowsJoin");
         var e = Entry("NewWindowsJoin");
         Assert.Equal((1, true), (e.Page, e.InMore));

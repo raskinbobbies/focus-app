@@ -112,16 +112,10 @@ public class HungRuleTests
         // Title-bar layout: a posted move resets the ask, so no self-check, pane log or floor reads the old rect.
         Assert.Contains("&& WindowOps.Place(win.Saved, r.Left, r.Top, r.Width, r.Height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW))\n"
             + "                _asked = null;", code);
-        // Cropped and frameless: a posted move gives up the cut for now, and the caller lays it out with its title bar.
-        // The measurement stays, so WatchPosted's re-layout cuts it again once the app answers (sweep 3, 1).
-        Assert.Contains("if (WindowOps.Place(win.Saved, at.Left, at.Top, w, h, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW))\n"
-            + "                return false;", code);
-        Assert.Contains("if (!CropRules.KeepsMeasurement(win.Saved.ClearPending, win.Saved.RefusedHung)) win.Crop = null;", code);
-        // Every refusal point in PlaceCropped keeps it through a hang (review-296 S2).
-        Assert.DoesNotContain("if (!win.Saved.ClearPending) win.Crop = null;", SourceText.Body(code, "bool PlaceCropped("));
+        // Frameless: a posted move gives up the cut for now, and the caller lays it out with its title bar.
         Assert.Contains("Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW)) { _frameOnWhy = \"not responding\"; return false; }", code);
-        // PlaceCropped still skips a hung window first.
-        Assert.Contains("|| win.CropShowsThrough || Native.IsHungAppWindow(win.Hwnd)) return false;", code);
+        // PlaceFrameless still skips a hung window first.
+        Assert.Contains("if (Native.IsHungAppWindow(win.Hwnd)) { _frameOnWhy = \"not responding\"; return false; }", code);
         // No region is set while calls are posted.
         Assert.Contains("if (WindowOps.Posting(this)) { RefusedHung = true; return false; }", SourceText.Read("WindowGuard.cs"));
     }

@@ -46,7 +46,7 @@ public class NoBarToCutTests
     public void The_layout_passes_the_top_edge_rule_to_the_edge_blockers()
     {
         var src = Read("ViewWindow.xaml.cs");
-        Assert.Contains("PlaceEdges(win, tl, br, CropRules.TopEdgeCovered(cropped, _asked?.How, _noBar), regionOnly:", src);
+        Assert.Contains("PlaceEdges(win, tl, br, CropRules.TopEdgeCovered(cropped, _asked?.How), regionOnly:", src);
         Assert.DoesNotContain("PlaceEdges(win, tl, br, cropped,", src);
         // EdgeBlockers probes and covers the top edge only for that flag.
         var edges = Read("EdgeBlockers.cs");
@@ -72,24 +72,15 @@ public class NoBarToCutTests
     }
 
     [Fact]
-    public void PlaceCropped_gives_up_before_any_frame_change_or_region()
+    public void PlaceActiveTab_never_crops_above_body_and_places_non_frameless_inside_its_area()
     {
-        var m = Method(Read("ViewWindow.xaml.cs"), "bool PlaceCropped(");
-        var check = m.IndexOf("CropRules.NoBarToCut(c.Top, win.Saved.Borders().Top)) { _noBar = true; return false; }", StringComparison.Ordinal);
-        Assert.True(check >= 0);
-        Assert.True(check < m.IndexOf("win.Saved.ApplyCrop(", StringComparison.Ordinal));
-        Assert.True(check < m.IndexOf("WindowOps.Place(", StringComparison.Ordinal)); // the move (review-290: posted when hung)
-    }
-
-    [Fact]
-    public void PlaceActiveTab_keeps_the_frame_on_and_places_it_inside_its_area()
-    {
-        var m = Method(Read("ViewWindow.xaml.cs"), "bool PlaceActiveTab(");
-        Assert.Contains("_noBar = false;", m);
-        Assert.Contains("mayCrop && !_noBar && PlaceFrameless(win, tl, br, clip)", m);
-        Assert.Contains("_noBar ? CropRules.NoBarWhy : _frameOnWhy", m);
-        Assert.Contains("clip ?? (win.RegionHides && !_noBar ? null : AreaOf(tl, br))", m);
-        Assert.Contains("_noBar ? CropRules.NoBarHow : \"title bar\"", m);
-        Assert.True(m.IndexOf("_noBar = false;", StringComparison.Ordinal) < m.IndexOf("PlaceCropped(", StringComparison.Ordinal));
+        var src = Read("ViewWindow.xaml.cs");
+        Assert.DoesNotContain("PlaceCropped", src);
+        var m = Method(src, "bool PlaceActiveTab(");
+        Assert.Contains("var frameOff = mayCrop && PlaceFrameless(win, tl, br, clip);", m);
+        Assert.Contains("NoteFrameOn(win, frameOff ? null : !mayCrop ? \"layout failed earlier, until next shown\" : _frameOnWhy);", m);
+        Assert.Contains("LayoutRect(win, tl, br, clip ?? AreaOf(tl, br))", m);
+        Assert.Contains("_asked = (\"title bar\",", m);
+        Assert.Contains("return false;", m);
     }
 }

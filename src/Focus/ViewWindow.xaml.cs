@@ -628,7 +628,7 @@ public partial class ViewWindow : Window, IViewHost
         menu.IsOpen = true;
     }
 
-    /// Right-click: Rename, Colour ▸ palette, Show app title bars, Close view.
+    /// Right-click: Rename, Colour ▸ palette, Split right/down, [Park view,] Close view.
     void Pill_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         if (_ws is not { } ws) { e.Handled = true; return; }
@@ -637,7 +637,7 @@ public partial class ViewWindow : Window, IViewHost
         AddViewOptions(menu, ws, withPark: true);
     }
 
-    /// This view's options, in the pill's right-click menu: Rename, Colour ▸ palette, Show app title bars,
+    /// This view's options, in the pill's right-click menu: Rename, Colour ▸ palette,
     /// Split right/down, [Park view,] Close view.
     void AddViewOptions(ItemsControl menu, Workspace ws, bool withPark)
     {
@@ -663,10 +663,6 @@ public partial class ViewWindow : Window, IViewHost
             colour.Items.Add(c);
         }
         menu.Items.Add(colour);
-        // Decision 12: app windows' title bars are hidden unless the view shows them.
-        var bars = new MenuItem { Header = "Show app title bars", IsChecked = ws.ShowTitleBars };
-        bars.Click += (_, _) => ToggleTitleBars(ws);
-        menu.Items.Add(bars);
         // Split panes (fractal PR 4a): a one-pane view splits here; a split view's panes each have a ⋯ menu.
         AddViewSplitRows(menu, ws);
         menu.Items.Add(new Separator());
@@ -1925,7 +1921,7 @@ public partial class ViewWindow : Window, IViewHost
         if (!activate && IsHeldWindowFullScreen(win.Hwnd)) return; // never fight a full-screen held app on passive layout ticks
         // No room to lay it out in (a content area squeezed to nothing, or any other moment the layout and the
         // client area disagree): leave the window where it is, as it is, until the next move or resize.
-        if (br.X - tl.X < 1 || br.Y - tl.Y < 1 || IsEmpty(LayoutRect(win, tl, br, clip)))
+        if (br.X - tl.X < 1 || br.Y - tl.Y < 1 || IsEmpty(LayoutRect(win, tl, br, clip ?? AreaOf(tl, br))))
         {
             if (!_layoutSkipLogged) Store.Log($"layout skipped [{win.Process}]: content area {tl.X:0},{tl.Y:0} to {br.X:0},{br.Y:0} has no room");
             _layoutSkipLogged = true;
@@ -1945,10 +1941,9 @@ public partial class ViewWindow : Window, IViewHost
         }
         var cropped = false;
         _asked = null;
-        _noBar = false; // never another window's: the top-edge rule reads it below
         _wasMinimised = false;
         var shapedBefore = win.Saved.ShapesItself;
-        try { cropped = PlaceActiveTab(win, tl, br, clip, activate, mayCrop: !_placeFaulted.Contains(win.Hwnd)); }
+        try { cropped = PlaceActiveTab(win, tl, br, clip, mayCrop: !_placeFaulted.Contains(win.Hwnd)); }
         catch (Exception ex)
         {
             if (_placeFaulted.Add(win.Hwnd)) Store.Log($"layout failed [{win.Process}], shown uncropped until next shown: {ex}");
@@ -1966,7 +1961,7 @@ public partial class ViewWindow : Window, IViewHost
             WatchCrops();
         }
         QueueInsideLayout(win, shapedBefore);
-        PlaceEdges(win, tl, br, CropRules.TopEdgeCovered(cropped, _asked?.How, _noBar), regionOnly: clip != null && _asked?.How == FramelessHow);
+        PlaceEdges(win, tl, br, CropRules.TopEdgeCovered(cropped, _asked?.How), regionOnly: clip != null && _asked?.How == FramelessHow);
         if (clip is { } body) { LogPaneLayout(win, body); NoteFloor(win, body); }
         else LogPaneLayout(win, AreaOf(tl, br), onePane: true); // one pane, popped out or not: logged the same way
         // Passive: whatever it hits, the window still gets the keyboard and the side panel goes back on top below.
@@ -2266,9 +2261,10 @@ public partial class ViewWindow : Window, IViewHost
 
     readonly HashSet<string> _stepFaultLogged = [];
 
-    /// PositionActiveWindow's placement of the active tab's window: cropped, frameless or with its title bar
-    /// (always with it when !mayCrop). True when cropped.
-    bool PlaceActiveTab(WindowTab win, Point tl, Point br, PxRect? clip, bool activate, bool mayCrop)
+    /// PositionActiveWindow's placement of the active tab's window: frameless (for self-drawn Chromium/Electron frames,
+    /// strictly inside its pane body) or with its title bar strictly inside its pane body. Never shifts any window
+    /// above Host.Top to crop its title bar.
+    bool PlaceActiveTab(WindowTab win, Point tl, Point br, PxRect? clip, bool mayCrop)
     {
         // The same two reads as ever, in the same order: whether it was minimised is kept for the self-check (Glitch).
         if (Native.IsZoomed(win.Hwnd) || (_wasMinimised = Native.IsIconic(win.Hwnd)))
@@ -2279,44 +2275,40 @@ public partial class ViewWindow : Window, IViewHost
         win.Saved.RecheckCanCrop(); // a region it had when attached may be gone (T3 Code attached maximized)
         win.RegionHides = RegionHidesFor(win);
         _frameOnWhy = null;
-        _noBar = false;
-        var cropped = mayCrop && PlaceCropped(win, tl, br, measure: activate, clip);
-        // No title bar to cut (CropRules.NoBarToCut): DWM's frame stays on, so never frameless either.
-        var frameOff = cropped || mayCrop && !_noBar && PlaceFrameless(win, tl, br, clip);
-        NoteFrameOn(win, frameOff ? null : !mayCrop ? "layout failed earlier, until next shown" : _noBar ? CropRules.NoBarWhy : _frameOnWhy);
+        // Never crop title bars above Host.Top: every held window sits strictly inside its pane body (AreaOf(tl, br)).
+        var frameOff = mayCrop && PlaceFrameless(win, tl, br, clip);
+        NoteFrameOn(win, frameOff ? null : !mayCrop ? "layout failed earlier, until next shown" : _frameOnWhy);
         if (!frameOff)
         {
-            // Title bar shown: remove any crop first, then measure the frame without it. The app's
-            // visible frame goes on the content area's edges, and its invisible resize borders reach past
-            // them, except where that would cover Focus's own resize border (KeepOffResizeBorder).
+            // Title bar shown: remove any crop first, then place strictly inside its pane body so no window border
+            // or line can reach onto Focus's TopRow or neighboring pane strips.
             var frameWasOff = win.Saved.FrameOff;
             win.OverflowCut = null; // no region: it keeps today's behaviour (no overflow cut)
             win.Saved.ClearCrop();
-            // DWM's frame just came back on (title bars shown): its invisible borders may not read back
-            // yet, so lay the window out once more shortly after, with the borders it has by then. Only
-            // when it really came back: a hung app's removal runs in the background and may never finish.
+            // DWM's frame just came back on: its invisible borders may not read back yet, so lay the window out once
+            // more shortly after, with the borders it has by then. Only when it really came back: a hung app's removal
+            // runs in the background and may never finish.
             if (frameWasOff && !win.Saved.FrameOff) _ = Dispatcher.InvokeAsync(async () => { await Task.Delay(150); PositionActiveWindow(); });
-            // A window DWM composes past a region (TopCut) never reaches past its area, with no clip of a pane either;
-            // nor does one with no title bar to cut: its invisible borders stay off Focus's bars and edges.
-            var r = LayoutRect(win, tl, br, clip ?? (win.RegionHides && !_noBar ? null : AreaOf(tl, br)));
-            _asked = (_noBar ? CropRules.NoBarHow : "title bar", new PxRect(r.Left, r.Top, r.Right, r.Bottom));
+            var r = LayoutRect(win, tl, br, clip ?? AreaOf(tl, br));
+            _asked = ("title bar", new PxRect(r.Left, r.Top, r.Right, r.Bottom));
             // Posted to a hung app (HungRule): it lands later, so no read of it now is compared with the ask (the self-check,
             // the pane log and the pane floor would see the old rect and lay it out again).
             if (!IsEmpty(r)
                 && WindowOps.Place(win.Saved, r.Left, r.Top, r.Width, r.Height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW))
                 _asked = null;
         }
-        return cropped;
+        return false;
     }
 
     static PxRect AreaOf(Point tl, Point br) => new((int)tl.X, (int)tl.Y, (int)br.X, (int)br.Y);
 
-    /// Can a region hide what win draws past its area (TopCut.RegionHides)? Two static style reads and its class, no
-    /// message to the app; logged once per window tab and again when what Focus does with it changes (kept on the tab,
-    /// so it goes with it). An admin or Hands off window (by the pid Focus holds) is never read: true, as before.
+    /// Can a region hide what win draws past its area? Always false: Focus always places held windows strictly inside
+    /// their pane body (never shifted above Host.Top or past the body edge), so no app can draw a border or line across
+    /// Focus's TopRow or neighboring pane strips. Still reads the window class and style (after the admin / Hands off
+    /// check) so Chromium/Electron windows keep OwnFrame set for harmless whole-window regions in PlaceFrameless.
     static bool RegionHidesFor(WindowTab win)
     {
-        if (win.Saved.ViaHelper || HandsOff.Pid(win.Saved.Pid)) return true;
+        if (win.Saved.ViaHelper || HandsOff.Pid(win.Saved.Pid)) return false;
         var ex = (long)Native.GetWindowLongPtr(win.Hwnd, Native.GWL_EXSTYLE);
         // Its class (no message): every Chromium/Electron window is decided up front, custom or system frame (owner
         // 2026-12-07; fractal-k: Stremio Enhanced). Kept on the record (OwnFrame), so its crop record knows a
@@ -2329,7 +2321,7 @@ public partial class ViewWindow : Window, IViewHost
             win.StylesLogged = (ex, shapes);
             Store.Log(TopCut.StylesLine(win.Process, (long)Native.GetWindowLongPtr(win.Hwnd, Native.GWL_STYLE), ex, shapes, TopCut.Chromium(cls)));
         }
-        return TopCut.RegionHides(ex, shapes);
+        return false;
     }
 
     /// The app replaced Focus's crop during this layout (AttachedWindow.ShapesItself turned true) after the layout had
@@ -2372,87 +2364,13 @@ public partial class ViewWindow : Window, IViewHost
         };
     }
 
-    /// Title bars hidden (Decision 12): lay the window out so the part below its title bar fills the
-    /// content area, then cut the title bar and frame away with a region. False when this view shows
-    /// title bars, or the window can't be cropped (it has a region of its own, is hung, or its title bar
-    /// can't be found): then the caller lays it out with its bar.
-    bool PlaceCropped(WindowTab win, Point tl, Point br, bool measure, PxRect? body)
-    {
-        // Never cut a window DWM composes past a region (TopCut): its cut-off title bar would still cover Focus's bars.
-        if (_ws is not { ShowTitleBars: false } || !win.RegionHides || !win.Saved.CanCrop || win.Saved.ViaHelper
-            || win.CropShowsThrough || Native.IsHungAppWindow(win.Hwnd)) return false;
-        for (var pass = 0; ; pass++)
-        {
-            var dpi = Native.GetDpiForWindow(win.Hwnd);
-            // Measured once per showing and per DPI. A failed measurement is remembered too, so the many
-            // moves and resizes in between don't probe a window that can't be cropped again and again.
-            if (measure || !win.CropMeasured || win.CropDpi != dpi)
-            {
-                win.Crop = TitleBars.Measure(win.Hwnd, win.Saved.Borders());
-                win.CropDpi = dpi;
-                win.CropMeasured = true;
-                measure = false;
-            }
-            if (win.Crop is not { } c) return false;
-            // Its content reaches its top: a crop would only trim invisible borders and turn DWM's frame off, and
-            // Windows' basic caption would then be painted over it (owner, fractal-i: Explorer's tab row).
-            if (CropRules.NoBarToCut(c.Top, win.Saved.Borders().Top)) { _noBar = true; return false; }
-            int w =(int)(br.X - tl.X) + c.Left + c.Right, h = (int)(br.Y - tl.Y) + c.Top + c.Bottom;
-            if (w - c.Right <= c.Left || h - c.Bottom <= c.Top) return false; // no room: never cut the window to nothing
-            // Cut first, then move: the title bar is never laid over the pill and tab strip uncut.
-            var plain = new Native.RECT { Left = c.Left, Top = c.Top, Right = w - c.Right, Bottom = h - c.Bottom };
-            var before = CropToAsk(win, plain, body);
-            if (!win.Saved.ApplyCrop(before))
-            {
-                // The region couldn't be set, or the app has one of its own now. The caller lays the
-                // window out with its bar. While an earlier removal is still under way the measurement is
-                // kept, so the next move, resize or tab switch crops again (nothing re-places the window
-                // when the removal finishes: issue #25 item 1). Refused only because the app is hung (or in its
-                // 2 s tail) it is kept too: WatchPosted's re-layout cuts it again once it answers (sweep 3, 1).
-                if (!CropRules.KeepsMeasurement(win.Saved.ClearPending, win.Saved.RefusedHung)) win.Crop = null;
-                return false;
-            }
-            NoteFrameBack(win, "cropped");
-            if (TitleBars.CropFailure(win.Hwnd) is { } why)
-            {
-                // No region took, or Windows draws the title bar anyway (TitleBars.CropFailure): the
-                // caller removes any region and lays the window out with its bar.
-                Store.Log($"crop skipped [{Native.GetProcessName(win.Hwnd)}]: {why}");
-                win.CropShowsThrough = true;
-                win.Crop = null;
-                return false;
-            }
-            var at = TopCut.CutRect(AreaOf(tl, br), new PxRect(c.Left, c.Top, c.Right, c.Bottom));
-            // Hung since the check above (HungRule): posted, and the caller lays it out with its title bar (posted too).
-            // The measurement is kept: nothing about it is wrong, and WatchPosted's re-layout cuts it again (sweep 3, 1).
-            if (WindowOps.Place(win.Saved, at.Left, at.Top, w, h, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW))
-                return false;
-            // A Chromium app swaps it for a whole-window region on a new size: set again. If that fails (a region of
-            // the app's own), the caller lays the window out with its title bar now, not "cropped" at this rect.
-            if (!win.Saved.KeepCropAfterMove())
-            {
-                if (!CropRules.KeepsMeasurement(win.Saved.ClearPending, win.Saved.RefusedHung)) win.Crop = null;
-                return false;
-            }
-            _asked = ("cropped", new PxRect(at.Left, at.Top, at.Left + w, at.Top + h));
-            // Moved onto a monitor with another DPI: the app rescaled its title bar, so measure again.
-            if (Native.GetDpiForWindow(win.Hwnd) != dpi && pass == 0) continue;
-            if (!CutOverflow(win, plain, before, _asked.Value.Rect, body))
-            {
-                if (!CropRules.KeepsMeasurement(win.Saved.ClearPending, win.Saved.RefusedHung)) win.Crop = null;
-                return false;
-            }
-            return true;
-        }
-    }
-
     /// Laid out with its title bar, but without DWM's frame: an app that paints its own bar and buttons
     /// (TitleBars.DrawsOwnFrame: Chromium, Electron) has DWM's frame turned off and a region round its visible
-    /// frame, the same crop record as PlaceCropped, so every way of letting go sets it back. DWM's drop shadow
+    /// frame, so every way of letting go sets it back. DWM's drop shadow
     /// otherwise falls on Focus's tab rail and bottom row along the window's left and bottom edges (owner
     /// 2026-11-28, T3 Code). False when the app keeps DWM's frame; the caller then lays it out with it.
-    /// In a pane (clip set) its visible frame goes on the body's edges on every side (PanePlacement.Frameless): its
-    /// region keeps the invisible borders off Focus's resize border, so they aren't cut back first. One pane: as before.
+    /// Placed strictly inside its pane body (TopCut.Borders with RegionHides false is default, so no borders reach past
+    /// the body edge).
     bool PlaceFrameless(WindowTab win, Point tl, Point br, PxRect? clip)
     {
         // The same checks as before (ViaHelper, a record read, now first); why one kept the frame on goes to
@@ -2548,7 +2466,6 @@ public partial class ViewWindow : Window, IViewHost
     // Why this layout's PlaceFrameless kept DWM's frame on (null: it didn't, or the window keeps it by design), and
     // the reason last logged per window.
     string? _frameOnWhy;
-    bool _noBar; // this layout's PlaceCropped found no title bar to cut (CropRules.NoBarToCut)
     readonly Dictionary<IntPtr, string> _frameOnLogged = [];
 
     /// Passive debug.log line (owner 2026-12-04, "the shadow is back"): why a window kept DWM's frame, and so its
@@ -2589,16 +2506,6 @@ public partial class ViewWindow : Window, IViewHost
     }
     static readonly LogLimit FrameBackLog = new(5, 600_000);
 
-    /// Right-click → Show app title bars: applies at once to this view's windows.
-    void ToggleTitleBars(Workspace ws)
-    {
-        ws.ShowTitleBars = !ws.ShowTitleBars;
-        _views.Save();
-        if (ws.ShowTitleBars)
-            foreach (var t in ws.Tabs.OfType<WindowTab>()) t.Saved.ClearCrop();
-        if (ws == _ws) PositionActiveWindow(activate: true);
-    }
-
     /// Raise the active tab's window above any admin window shown behind it. An admin one's raise goes
     /// through the helper and lands later, over the sidebar and email overlays: put them back on top once
     /// the helper has answered, and once more a little later (its move is async). A tab shown
@@ -2629,7 +2536,7 @@ public partial class ViewWindow : Window, IViewHost
             foreach (var t in v.Tabs.OfType<WindowTab>())
             {
                 if (ShownHere(t) || t.Released || !t.Saved.ViaHelper || !Native.IsWindowVisible(t.Hwnd) || Native.IsIconic(t.Hwnd) || IsHeldWindowFullScreen(t.Hwnd)) continue;
-                var r = LayoutRect(t, tl, br);
+                var r = LayoutRect(t, tl, br, AreaOf(tl, br));
                 if (bodies != null)
                 {
                     var body = bodies[PanePlacement.AdminPane(ShownLayout(), bodies, v == _ws, t.PaneId)];

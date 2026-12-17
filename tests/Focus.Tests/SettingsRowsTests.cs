@@ -37,7 +37,6 @@ public class SettingsRowsTests
         ("About: Save power for apps in background views", "An app whose only windows are in views you can't see runs in Windows efficiency mode (EcoQoS) until one of them shows. Apps playing sound, remote desktops, virtual machines and apps in Don't add automatically are left alone."),
         ("About: New tabs go to", "The tab area a new tab joins. Right-click any tab and pick Move to for another area."),
         ("About: Web tabs open in", "Where New web tab (Ctrl+T) opens. A default-browser window is an app tab with your logins, extensions and history."),
-        ("About: Show app title bars in new views", "Each view can still change this from its pill's right-click menu."),
         ("About: New windows join their view", "On: a window an app in a view opens (a pop-up, a dialog, another document) joins that view as a tab. Off: it opens on the desktop, unless a rule on the Rules page matches it. A rule on the Rules page that matches a new window sorts it first and wins over this."),
         ("About: Split panes", "On: a view saved with split panes shows one window in each pane. Off: it shows as one pane, and its split is kept for when you turn this on."),
         ("About: Overview shortcut (Alt+Q)", "Alt+Q shows all views at once. While on, Focus takes Alt+Q from every app (Office uses it for its Search box), except a Hands off app in front, and, once you have opened the overview, keeps a picture of each shown app about once a minute. The buttons open the overview either way."),
@@ -57,7 +56,7 @@ public class SettingsRowsTests
     static readonly (string Page, string? More, string[] Held)[] MoreOf =
     [
         ("GeneralPage", "GeneralMore", ["OverlayFullScreen", "SavePower"]),
-        ("ViewsPage", "ViewsMore", ["TitleBars", "NewWindowsJoin"]),
+        ("ViewsPage", "ViewsMore", ["NewWindowsJoin"]),
         ("SplitPage", null, []),
         ("RulesPage", null, []),
         ("AppsPage", "AppsMore", ["HelperState", "HelperStartButton", "HelperInstallButton", "HelperRemoveButton", "HiddenAdminState", "HiddenAdminButton"]),
@@ -204,7 +203,6 @@ public class SettingsRowsTests
         "A small pill over every app with the current view. Click it to switch views, drag it to move it.",
         "Off: the pill stays over full-screen videos, games and browsers. On: it hides while an app is full screen on its monitor.",
         "An app whose only windows are in views you can't see runs in Windows efficiency mode (EcoQoS) until one of them shows. Apps playing sound, remote desktops, virtual machines and apps in Don't add automatically are left alone.",
-        "Each view can still change this from its pill's right-click menu.",
         "On: a view saved with split panes shows one window in each pane. Off: it shows as one pane, and its split is kept for when you turn this on.",
         "Alt+Q shows all views at once. While on, Focus takes Alt+Q from every app (Office uses it for its Search box), except a Hands off app in front, and, once you have opened the overview, keeps a picture of each shown app about once a minute. The buttons open the overview either way.",
         "On: Focus adds a \"Focus: view name\" category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as tabs. You can't add emails to the email panel, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts.",
@@ -219,7 +217,7 @@ public class SettingsRowsTests
         foreach (var text in Before) Assert.Contains(text, shown);
         // The help texts a screen reader reads are still there too.
         var help = Body().Select(e => (string?)e.Attribute(Help)).OfType<string>().ToHashSet();
-        foreach (var n in new[] { "Startup", "Overlay", "OverlayFullScreen", "SavePower", "TitleBars", "SplitPanes", "OverviewKey", "OutlookCategories" })
+        foreach (var n in new[] { "Startup", "Overlay", "OverlayFullScreen", "SavePower", "SplitPanes", "OverviewKey", "OutlookCategories" })
             Assert.Contains((string)Named(n).Attribute(Help)!, Before);
         Assert.True(help.Count >= 8);
     }

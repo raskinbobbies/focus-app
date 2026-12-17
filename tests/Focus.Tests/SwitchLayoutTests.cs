@@ -136,20 +136,14 @@ public class SwitchLayoutTests
         Assert.Contains("_cutFor = null;", drop);
         Assert.DoesNotContain("w.CropBox = null;", guard);
         var code = Read("ViewWindow.xaml.cs");
-        // M1: a crop that couldn't be set again is never reported "cropped": PlaceCropped says false before it
-        // records the cropped rect, so PlaceActiveTab lays the window out with its title bar in this same layout.
-        var cropped = Body(code, "bool PlaceCropped(");
-        var move = cropped.IndexOf("WindowOps.Place(win.Saved, at.Left", StringComparison.Ordinal); // review-290: posted when hung
-        var keepAt = cropped.IndexOf("if (!win.Saved.KeepCropAfterMove())\n            {\n                if (!CropRules.KeepsMeasurement(win.Saved.ClearPending, win.Saved.RefusedHung)) win.Crop = null;\n"
-            + "                return false;\n            }", StringComparison.Ordinal);
-        Assert.True(move > 0 && keepAt > move && cropped.IndexOf("_asked = (\"cropped\"", StringComparison.Ordinal) > keepAt);
         var frameless = Body(code, "bool PlaceFrameless(");
         var place = frameless.IndexOf("WindowOps.Place(win.Saved", StringComparison.Ordinal);
         var fKeep = frameless.IndexOf("if (!win.Saved.KeepCropAfterMove()) { _frameOnWhy = \"region given up after the move\"; return false; }", StringComparison.Ordinal);
         Assert.True(place > 0 && fKeep > place && frameless.IndexOf("_asked = (FramelessHow", StringComparison.Ordinal) > fKeep);
-        // Either false reaches the title-bar branch.
+        // Frameless false reaches the title-bar branch; PlaceCropped is never called.
         var active = Body(code, "bool PlaceActiveTab(");
-        Assert.Contains("var frameOff = cropped || mayCrop && !_noBar && PlaceFrameless(win, tl, br, clip);", active);
+        Assert.DoesNotContain("PlaceCropped", active);
+        Assert.Contains("var frameOff = mayCrop && PlaceFrameless(win, tl, br, clip);", active);
         Assert.Contains("if (!frameOff)", active);
     }
 

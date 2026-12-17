@@ -27,9 +27,9 @@ public class SettingsLayoutTests
         ("GeneralPage", "General", ["Looks", "Startup", "Overlay", "TaskOpenViews", "TaskOpenViewsStatus", "GeneralMore", "OverlayFullScreen", "SavePower"],
             ["Checked=Look_Checked", "Checked=Look_Checked", "Checked=Look_Checked", "Click=Startup_Click", "Click=Overlay_Click",
              "Click=TaskOpenViews_Click", "Click=OverlayFullScreen_Click", "Click=SavePower_Click"]),
-        ("ViewsPage", "Views & tabs", ["Areas", "Webs", "WebInBrowser", "WebBuiltIn", "ViewsMore", "TitleBars", "NewWindowsJoin"],
+        ("ViewsPage", "Views & tabs", ["Areas", "Webs", "WebInBrowser", "WebBuiltIn", "ViewsMore", "NewWindowsJoin"],
             ["Checked=Area_Checked", "Checked=Area_Checked", "Checked=Area_Checked", "Checked=Web_Checked", "Checked=Web_Checked",
-             "Click=TitleBars_Click", "Click=NewWindowsJoin_Click"]),
+             "Click=NewWindowsJoin_Click"]),
         ("SplitPage", "Split panes & overview", ["SplitPanes", "OverviewKey"], ["Click=SplitPanes_Click", "Click=OverviewKey_Click"]),
         ("RulesPage", "Rules", ["NoRules", "RuleRows"], ["PreviewMouseWheel=List_PreviewMouseWheel"]),
         ("AppsPage", "Apps & windows",
@@ -242,7 +242,7 @@ public class SettingsLayoutTests
         Assert.Equal(TabArea.Top, s.NewTabArea);
         Assert.False(s.BuiltInWebTabs);
         Assert.Empty(s.SortRules);
-        Assert.False(s.NewViewsShowTitleBars);
+        Assert.True(s.NewViewsShowTitleBars);
         Assert.True(s.ShowViewOverlay);
         Assert.False(s.HideOverlayInFullScreen);
         Assert.True(s.OverviewShortcut);

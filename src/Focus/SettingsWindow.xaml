@@ -660,17 +660,6 @@
         </StackPanel>
         <Expander x:Name="ViewsMore" Style="{StaticResource More}" AutomationProperties.Name="More views and tabs settings">
             <StackPanel>
-                <StackPanel local:SettingRow.Id="TitleBars">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Show app title bars in new views"
-                            AutomationProperties.HelpText="Each view can still change this from its pill's right-click menu.">
-                        <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
-                    </Button>
-                    <CheckBox x:Name="TitleBars" Content="Show app title bars in new views" Style="{StaticResource Switch}" Click="TitleBars_Click"
-                              AutomationProperties.HelpText="Each view can still change this from its pill's right-click menu."/>
-                </DockPanel>
-                <TextBlock Text="New views start with the apps' own title bars shown." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
-                </StackPanel>
                 <StackPanel local:SettingRow.Id="NewWindowsJoin">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: New windows join their view"

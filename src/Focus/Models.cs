@@ -222,8 +222,9 @@ public sealed class WindowTab : TabBase
     /// next layout with the same crop and body asks for the cut straight away, so it doesn't set the plain crop and
     /// cut again at every layout. Null: none (it fit, or it was laid out with its title bar). In memory only.
     public (CropRules.Box Plain, PxRect Body, CropRules.Box Cut)? OverflowCut { get; set; }
-    /// TopCut.RegionHides as read at this window's last layout (ViewWindow.RegionHidesFor); true until read.
-    public bool RegionHides { get; set; } = true;
+    /// TopCut.RegionHides as read at this window's last layout (ViewWindow.RegionHidesFor); always false (held windows
+    /// are placed strictly inside their pane body without cropping above it).
+    public bool RegionHides { get; set; }
     /// The extended style and TopCut.ShapesItself last written to debug.log for this window (TopCut.StylesLine);
     /// goes with the tab.
     public (long Ex, bool Shapes)? StylesLogged { get; set; }
@@ -294,8 +295,9 @@ public sealed class Workspace : INotifyPropertyChanged
     public bool PoppedOut { get; set; }
     /// Where the view's own window was (popped out), so it reopens there. Null: let the window pick.
     public ViewPlacement? Placement { get; set; }
-    /// Show the title bars of this view's app windows (Decision 12: hidden by default). Saved with the view.
-    public bool ShowTitleBars { get; set; }
+    /// Show the title bars of this view's app windows. Kept for workspaces.json backwards compatibility; held windows
+    /// are always placed strictly inside their pane body with their own title bars.
+    public bool ShowTitleBars { get; set; } = true;
     bool _parked;
     /// Put to sleep (Decision 17): not on screen, its saved files, emails and pages closed, the rest held and
     /// throttled. Opening it resumes it. Saved with the view, so it stays parked across a restart.
@@ -533,7 +535,7 @@ public static class Store
             {
                 var ws = new Workspace(w.Name ?? "View")
                 {
-                    Colour = w.Colour, Placement = w.Placement?.Validated(), ShowTitleBars = w.ShowTitleBars ?? false,
+                    Colour = w.Colour, Placement = w.Placement?.Validated(), ShowTitleBars = w.ShowTitleBars ?? true,
                     PoppedOut = w.PoppedOut ?? false, Parked = ParkRule.LoadFlag(w.Parked),
                     NamedFromTask = w.NamedFromTask ?? false,
                 };

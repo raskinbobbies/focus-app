@@ -42,8 +42,9 @@ public class ViewSubmenuTests
         var code = Read("ViewWindow.xaml.cs");
         Assert.Contains("AddViewOptions(menu, ws, withPark: true);", Body(code, "void Pill_ContextMenuOpening("));
         var options = Body(code, "void AddViewOptions(");
-        RestoreListedTests.InOrder(options, "Header = \"Rename\", InputGestureText = \"F2\"", "Header = \"Colour\"", "Header = \"Show app title bars\"",
+        RestoreListedTests.InOrder(options, "Header = \"Rename\", InputGestureText = \"F2\"", "Header = \"Colour\"",
             "AddViewSplitRows(menu, ws);", "if (withPark)", "Header = \"Park view\"", "Header = \"Close view\"");
+        Assert.DoesNotContain("Show app title bars", options);
         var park = options.IndexOf("Header = \"Park view\"", StringComparison.Ordinal);
         Assert.True(options.IndexOf("if (withPark)", StringComparison.Ordinal) < park && park < options.IndexOf("Header = \"Close view\"", StringComparison.Ordinal));
         Assert.Equal(1, options.Split("Park view").Length - 1);

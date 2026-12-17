@@ -155,7 +155,6 @@ public partial class SettingsWindow : Window
         foreach (var a in s.HandsOffApps) _handsOff.Add(new(a));
         ShowEmpty();
         ShowRules();
-        TitleBars.IsChecked = s.NewViewsShowTitleBars;
         NewWindowsJoin.IsChecked = s.NewWindowsJoin;
         Overlay.IsChecked = s.ShowViewOverlay;
         TaskOpenViews.IsChecked = s.AllowTaskOpenViews;
@@ -522,12 +521,6 @@ public partial class SettingsWindow : Window
     void OverviewKey_Click(object sender, RoutedEventArgs e)
     {
         if (!_views.SetOverviewShortcut(OverviewKey.IsChecked == true)) Say("Couldn't save settings. This change lasts until Focus quits.");
-    }
-
-    void TitleBars_Click(object sender, RoutedEventArgs e)
-    {
-        Settings.Current.NewViewsShowTitleBars = TitleBars.IsChecked == true;
-        Persist();
     }
 
     void NewWindowsJoin_Click(object sender, RoutedEventArgs e)
