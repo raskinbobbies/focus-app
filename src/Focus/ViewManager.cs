@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using FocusApp.Tasks;
+using FocusApp.Updates;
 using Microsoft.Web.WebView2.Core;
 
 namespace FocusApp;
@@ -75,6 +76,9 @@ public sealed partial class ViewManager
     Task<CoreWebView2Environment>? _env;
     // Hidden top-level window that receives WM_ENDSESSION (message-only windows don't get it).
     HwndSource? _sessionWindow;
+    readonly GitHubReleaseUpdater _updateClient;
+    readonly CancellationTokenSource _updateCts = new();
+    internal UpdateService Updates { get; }
 
     // Window-event hooks. The delegate must stay referenced or the GC collects it.
     readonly Native.WinEventProc _onWinEvent;
@@ -104,6 +108,12 @@ public sealed partial class ViewManager
     public ViewManager()
     {
         _onWinEvent = OnWinEvent;
+        _updateClient = new GitHubReleaseUpdater();
+        Updates = new UpdateService(
+            _updateClient,
+            AppVersion.Current(),
+            ApplyUpdateAndQuit,
+            action => Application.Current?.Dispatcher.BeginInvoke(action));
         HelperClient.Barred = HandsOff.Window; // never named to the admin helper (Decision 18)
         Settings.Current.HandsOffApps.Changed += () => Application.Current?.Dispatcher.BeginInvoke(() => GiveBackHandsOff());
         _dragTimer.Tick += (_, _) => DragTick();
@@ -182,6 +192,39 @@ public sealed partial class ViewManager
 
     /// The window hosting ws: its own if popped out, else the main window (null before it exists).
     public ViewWindow? HostWindowOf(Workspace ws) => ws.PoppedOut ? _popped.GetValueOrDefault(ws) : _main;
+
+    (bool Ok, string? Error) ApplyUpdateAndQuit(string stagedDir)
+    {
+        if (!UpdateApplier.LaunchAndPrepareQuit(stagedDir, out var error))
+            return (false, error);
+        Application.Current?.Dispatcher.BeginInvoke(Quit);
+        return (true, null);
+    }
+
+    void StartUpdateCheck()
+    {
+        if (!Settings.Current.CheckForUpdates) return;
+        var ct = _updateCts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+                var res = await Updates.CheckAsync(quiet: true, ct).ConfigureAwait(false);
+                if (res?.Status == UpdateCheckStatus.UpdateAvailable && res.Release is { } rel && !ct.IsCancellationRequested)
+                {
+                    Application.Current?.Dispatcher.BeginInvoke(() =>
+                    {
+                        if (Quitting || _hotkeys?.IsQuietInFront() == true) return;
+                        TellWith($"Focus {rel.Tag} is available.", "Update",
+                            () => SettingsWindow.Open(FrontWindow, this, page: 0));
+                    });
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { Store.Log($"[updates] startup check failed: {ex.Message}"); }
+        }, ct);
+    }
 
     /// The hidden window every web page is born in (see WebKeeper). Closed only when Focus ends.
     public WebKeeper Keeper => _keeper!;
@@ -279,6 +322,7 @@ public sealed partial class ViewManager
         StartEfficiency();
         StartOverlay();
         StartTaskPipe();
+        StartUpdateCheck();
 
         _lastFocused = active;
         // App windows that show soon after start (an app restoring its session) can take their closed tabs.
@@ -789,6 +833,9 @@ public sealed partial class ViewManager
         catch (Exception ex) { Store.Log($"quit: save failed, giving windows back anyway: {ex}"); }
         StopOverlay(); // gone at once: nothing may be picked while the windows are given back
         StopTaskPipe();
+        try { _updateCts.Cancel(); } catch { }
+        _updateCts.Dispose();
+        _updateClient.Dispose();
         ReleaseAll("quit"); // before any window is destroyed: see WindowGuard.EnsureUnowned
         foreach (var w in AllWindows.ToList()) w.Close(); // each disposes its pages
         _keeper?.Close(); // after the view windows: any page left in it closes with it

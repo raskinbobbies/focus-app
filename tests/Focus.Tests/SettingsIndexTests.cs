@@ -213,7 +213,7 @@ public class SettingsIndexTests
     [Fact]
     public void New_windows_join_is_one_switch_in_Views_and_tabs_More_with_one_index_entry()
     {
-        Assert.Equal(21, SettingsIndex.All.Count);
+        Assert.Equal(22, SettingsIndex.All.Count);
         Assert.Single(SettingsIndex.All, e => e.Id == "NewWindowsJoin");
         var e = Entry("NewWindowsJoin");
         Assert.Equal((1, true), (e.Page, e.InMore));

@@ -76,6 +76,9 @@ public partial class SettingsWindow : Window
         void TaskPipeChanged() => Dispatcher.BeginInvoke(ShowTaskPipeStatus);
         _views.TaskPipeStateChanged += TaskPipeChanged;
         Closed += (_, _) => _views.TaskPipeStateChanged -= TaskPipeChanged;
+        void UpdatesChanged() => Dispatcher.BeginInvoke(ShowUpdates);
+        _views.Updates.Changed += UpdatesChanged;
+        Closed += (_, _) => _views.Updates.Changed -= UpdatesChanged;
         // Esc empties a half-typed name box first, then clears a search (and brings back the page shown before);
         // with neither, it closes the window.
         KeyDown += (_, e) =>
@@ -157,6 +160,8 @@ public partial class SettingsWindow : Window
         SplitPanes.IsChecked = s.SplitPanes;
         OutlookCategories.IsChecked = s.ChangeOutlookCategories;
         Startup.IsChecked = StartWithWindows.IsOn();
+        CheckUpdates.IsChecked = s.CheckForUpdates;
+        ShowUpdates();
         // Only the global keys Focus holds now (ShortcutList); read again on a late read of settings.json.
         ShowKeys();
     }
@@ -552,6 +557,41 @@ public partial class SettingsWindow : Window
         Settings.Current.SaveBackgroundPower = SavePower.IsChecked == true;
         Persist();
         Efficiency.Recheck(); // off: every app comes out of efficiency mode now
+    }
+
+    void ShowUpdates()
+    {
+        var u = _views.Updates;
+        UpdateVersion.Text = $"Current version: {u.CurrentVersionText}";
+        var hasStatus = !string.IsNullOrEmpty(u.StatusText);
+        var changed = UpdateStatus.Text != u.StatusText;
+        UpdateStatus.Text = u.StatusText;
+        UpdateStatus.Visibility = hasStatus ? Visibility.Visible : Visibility.Collapsed;
+        if (hasStatus && changed)
+            UIElementAutomationPeer.CreatePeerForElement(UpdateStatus)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        UpdateCheckButton.IsEnabled = !u.IsBusy;
+        UpdateInstallButton.IsEnabled = !u.IsBusy;
+        UpdateInstallButton.Visibility = u.HasUpdate ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        Settings.Current.CheckForUpdates = CheckUpdates.IsChecked == true;
+        Persist();
+    }
+
+    async void UpdateCheck_Click(object sender, RoutedEventArgs e)
+    {
+        Say(null);
+        try { await _views.Updates.CheckAsync(quiet: false); }
+        catch (Exception ex) { Store.Log($"[updates] check from Settings: {ex}"); }
+    }
+
+    async void UpdateInstall_Click(object sender, RoutedEventArgs e)
+    {
+        Say(null);
+        try { await _views.Updates.InstallAsync(); }
+        catch (Exception ex) { Store.Log($"[updates] install from Settings: {ex}"); }
     }
 
     /// The admin helper's line and buttons (docs/ELEVATED_APPS.md): Install or Update, and Remove.

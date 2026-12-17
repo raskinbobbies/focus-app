@@ -98,6 +98,9 @@ public sealed partial class Settings
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public SwitcherShortcut SwitcherShortcut { get => _switcherShortcut; set => Set(ref _switcherShortcut, value); }
     SwitcherShortcut _switcherShortcut = SwitcherShortcut.CtrlAltSpace;
+    /// Check GitHub Releases for updates automatically on startup. On by default.
+    public bool CheckForUpdates { get => _checkForUpdates; set => Set(ref _checkForUpdates, value); }
+    bool _checkForUpdates = true;
     /// The overlay hides while a window is full screen on its monitor (Decision 16's first rule). Off by default
     /// (owner, 2026-11-27): it stays shown, above the full-screen window.
     public bool HideOverlayInFullScreen { get => _hideOverlayInFullScreen; set => Set(ref _hideOverlayInFullScreen, value); }

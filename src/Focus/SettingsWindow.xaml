@@ -440,6 +440,20 @@
             <RadioButton Content="Off" Tag="{x:Static local:SwitcherShortcut.Off}" Style="{StaticResource Segment}" GroupName="SwitcherKey" Checked="SwitcherKey_Checked"/>
         </WrapPanel>
         </StackPanel>
+        <StackPanel local:SettingRow.Id="CheckUpdates">
+        <TextBlock Text="UPDATES" Style="{StaticResource Heading}"/>
+        <CheckBox x:Name="CheckUpdates" Content="Check for updates automatically" Style="{StaticResource Switch}" Click="CheckUpdates_Click"
+                  AutomationProperties.HelpText="Checks GitHub Releases on startup and verifies downloads with SHA-256."/>
+        <TextBlock Text="Checks GitHub Releases on startup and verifies downloads with SHA-256." Style="{StaticResource Line}" Margin="0,-4,0,6"/>
+        <TextBlock x:Name="UpdateVersion" Style="{StaticResource Caption}" Margin="0,0,0,2"/>
+        <TextBlock x:Name="UpdateStatus" Style="{StaticResource Caption}" Margin="0,0,0,8" Visibility="Collapsed"
+                   AutomationProperties.LiveSetting="Polite"/>
+        <WrapPanel Orientation="Horizontal">
+            <Button x:Name="UpdateCheckButton" Content="Check now" Style="{StaticResource Btn}" Margin="0,0,8,6" Click="UpdateCheck_Click"/>
+            <Button x:Name="UpdateInstallButton" Content="Install &amp; restart" Style="{StaticResource Btn}" Margin="0,0,0,6"
+                    Visibility="Collapsed" Click="UpdateInstall_Click"/>
+        </WrapPanel>
+        </StackPanel>
         <!-- Read-only (SettingsWindow.ShowKeys, ShortcutList): every key and gesture; global keys only if registered. -->
         <StackPanel local:SettingRow.Id="Keys">
         <TextBlock Text="KEYBOARD &amp; MOUSE" Style="{StaticResource Heading}"/>

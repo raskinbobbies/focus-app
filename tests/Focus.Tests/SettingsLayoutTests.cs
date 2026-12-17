@@ -24,10 +24,11 @@ public class SettingsLayoutTests
     /// Page panel, its nav name, the x:Names on it and its "Event=Handler" pairs (one per use).
     static readonly (string Panel, string Title, string[] Names, string[] Handlers)[] Layout =
     [
-        ("GeneralPage", "General", ["Looks", "Startup", "Overlay", "TaskOpenViews", "TaskOpenViewsStatus", "GeneralMore", "OverlayFullScreen", "SavePower", "SwitcherKey", "Keys"],
+        ("GeneralPage", "General", ["Looks", "Startup", "Overlay", "TaskOpenViews", "TaskOpenViewsStatus", "GeneralMore", "OverlayFullScreen", "SavePower", "SwitcherKey", "CheckUpdates", "UpdateVersion", "UpdateStatus", "UpdateCheckButton", "UpdateInstallButton", "Keys"],
             ["Checked=Look_Checked", "Checked=Look_Checked", "Checked=Look_Checked", "Click=Startup_Click", "Click=Overlay_Click",
              "Click=TaskOpenViews_Click", "Click=OverlayFullScreen_Click", "Click=SavePower_Click",
-             "Checked=SwitcherKey_Checked", "Checked=SwitcherKey_Checked", "Checked=SwitcherKey_Checked"]),
+             "Checked=SwitcherKey_Checked", "Checked=SwitcherKey_Checked", "Checked=SwitcherKey_Checked",
+             "Click=CheckUpdates_Click", "Click=UpdateCheck_Click", "Click=UpdateInstall_Click"]),
         ("ViewsPage", "Views & tabs", ["Areas", "Webs", "WebInBrowser", "WebBuiltIn", "ViewsMore", "TitleBars", "NewWindowsJoin"],
             ["Checked=Area_Checked", "Checked=Area_Checked", "Checked=Area_Checked", "Checked=Web_Checked", "Checked=Web_Checked",
              "Click=TitleBars_Click", "Click=NewWindowsJoin_Click"]),
@@ -197,6 +198,7 @@ public class SettingsLayoutTests
         Assert.True(s.SaveBackgroundPower);
         Assert.True(s.NewWindowsJoin);
         Assert.False(s.AllowTaskOpenViews);
+        Assert.True(s.CheckForUpdates);
     }
 
     [Fact]
