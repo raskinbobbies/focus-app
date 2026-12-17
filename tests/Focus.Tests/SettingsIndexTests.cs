@@ -67,7 +67,7 @@ public class SettingsIndexTests
     [Fact]
     public void Each_entry_sits_on_its_page_and_in_a_More_only_when_it_says_so()
     {
-        string[] pagePanels = ["GeneralPage", "ViewsPage", "SplitPage", "RulesPage", "AppsPage", "EmailPage", "HandsOffPage"];
+        string[] pagePanels = ["GeneralPage", "ViewsPage", "SplitPage", "RulesPage", "AppsPage", "EmailPage", "ShortcutsPage", "UpdatesPage", "HandsOffPage"];
         foreach (var e in SettingsIndex.All)
         {
             var row = Row(e.Id);
@@ -76,7 +76,8 @@ public class SettingsIndexTests
             Assert.Equal(e.InMore, more.Count == 1);
             Assert.All(more, m => Assert.Equal("{StaticResource More}", (string?)m.Attribute("Style")));
         }
-        Assert.Equal(["General", "Views & tabs", "Split panes & overview", "Rules", "Apps & windows", "Email & Outlook", "Hands off"], SettingsIndex.Pages);
+        Assert.Equal(["General", "Views & tabs", "Split panes & overview", "Rules", "Apps & windows", "Email & Outlook", "Shortcuts", "Updates", "Hands off"], SettingsIndex.Pages);
+        Assert.Equal("Updates", SettingsIndex.Pages[SettingsIndex.UpdatesPage]);
         Assert.Equal(SettingsIndex.All.Select(e => e.Page).Order(), SettingsIndex.All.Select(e => e.Page));
     }
 
@@ -127,7 +128,7 @@ public class SettingsIndexTests
 
     [Theory]
     [InlineData("dark", new[] { "Looks" })]
-    [InlineData("keyboard", new[] { "Keys", "OverviewKey" })]
+    [InlineData("keyboard", new[] { "OverviewKey", "Keys" })]
     [InlineData("alt+q", new[] { "OverviewKey" })]
     [InlineData("elevated", new[] { "HelperState" })]
     [InlineData("outlook", new[] { "KeepMail", "OutlookCategories" })]

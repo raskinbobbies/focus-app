@@ -24,11 +24,9 @@ public class SettingsLayoutTests
     /// Page panel, its nav name, the x:Names on it and its "Event=Handler" pairs (one per use).
     static readonly (string Panel, string Title, string[] Names, string[] Handlers)[] Layout =
     [
-        ("GeneralPage", "General", ["Looks", "Startup", "Overlay", "TaskOpenViews", "TaskOpenViewsStatus", "GeneralMore", "OverlayFullScreen", "SavePower", "SwitcherKey", "CheckUpdates", "UpdateVersion", "UpdateStatus", "UpdateCheckButton", "UpdateInstallButton", "Keys"],
+        ("GeneralPage", "General", ["Looks", "Startup", "Overlay", "TaskOpenViews", "TaskOpenViewsStatus", "GeneralMore", "OverlayFullScreen", "SavePower"],
             ["Checked=Look_Checked", "Checked=Look_Checked", "Checked=Look_Checked", "Click=Startup_Click", "Click=Overlay_Click",
-             "Click=TaskOpenViews_Click", "Click=OverlayFullScreen_Click", "Click=SavePower_Click",
-             "Checked=SwitcherKey_Checked", "Checked=SwitcherKey_Checked", "Checked=SwitcherKey_Checked",
-             "Click=CheckUpdates_Click", "Click=UpdateCheck_Click", "Click=UpdateInstall_Click"]),
+             "Click=TaskOpenViews_Click", "Click=OverlayFullScreen_Click", "Click=SavePower_Click"]),
         ("ViewsPage", "Views & tabs", ["Areas", "Webs", "WebInBrowser", "WebBuiltIn", "ViewsMore", "TitleBars", "NewWindowsJoin"],
             ["Checked=Area_Checked", "Checked=Area_Checked", "Checked=Area_Checked", "Checked=Web_Checked", "Checked=Web_Checked",
              "Click=TitleBars_Click", "Click=NewWindowsJoin_Click"]),
@@ -42,6 +40,10 @@ public class SettingsLayoutTests
              "Checked=Edge_Checked", "Checked=Edge_Checked", "Click=HelperStart_Click", "Click=HelperInstall_Click",
              "Click=HelperRemove_Click", "Click=HiddenAdmin_Click"]),
         ("EmailPage", "Email & Outlook", ["KeepMail", "OutlookCategories"], ["Click=KeepMail_Click", "Click=OutlookCategories_Click"]),
+        ("ShortcutsPage", "Shortcuts", ["SwitcherKey", "Keys"],
+            ["Checked=SwitcherKey_Checked", "Checked=SwitcherKey_Checked", "Checked=SwitcherKey_Checked"]),
+        ("UpdatesPage", "Updates", ["CheckUpdates", "UpdateVersion", "UpdateStatus", "UpdateCheckButton", "UpdateInstallButton"],
+            ["Click=CheckUpdates_Click", "Click=UpdateCheck_Click", "Click=UpdateInstall_Click"]),
         ("HandsOffPage", "Hands off", ["NoHandsOff", "HandsOffRows", "HandsOffName"],
             ["PreviewMouseWheel=List_PreviewMouseWheel", "Click=HandsOffRemove_Click", "Click=HandsOffAdd_Click",
              "KeyDown=HandsOffName_KeyDown", "TextChanged=HandsOffName_TextChanged"]),

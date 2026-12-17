@@ -217,7 +217,7 @@ public sealed partial class ViewManager
                     {
                         if (Quitting || _hotkeys?.IsQuietInFront() == true) return;
                         TellWith($"Focus {rel.Tag} is available.", "Update",
-                            () => SettingsWindow.Open(FrontWindow, this, page: 0));
+                            () => SettingsWindow.Open(FrontWindow, this, page: SettingsIndex.UpdatesPage));
                     });
                 }
             }

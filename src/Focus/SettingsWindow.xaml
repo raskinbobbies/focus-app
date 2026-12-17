@@ -1,4 +1,4 @@
-<!-- The settings page (build plan item 6, PR 6a; settings revamp PR 1, owner 2026-12-03): a left list of 7 pages,
+<!-- The settings page (build plan item 6, PR 6a; settings revamp PR 1, owner 2026-12-03): a left list of 9 pages,
      each a panel on the right that the list shows. One window; opening it again brings it forward.
      Every change is saved at once (Settings.Current), so there's no OK or Cancel.
      SettingsLayoutTests pins which page each control sits on. -->
@@ -333,6 +333,8 @@
                 <ListBoxItem Content="Rules"/>
                 <ListBoxItem Content="Apps &amp; windows"/>
                 <ListBoxItem Content="Email &amp; Outlook"/>
+                <ListBoxItem Content="Shortcuts"/>
+                <ListBoxItem Content="Updates"/>
                 <ListBoxItem Margin="0,16,0,0" AutomationProperties.Name="Hands off">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#xEA18;" FontFamily="{StaticResource Glyphs}" FontSize="14" Margin="0,1,8,0"
@@ -431,57 +433,6 @@
                 </StackPanel>
             </StackPanel>
         </Expander>
-        <StackPanel local:SettingRow.Id="SwitcherKey">
-        <TextBlock Text="QUICK SWITCHER SHORTCUT" Style="{StaticResource Heading}"/>
-        <TextBlock Text="Search every view and tab from anywhere." Style="{StaticResource Line}"/>
-        <WrapPanel x:Name="SwitcherKey" Orientation="Horizontal" Margin="0,0,0,2" AutomationProperties.Name="Quick switcher shortcut">
-            <RadioButton Content="Ctrl+Alt+Space" Tag="{x:Static local:SwitcherShortcut.CtrlAltSpace}" Style="{StaticResource Segment}" GroupName="SwitcherKey" Checked="SwitcherKey_Checked"/>
-            <RadioButton Content="Ctrl+Alt+K" Tag="{x:Static local:SwitcherShortcut.CtrlAltK}" Style="{StaticResource Segment}" GroupName="SwitcherKey" Checked="SwitcherKey_Checked"/>
-            <RadioButton Content="Off" Tag="{x:Static local:SwitcherShortcut.Off}" Style="{StaticResource Segment}" GroupName="SwitcherKey" Checked="SwitcherKey_Checked"/>
-        </WrapPanel>
-        </StackPanel>
-        <StackPanel local:SettingRow.Id="CheckUpdates">
-        <TextBlock Text="UPDATES" Style="{StaticResource Heading}"/>
-        <CheckBox x:Name="CheckUpdates" Content="Check for updates automatically" Style="{StaticResource Switch}" Click="CheckUpdates_Click"
-                  AutomationProperties.HelpText="Checks GitHub Releases on startup and verifies downloads with SHA-256."/>
-        <TextBlock Text="Checks GitHub Releases on startup and verifies downloads with SHA-256." Style="{StaticResource Line}" Margin="0,-4,0,6"/>
-        <TextBlock x:Name="UpdateVersion" Style="{StaticResource Caption}" Margin="0,0,0,2"/>
-        <TextBlock x:Name="UpdateStatus" Style="{StaticResource Caption}" Margin="0,0,0,8" Visibility="Collapsed"
-                   AutomationProperties.LiveSetting="Polite"/>
-        <WrapPanel Orientation="Horizontal">
-            <Button x:Name="UpdateCheckButton" Content="Check now" Style="{StaticResource Btn}" Margin="0,0,8,6" Click="UpdateCheck_Click"/>
-            <Button x:Name="UpdateInstallButton" Content="Install &amp; restart" Style="{StaticResource Btn}" Margin="0,0,0,6"
-                    Visibility="Collapsed" Click="UpdateInstall_Click"/>
-        </WrapPanel>
-        </StackPanel>
-        <!-- Read-only (SettingsWindow.ShowKeys, ShortcutList): every key and gesture; global keys only if registered. -->
-        <StackPanel local:SettingRow.Id="Keys">
-        <TextBlock Text="KEYBOARD &amp; MOUSE" Style="{StaticResource Heading}"/>
-        <TextBlock Text="Every key and mouse gesture Focus listens for." Style="{StaticResource Line}" Margin="0,0,0,2"/>
-        <ItemsControl x:Name="Keys" AutomationProperties.Name="Keyboard and mouse" Focusable="False">
-            <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="local:ShortcutGroup">
-                    <StackPanel Margin="0,8,0,0">
-                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                        <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate DataType="local:ShortcutRow">
-                                    <Grid Margin="0,2" AutomationProperties.Name="{Binding Keys}" AutomationProperties.HelpText="{Binding Does}">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="210"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{Binding Keys}" TextWrapping="Wrap" Margin="0,0,12,0"/>
-                                        <TextBlock Grid.Column="1" Text="{Binding Does}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
-                                    </Grid>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </DataTemplate>
-            </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        </StackPanel>
         </StackPanel>
         <StackPanel x:Name="ViewsPage" AutomationProperties.Name="Views &amp; tabs">
         <TextBlock Text="Views &amp; tabs" Style="{StaticResource PageTitle}"/>
@@ -693,6 +644,63 @@
         </DockPanel>
         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,-4,0,8"
                    Text="Off each time Focus starts. While off, Focus adds, removes and renames no Outlook category; emails still open as tabs."/>
+        </StackPanel>
+        </StackPanel>
+        <StackPanel x:Name="ShortcutsPage" AutomationProperties.Name="Shortcuts">
+        <TextBlock Text="Shortcuts" Style="{StaticResource PageTitle}"/>
+        <StackPanel local:SettingRow.Id="SwitcherKey">
+        <TextBlock Text="QUICK SWITCHER SHORTCUT" Style="{StaticResource Heading}"/>
+        <TextBlock Text="Search every view and tab from anywhere." Style="{StaticResource Line}"/>
+        <WrapPanel x:Name="SwitcherKey" Orientation="Horizontal" Margin="0,0,0,2" AutomationProperties.Name="Quick switcher shortcut">
+            <RadioButton Content="Ctrl+Alt+Space" Tag="{x:Static local:SwitcherShortcut.CtrlAltSpace}" Style="{StaticResource Segment}" GroupName="SwitcherKey" Checked="SwitcherKey_Checked"/>
+            <RadioButton Content="Ctrl+Alt+K" Tag="{x:Static local:SwitcherShortcut.CtrlAltK}" Style="{StaticResource Segment}" GroupName="SwitcherKey" Checked="SwitcherKey_Checked"/>
+            <RadioButton Content="Off" Tag="{x:Static local:SwitcherShortcut.Off}" Style="{StaticResource Segment}" GroupName="SwitcherKey" Checked="SwitcherKey_Checked"/>
+        </WrapPanel>
+        </StackPanel>
+        <!-- Read-only (SettingsWindow.ShowKeys, ShortcutList): every key and gesture; global keys only if registered. -->
+        <StackPanel local:SettingRow.Id="Keys">
+        <TextBlock Text="KEYBOARD &amp; MOUSE" Style="{StaticResource Heading}"/>
+        <TextBlock Text="Every key and mouse gesture Focus listens for." Style="{StaticResource Line}" Margin="0,0,0,2"/>
+        <ItemsControl x:Name="Keys" AutomationProperties.Name="Keyboard and mouse" Focusable="False">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="local:ShortcutGroup">
+                    <StackPanel Margin="0,8,0,0">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                        <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="local:ShortcutRow">
+                                    <Grid Margin="0,2" AutomationProperties.Name="{Binding Keys}" AutomationProperties.HelpText="{Binding Does}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="210"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Keys}" TextWrapping="Wrap" Margin="0,0,12,0"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Does}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        </StackPanel>
+        </StackPanel>
+        <StackPanel x:Name="UpdatesPage" AutomationProperties.Name="Updates">
+        <TextBlock Text="Updates" Style="{StaticResource PageTitle}"/>
+        <Border Height="12"/>
+        <StackPanel local:SettingRow.Id="CheckUpdates" AutomationProperties.Name="Updates">
+        <CheckBox x:Name="CheckUpdates" Content="Check for updates automatically" Style="{StaticResource Switch}" Click="CheckUpdates_Click"
+                  AutomationProperties.HelpText="Checks GitHub Releases on startup and verifies downloads with SHA-256."/>
+        <TextBlock Text="Checks GitHub Releases on startup and verifies downloads with SHA-256." Style="{StaticResource Line}" Margin="0,-4,0,6"/>
+        <TextBlock x:Name="UpdateVersion" Style="{StaticResource Caption}" Margin="0,0,0,2"/>
+        <TextBlock x:Name="UpdateStatus" Style="{StaticResource Caption}" Margin="0,0,0,8" Visibility="Collapsed"
+                   AutomationProperties.LiveSetting="Polite"/>
+        <WrapPanel Orientation="Horizontal">
+            <Button x:Name="UpdateCheckButton" Content="Check now" Style="{StaticResource Btn}" Margin="0,0,8,6" Click="UpdateCheck_Click"/>
+            <Button x:Name="UpdateInstallButton" Content="Install &amp; restart" Style="{StaticResource Btn}" Margin="0,0,0,6"
+                    Visibility="Collapsed" Click="UpdateInstall_Click"/>
+        </WrapPanel>
         </StackPanel>
         </StackPanel>
         <StackPanel x:Name="HandsOffPage" AutomationProperties.Name="Hands off">

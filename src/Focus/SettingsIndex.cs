@@ -15,10 +15,13 @@ static class SettingsIndex
 {
     /// The left list's pages, in order.
     public static readonly string[] Pages =
-        ["General", "Views & tabs", "Split panes & overview", "Rules", "Apps & windows", "Email & Outlook", "Hands off"];
+        ["General", "Views & tabs", "Split panes & overview", "Rules", "Apps & windows", "Email & Outlook", "Shortcuts", "Updates", "Hands off"];
 
     /// Where the "Settings" link on an Outlook-categories-off note goes.
     public const int EmailPage = 5;
+
+    /// Where the "Update" toast action goes.
+    public const int UpdatesPage = 7;
 
     /// In page order, and on a page in the order the rows are shown. A new setting is one more line here, and one more
     /// row in the XAML. Keywords are extra words people may type (the title and line are searched too).
@@ -30,9 +33,6 @@ static class SettingsIndex
         new("TaskOpenViews", 0, "Connect with Task", "Links views with your Task app: open views on Start, show the active task bar, sync theme, create tasks, and suggest view names.", "task bridge pipe start workspace timer snooze note theme suggest name ai", "Off by default. Connects locally for your Windows account only — nothing leaves your PC. While on, Task can open or update views, Focus can finish or snooze tasks, add next-step notes, create tasks from tabs or emails, sync your theme, and suggest view names using Task's local AI.", false),
         new("OverlayFullScreen", 0, "Hide floating view switcher in full-screen apps", "Hides the pill while an app is full screen.", "pill fullscreen games video overlay", "Off: the pill stays over full-screen videos, games and browsers. On: it hides while an app is full screen on its monitor.", true),
         new("SavePower", 0, "Save power for apps in background views", "Apps only in hidden views run in efficiency mode.", "battery eco ecoqos energy background", "An app whose only windows are in views you can't see runs in Windows efficiency mode (EcoQoS) until one of them shows. Apps playing sound, remote desktops, virtual machines and apps in Don't add automatically are left alone.", true),
-        new("SwitcherKey", 0, "Quick switcher shortcut", "Search every view and tab from anywhere.", "quick switcher search hotkey ctrl alt space k", "", false),
-        new("CheckUpdates", 0, "Updates", "Checks GitHub Releases on startup and verifies downloads with SHA-256.", "update updates version release download check github ota", "", false),
-        new("Keys", 0, "Keyboard & mouse", "Every key and mouse gesture Focus listens for.", "keys keyboard shortcut shortcuts hotkey hotkeys mouse wheel click middle drag gesture ctrl alt shift f2 f6 delete esc", "", false),
         new("Areas", 1, "New tabs go to", "The side of the view where a new tab appears.", "tab area top left bottom side", "The tab area a new tab joins. Right-click any tab and pick Move to for another area.", false),
         new("Webs", 1, "Web tabs open in", "Where New web tab (Ctrl+T) opens.", "browser default built-in ctrl+t brave chrome edge webview", "Where New web tab (Ctrl+T) opens. A default-browser window is an app tab with your logins, extensions and history.", false),
         new("TitleBars", 1, "Show app title bars in new views", "New views start with the apps' own title bars shown.", "title bar caption window", "Each view can still change this from its pill's right-click menu.", true),
@@ -45,7 +45,10 @@ static class SettingsIndex
         new("HelperState", 4, "Admin apps", "Lets Focus hold windows of apps that run as administrator.", "admin elevated administrator helper uac install update remove hidden windows", "", true),
         new("KeepMail", 5, "Keep email panel open", "Stops the email panel hiding by itself.", "email mail panel outlook hide", "Off: the email panel hides by itself 2 seconds after the pointer leaves it. On: it stays until you hide it.", false),
         new("OutlookCategories", 5, "Let Focus change Outlook categories", "Off each time Focus starts.", "outlook categories email mail privacy", "On: Focus adds a \"Focus: view name\" category to emails you put in a view, renames it when you rename the view, and uses it for replies and mail rules. Outlook may sync categories to your mail account, where others with access can see them. Off: Focus never adds, removes or renames a category. Emails still open as tabs. You can't add emails to the email panel, and replies and mail rules don't go to views. Categories already on emails stay as they are. This is off each time Focus starts.", false),
-        new("HandsOffRows", 6, "Hands off (never touch)", "Stricter than Don't add automatically, which only stops Focus adding an app by itself.", "hands off focus acts as if these apps don't exist game games anti-cheat anticheat maplestory valorant fortnite never touch", "", false),
+        new("SwitcherKey", 6, "Quick switcher shortcut", "Search every view and tab from anywhere.", "quick switcher search hotkey ctrl alt space k", "", false),
+        new("Keys", 6, "Keyboard & mouse", "Every key and mouse gesture Focus listens for.", "keys keyboard shortcut shortcuts hotkey hotkeys mouse wheel click middle drag gesture ctrl alt shift f2 f6 delete esc", "", false),
+        new("CheckUpdates", 7, "Updates", "Checks GitHub Releases on startup and verifies downloads with SHA-256.", "update updates version release download check github ota", "", false),
+        new("HandsOffRows", 8, "Hands off (never touch)", "Stricter than Don't add automatically, which only stops Focus adding an app by itself.", "hands off focus acts as if these apps don't exist game games anti-cheat anticheat maplestory valorant fortnite never touch", "", false),
     ];
 
     /// No words typed (empty or only spaces): nothing is being searched.

@@ -83,7 +83,7 @@ public class ControlsNamesTests
         Assert.Contains("public bool HotkeyRegistered(int id) => _hotkeys?.IsRegistered(id) == true;", SourceText.Read("ViewManager.GettingAround.cs"));
         Assert.Contains("public bool IsRegistered(int id) => _registered.ContainsKey(id);", SourceText.Read("Hotkeys.cs"));
         var e = SettingsIndex.All.Single(s => s.Id == "Keys");
-        Assert.Equal((0, "Keyboard & mouse", false), (e.Page, e.Title, e.InMore));
+        Assert.Equal((6, "Keyboard & mouse", false), (e.Page, e.Title, e.InMore));
         foreach (var word in new[] { "keyboard", "shortcut", "hotkey", "mouse", "wheel", "middle", "ctrl", "f2", "esc" })
             Assert.Contains("Keys", SettingsIndex.Search(word).Select(h => h.Entry.Id));
     }
@@ -189,7 +189,7 @@ public class ControlsNamesTests
         Assert.Equal(["Don't add automatically", "Hands off (never touch)"], SettingsIndex.All.Where(e => e.Id is "Ignored" or "HandsOffRows").Select(e => e.Title));
         // The old name still finds the first list; the page and its nav name stay "Hands off".
         Assert.Contains("Ignored", SettingsIndex.Search("ignored").Select(h => h.Entry.Id));
-        Assert.Equal("Hands off", SettingsIndex.Pages[6]);
+        Assert.Equal("Hands off", SettingsIndex.Pages[8]);
     }
 
     static bool Under(XElement e, string rowId) =>

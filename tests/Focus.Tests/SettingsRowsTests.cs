@@ -63,6 +63,8 @@ public class SettingsRowsTests
         ("RulesPage", null, []),
         ("AppsPage", "AppsMore", ["HelperState", "HelperStartButton", "HelperInstallButton", "HelperRemoveButton", "HiddenAdminState", "HiddenAdminButton"]),
         ("EmailPage", null, []),
+        ("ShortcutsPage", null, []),
+        ("UpdatesPage", null, []),
         ("HandsOffPage", null, []),
     ];
 

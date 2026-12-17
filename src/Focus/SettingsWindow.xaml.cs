@@ -173,7 +173,7 @@ public partial class SettingsWindow : Window
     }
 
     /// The pages, in Nav's order: Nav's selected item shows its page and hides the rest.
-    StackPanel[] Pages => [GeneralPage, ViewsPage, SplitPage, RulesPage, AppsPage, EmailPage, HandsOffPage];
+    StackPanel[] Pages => [GeneralPage, ViewsPage, SplitPage, RulesPage, AppsPage, EmailPage, ShortcutsPage, UpdatesPage, HandsOffPage];
 
     /// A page picked in the left list (click, arrows, Home/End): shown at once, from its top. Nothing is ever left
     /// unselected, so one page always shows. The problem line belongs to the page it was said on: cleared.
