@@ -368,6 +368,7 @@ public sealed partial class ViewManager
         _startWindowsPending = false;
         var w = _main ??= new ViewWindow(this, null, shared: true);
         if (w.View != null) w.Unbind();
+        w.EnterCompactEmpty();
         w.ShowView(place: false);
         return w;
     }
@@ -1430,7 +1431,7 @@ public sealed partial class ViewManager
         {
             if (nextShared != null) w.SwitchTo(nextShared);
             else if (hasOther) { KeepToast(w); w.Unbind(); w.HideView(); }
-            else w.Unbind();
+            else { w.Unbind(); w.EnterCompactEmpty(); }
         }
         var next = _recent.FirstOrDefault(v => Other(v) && !v.Parked) ?? _recent.FirstOrDefault(Other) ?? Views.FirstOrDefault(Other);
         ViewWindow? host;

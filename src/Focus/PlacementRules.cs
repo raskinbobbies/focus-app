@@ -13,6 +13,26 @@ public static class PlacementRules
     /// The widest invisible border believed, at 96 DPI (Windows 11 draws about 8 px at 100%).
     public const int MaxBorderAt96 = 64;
 
+    /// Size and minimum size (in DIPs) for the "No views yet" compact empty window and the default full workspace window.
+    public const int EmptyWidthDip = 560, EmptyHeightDip = 360;
+    public const int EmptyMinWidthDip = 480, EmptyMinHeightDip = 300;
+    public const int DefaultWidthDip = 1280, DefaultHeightDip = 820;
+    public const int DefaultMinWidthDip = 980, DefaultMinHeightDip = 400;
+
+    /// A rectangle of widthDip x heightDip (scaled by dpiScale to physical pixels, clamped to workArea)
+    /// centered inside workArea.
+    public static Box CenteredBox(Box workArea, int widthDip, int heightDip, double dpiScale)
+    {
+        var scale = double.IsFinite(dpiScale) && dpiScale > 0 ? dpiScale : 1.0;
+        var availW = Math.Max(1, workArea.Width);
+        var availH = Math.Max(1, workArea.Height);
+        var w = Math.Min(availW, Math.Max(1, (int)Math.Round(widthDip * scale)));
+        var h = Math.Min(availH, Math.Max(1, (int)Math.Round(heightDip * scale)));
+        var left = workArea.Left + (availW - w) / 2;
+        var top = workArea.Top + (availH - h) / 2;
+        return new Box(left, top, left + w, top + h);
+    }
+
     /// The invisible resize borders round a window: how far its visible frame (DWM's extended frame bounds)
     /// sits inside its outer rectangle (GetWindowRect) on each side. Null when the readings can't be trusted:
     /// either rectangle empty ({0,0,0,0} from a window not shown yet, or mid-move), or a border negative or

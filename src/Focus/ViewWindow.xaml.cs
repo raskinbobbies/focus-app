@@ -32,6 +32,8 @@ public partial class ViewWindow : Window, IViewHost
     Workspace? _ws;
     IntPtr _hwnd;
     bool _destroying;
+    bool _compactEmpty;
+    bool _pendingCompactCenter;
     ViewWheel? _pillWheel;
     bool _pillWheelClosed;
 
@@ -123,7 +125,8 @@ public partial class ViewWindow : Window, IViewHost
     {
         base.OnSourceInitialized(e);
         _hwnd = new WindowInteropHelper(this).Handle;
-        ApplyPlacement(Placement);
+        if (Shared && _ws == null) EnterCompactEmpty();
+        else ApplyPlacement(Placement);
 
         LocationChanged += (_, _) => { if (_sizing.LayoutOnMove()) PositionActiveWindow(); }; // SizingGuard, sweep-perf 2
         SizeChanged += (_, _) => { PositionActiveWindow(); InvalidatePreviews(); };
@@ -137,7 +140,11 @@ public partial class ViewWindow : Window, IViewHost
                 _views.EndShowAll(); // Windows hides the owned windows anyway: leave "Not focused" too
                 if (_ws != null) _ = Suspend(_ws);
             }
-            else Resume();
+            else
+            {
+                if (_compactEmpty && _pendingCompactCenter) EnterCompactEmpty();
+                Resume();
+            }
             SavePlacement();
             _views.Save();
         };
@@ -213,6 +220,7 @@ public partial class ViewWindow : Window, IViewHost
         NoteLeaving(_active);
         _ws = next;
         _active = null;
+        if (_compactEmpty) ExitCompactEmpty();
         next.PropertyChanged += ViewPropertyChanged; // a rename from anywhere retitles the window
         next.Tabs.CollectionChanged += TabsChanged;
         Title = $"{next.Name} - Focus";
@@ -326,12 +334,19 @@ public partial class ViewWindow : Window, IViewHost
         var wasHidden = !IsVisible && _hwnd != IntPtr.Zero;
         Show();
         if (PlacementRules.ReplaceOnShow(wasHidden, Native.IsIconic(_hwnd),
-                Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONULL) != IntPtr.Zero)
-            && CurrentPlacement() is { } p)
+                Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONULL) != IntPtr.Zero))
         {
-            Store.Log($"view window ({(Shared ? "main" : "popped out")}) was on a monitor that is gone: placed again on the primary monitor");
-            if (p.Maximized) WindowState = WindowState.Normal; // its restored place is off screen too
-            ApplyPlacement(p); // maximised again there if it was
+            if (_compactEmpty)
+            {
+                Store.Log("view window (main) was on a monitor that is gone: placed again on the primary monitor");
+                EnterCompactEmpty();
+            }
+            else if (CurrentPlacement() is { } p)
+            {
+                Store.Log($"view window ({(Shared ? "main" : "popped out")}) was on a monitor that is gone: placed again on the primary monitor");
+                if (p.Maximized) WindowState = WindowState.Normal; // its restored place is off screen too
+                ApplyPlacement(p); // maximised again there if it was
+            }
         }
         BringToFront(place);
     }
@@ -378,17 +393,17 @@ public partial class ViewWindow : Window, IViewHost
         ShowPoppedWindows();
     }
 
-    /// Remember where the window is (physical pixels). Minimized: keep the last placement.
+    /// Remember where the window is (physical pixels). Minimized or compact empty: keep the last placement.
     public void SavePlacement()
     {
-        if ((!Shared && _ws == null) || _hwnd == IntPtr.Zero || Native.IsIconic(_hwnd)) return; // minimized: keep the last
+        if (_compactEmpty || (!Shared && _ws == null) || _hwnd == IntPtr.Zero || Native.IsIconic(_hwnd)) return;
         Placement = CurrentPlacement();
     }
 
-    /// Where the window is now, as SavePlacement remembers it; null when minimized (or not made yet).
+    /// Where the window is now, as SavePlacement remembers it; null when minimized, compact empty, or not made yet.
     public ViewPlacement? CurrentPlacement()
     {
-        if ((!Shared && _ws == null) || _hwnd == IntPtr.Zero || Native.IsIconic(_hwnd)) return null;
+        if (_compactEmpty || (!Shared && _ws == null) || _hwnd == IntPtr.Zero || Native.IsIconic(_hwnd)) return null;
         var bounds = Placement?.Bounds;
         var mon = Native.MonitorInfo(Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONEAREST));
         var m = mon.rcMonitor;
@@ -437,6 +452,75 @@ public partial class ViewWindow : Window, IViewHost
         // Only now, with the restored bounds placed: the window is still hidden (or, from ShowView, maximised in place), so WPF shows it
         // maximized (on this monitor) and the restored size stays the one set above.
         if (p.Maximized) WindowState = WindowState.Maximized;
+    }
+
+    /// Shrink and center the shared main window for the "No views yet" empty state without overwriting MainPlacement.
+    public void EnterCompactEmpty()
+    {
+        if (!Shared) return;
+        if (!_compactEmpty && _ws != null && IsVisible) SavePlacement();
+        _compactEmpty = true;
+        MinWidth = PlacementRules.EmptyMinWidthDip;
+        MinHeight = PlacementRules.EmptyMinHeightDip;
+        if (_hwnd != IntPtr.Zero && Native.IsIconic(_hwnd)) { _pendingCompactCenter = true; return; }
+        _pendingCompactCenter = false;
+        if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
+        CenterOnMonitor(PlacementRules.EmptyWidthDip, PlacementRules.EmptyHeightDip);
+    }
+
+    /// Restore normal workspace minimums and previous MainPlacement (or centered 1280x820) when leaving the 0-view state.
+    void ExitCompactEmpty()
+    {
+        _pendingCompactCenter = false;
+        if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+        _compactEmpty = false;
+        MinWidth = PlacementRules.DefaultMinWidthDip;
+        MinHeight = PlacementRules.DefaultMinHeightDip;
+        if (Placement is { } saved)
+        {
+            if (_hwnd != IntPtr.Zero) ApplyPlacement(saved);
+        }
+        else
+        {
+            CenterOnMonitor(PlacementRules.DefaultWidthDip, PlacementRules.DefaultHeightDip);
+        }
+    }
+
+    IntPtr TargetMonitor()
+    {
+        if (Placement is { Bounds: { } b })
+        {
+            var r = new Native.RECT { Left = b.X, Top = b.Y, Right = b.X + b.Width, Bottom = b.Y + b.Height };
+            var saved = Native.MonitorFromRect(ref r, Native.MONITOR_DEFAULTTONULL);
+            if (saved != IntPtr.Zero) return saved;
+        }
+        if (_hwnd != IntPtr.Zero)
+        {
+            var current = Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONEAREST);
+            if (current != IntPtr.Zero) return current;
+        }
+        return Native.MonitorFromPoint(default, Native.MONITOR_DEFAULTTOPRIMARY);
+    }
+
+    void CenterOnMonitor(int widthDip, int heightDip)
+    {
+        if (_hwnd == IntPtr.Zero)
+        {
+            Width = widthDip;
+            Height = heightDip;
+            return;
+        }
+        const uint flags = Native.SWP_NOZORDER | Native.SWP_NOACTIVATE;
+        var mon = TargetMonitor();
+        var work = Native.MonitorInfo(mon).rcWork;
+        if (Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONEAREST) != mon)
+            Native.SetWindowPos(_hwnd, IntPtr.Zero, work.Left, work.Top,
+                Math.Min(Math.Max(1, work.Width), widthDip), Math.Min(Math.Max(1, work.Height), heightDip), flags);
+        var dpi = Native.GetDpiForWindow(_hwnd);
+        var box = PlacementRules.CenteredBox(
+            new Box(work.Left, work.Top, work.Right, work.Bottom),
+            widthDip, heightDip, dpi > 0 ? dpi / 96.0 : 1.0);
+        Native.SetWindowPos(_hwnd, IntPtr.Zero, box.Left, box.Top, box.Width, box.Height, flags);
     }
 
     /// The main window's placement is shared by all its views; a popped-out window's is its view's.

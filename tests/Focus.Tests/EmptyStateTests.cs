@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using FocusApp;
 using Xunit;
 
 namespace Focus.Tests;
@@ -110,7 +111,7 @@ public class EmptyStateTests
             "var hasOther = Views.Any(Other);",
             "if (nextShared != null) w.SwitchTo(nextShared);",
             "else if (hasOther) { KeepToast(w); w.Unbind(); w.HideView(); }",
-            "else w.Unbind();",
+            "else { w.Unbind(); w.EnterCompactEmpty(); }",
             "host = shown",
             "w is { Shared: true } ? w : OpenEmptyMain()",
             "host.ShowToast(text, \"Undo\", () => Restore(closed));");
@@ -148,7 +149,99 @@ public class EmptyStateTests
 
         var emptyMain = SourceText.Body(vm, "ViewWindow? OpenEmptyMain()");
         Assert.Contains("new ViewWindow(this, null, shared: true)", emptyMain);
-        Assert.Contains("w.ShowView(place: false);", emptyMain);
+        RestoreListedTests.InOrder(emptyMain,
+            "w.EnterCompactEmpty();",
+            "w.ShowView(place: false);");
+    }
+
+    [Fact]
+    public void CenteredBox_scales_clamps_and_centers_across_dpi_and_work_areas()
+    {
+        // 100% DPI on 1920x1040 work area: 560x360 centered at (680, 340).
+        var work1080 = new Box(0, 0, 1920, 1040);
+        var b100 = PlacementRules.CenteredBox(work1080, PlacementRules.EmptyWidthDip, PlacementRules.EmptyHeightDip, 1.0);
+        Assert.Equal(new Box(680, 340, 1240, 700), b100);
+        Assert.Equal(560, b100.Width);
+        Assert.Equal(360, b100.Height);
+
+        // 150% DPI on 1920x1040 work area: 840x540 centered at (540, 250).
+        var b150 = PlacementRules.CenteredBox(work1080, PlacementRules.EmptyWidthDip, PlacementRules.EmptyHeightDip, 1.5);
+        Assert.Equal(new Box(540, 250, 1380, 790), b150);
+        Assert.Equal(840, b150.Width);
+        Assert.Equal(540, b150.Height);
+
+        // Secondary monitor with negative coordinates.
+        var leftMon = new Box(-1920, 0, 0, 1040);
+        var bLeft = PlacementRules.CenteredBox(leftMon, PlacementRules.DefaultWidthDip, PlacementRules.DefaultHeightDip, 1.0);
+        Assert.Equal(new Box(-1600, 110, -320, 930), bLeft);
+
+        // Small work area clamps width and height to fit inside workArea.
+        var tiny = new Box(10, 20, 510, 320); // 500x300
+        var clamped = PlacementRules.CenteredBox(tiny, PlacementRules.EmptyWidthDip, PlacementRules.EmptyHeightDip, 1.0);
+        Assert.Equal(tiny, clamped);
+
+        // High DPI on small screen clamps only the overflowing dimension.
+        var smallHighDpi = new Box(0, 0, 800, 600);
+        var clampedW = PlacementRules.CenteredBox(smallHighDpi, PlacementRules.EmptyWidthDip, PlacementRules.EmptyHeightDip, 1.5);
+        Assert.Equal(new Box(0, 30, 800, 570), clampedW);
+
+        // Invalid DPI falls back to 1.0; degenerate work area stays >= 1x1.
+        Assert.Equal(b100, PlacementRules.CenteredBox(work1080, PlacementRules.EmptyWidthDip, PlacementRules.EmptyHeightDip, 0));
+        Assert.Equal(b100, PlacementRules.CenteredBox(work1080, PlacementRules.EmptyWidthDip, PlacementRules.EmptyHeightDip, double.NaN));
+        var degen = PlacementRules.CenteredBox(new Box(5, 6, 5, 6), 0, -10, -1);
+        Assert.Equal(new Box(5, 6, 6, 7), degen);
+    }
+
+    [Fact]
+    public void Compact_empty_window_constants_and_lifecycle_wiring_preserve_MainPlacement()
+    {
+        var root = Xaml("ViewWindow.xaml");
+        Assert.Equal(PlacementRules.DefaultWidthDip.ToString(), (string?)root.Attribute("Width"));
+        Assert.Equal(PlacementRules.DefaultHeightDip.ToString(), (string?)root.Attribute("Height"));
+        Assert.Equal(PlacementRules.DefaultMinWidthDip.ToString(), (string?)root.Attribute("MinWidth"));
+        Assert.Equal(PlacementRules.DefaultMinHeightDip.ToString(), (string?)root.Attribute("MinHeight"));
+
+        var vw = SourceText.Read("ViewWindow.xaml.cs");
+
+        var onSource = SourceText.Body(vw, "protected override void OnSourceInitialized(EventArgs e)");
+        RestoreListedTests.InOrder(onSource,
+            "if (Shared && _ws == null) EnterCompactEmpty();",
+            "else ApplyPlacement(Placement);");
+
+        var enter = SourceText.Body(vw, "public void EnterCompactEmpty()");
+        RestoreListedTests.InOrder(enter,
+            "if (!Shared) return;",
+            "_compactEmpty = true;",
+            "MinWidth = PlacementRules.EmptyMinWidthDip;",
+            "MinHeight = PlacementRules.EmptyMinHeightDip;",
+            "if (WindowState == WindowState.Maximized) WindowState = WindowState.Normal;",
+            "CenterOnMonitor(PlacementRules.EmptyWidthDip, PlacementRules.EmptyHeightDip);");
+
+        var save = SourceText.Body(vw, "public void SavePlacement()");
+        Assert.Contains("if (_compactEmpty ||", save);
+
+        var current = SourceText.Body(vw, "public ViewPlacement? CurrentPlacement()");
+        Assert.Contains("if (_compactEmpty ||", current);
+
+        var showView = SourceText.Body(vw, "public void ShowView(bool place = true)");
+        RestoreListedTests.InOrder(showView,
+            "if (_compactEmpty)",
+            "EnterCompactEmpty();",
+            "else if (CurrentPlacement() is { } p)",
+            "ApplyPlacement(p);");
+
+        var switchTo = SourceText.Body(vw, "public void SwitchTo(Workspace next, string? cause = null)");
+        Assert.Contains("if (_compactEmpty) ExitCompactEmpty();", switchTo);
+
+        var exit = SourceText.Body(vw, "void ExitCompactEmpty()");
+        RestoreListedTests.InOrder(exit,
+            "if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;",
+            "_compactEmpty = false;",
+            "MinWidth = PlacementRules.DefaultMinWidthDip;",
+            "MinHeight = PlacementRules.DefaultMinHeightDip;",
+            "if (Placement is { } saved)",
+            "ApplyPlacement(saved);",
+            "CenterOnMonitor(PlacementRules.DefaultWidthDip, PlacementRules.DefaultHeightDip);");
     }
 
     [Fact]
