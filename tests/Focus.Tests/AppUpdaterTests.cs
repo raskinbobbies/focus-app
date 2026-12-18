@@ -3,6 +3,7 @@ using System.Net;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Xml.Linq;
 using FocusApp;
 using FocusApp.Updates;
 using Xunit;
@@ -150,7 +151,7 @@ public class AppUpdaterTests
     }
 
     [Fact]
-    public async Task CheckLatestAsync_requests_per_page_30_and_selects_highest_semver_out_of_order()
+    public async Task CheckLatestAsync_requests_per_page_100_and_selects_highest_semver_out_of_order()
     {
         Uri? requestedUri = null;
         var json = """
@@ -193,8 +194,9 @@ public class AppUpdaterTests
 
         var res = await updater.CheckLatestAsync(Parse("v0.1.0-preview.9"));
 
+        Assert.Contains("per_page=100", GitHubReleaseUpdater.ReleasesApiUrl);
         Assert.NotNull(requestedUri);
-        Assert.Contains("per_page=30", requestedUri!.Query);
+        Assert.Contains("per_page=100", requestedUri!.Query);
         Assert.Equal(UpdateCheckStatus.UpdateAvailable, res.Status);
         Assert.NotNull(res.Release);
         Assert.Equal("v0.1.0-preview.10", res.Release!.Tag);
@@ -578,6 +580,98 @@ public class AppUpdaterTests
         var yml = ReadRepoFile(".github", "workflows", "release.yml");
         Assert.Contains("-p:InformationalVersion=${{ steps.meta.outputs.tag }}", yml);
         Assert.Contains("-p:IncludeSourceRevisionInInformationalVersion=false", yml);
+    }
+
+    // ---- Periodic Check Policy & Persistent Update Indicator Wiring ----
+
+    [Fact]
+    public void UpdateCheckPolicy_uses_4_hour_interval_and_deduplicates_toast_per_tag()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(15), UpdateCheckPolicy.InitialDelay);
+        Assert.Equal(TimeSpan.FromHours(4), UpdateCheckPolicy.CheckInterval);
+
+        Assert.True(UpdateCheckPolicy.ShouldNotifyToast(null, "v0.1.0-preview.19"));
+        Assert.True(UpdateCheckPolicy.ShouldNotifyToast("", "v0.1.0-preview.19"));
+        Assert.False(UpdateCheckPolicy.ShouldNotifyToast("v0.1.0-preview.19", "v0.1.0-preview.19"));
+        Assert.False(UpdateCheckPolicy.ShouldNotifyToast("v0.1.0-preview.19", "V0.1.0-PREVIEW.19"));
+        Assert.True(UpdateCheckPolicy.ShouldNotifyToast("v0.1.0-preview.19", "v0.1.0-preview.20"));
+        Assert.False(UpdateCheckPolicy.ShouldNotifyToast(null, null));
+        Assert.False(UpdateCheckPolicy.ShouldNotifyToast(null, "   "));
+    }
+
+    [Fact]
+    public void ViewManager_StartUpdateCheck_runs_periodically_skips_when_disabled_and_deduplicates_toast()
+    {
+        var vm = SourceText.Read("ViewManager.cs");
+        var start = SourceText.Body(vm, "void StartUpdateCheck()");
+        RestoreListedTests.InOrder(start,
+            "await Task.Delay(UpdateCheckPolicy.InitialDelay, ct).ConfigureAwait(false);",
+            "await RunPeriodicUpdateCheckAsync(ct).ConfigureAwait(false);",
+            "using var timer = new PeriodicTimer(UpdateCheckPolicy.CheckInterval);",
+            "while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))",
+            "await RunPeriodicUpdateCheckAsync(ct).ConfigureAwait(false);");
+
+        var tick = SourceText.Body(vm, "async Task RunPeriodicUpdateCheckAsync(CancellationToken ct)");
+        RestoreListedTests.InOrder(tick,
+            "if (!Settings.Current.CheckForUpdates) return;",
+            "var res = await Updates.CheckAsync(quiet: true, ct).ConfigureAwait(false);",
+            "if (!UpdateCheckPolicy.ShouldNotifyToast(_notifiedUpdateTag, rel.Tag)) return;",
+            "_notifiedUpdateTag = rel.Tag;",
+            "TellWith($\"Focus {rel.Tag} is available.\", \"Update\",",
+            "SettingsWindow.Open(FrontWindow, this, page: SettingsIndex.UpdatesPage)");
+    }
+
+    [Fact]
+    public void ViewWindow_has_cobalt_UpdatePillButton_and_unsubscribes_on_close()
+    {
+        XNamespace p = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var doc = XDocument.Parse(SourceText.Read("ViewWindow.xaml"));
+        var pill = doc.Descendants(p + "Button").Single(b => (string?)b.Attribute(x + "Name") == "UpdatePillButton");
+
+        Assert.Equal("Right", (string?)pill.Attribute("DockPanel.Dock"));
+        Assert.Equal("Collapsed", (string?)pill.Attribute("Visibility"));
+        Assert.Equal("24", (string?)pill.Attribute("Height"));
+        Assert.Equal("0,0,6,0", (string?)pill.Attribute("Margin"));
+        Assert.Equal("9,0", (string?)pill.Attribute("Padding"));
+        Assert.Equal("{DynamicResource Accent}", (string?)pill.Attribute("Background"));
+        Assert.Equal("{DynamicResource AccentFg}", (string?)pill.Attribute("Foreground"));
+        Assert.Equal("12", (string?)pill.Attribute("FontSize"));
+        Assert.Equal("SemiBold", (string?)pill.Attribute("FontWeight"));
+        Assert.Equal("Update available", (string?)pill.Attribute("AutomationProperties.Name"));
+        Assert.Equal("UpdatePill_Click", (string?)pill.Attribute("Click"));
+        Assert.Contains(pill.Descendants(p + "Border"), b => (string?)b.Attribute("CornerRadius") == "12");
+        Assert.Contains(pill.Descendants(p + "TextBlock"), t => (string?)t.Attribute("Text") == "\uE777");
+        Assert.Contains(pill.Descendants(p + "TextBlock"), t => (string?)t.Attribute("Text") == "Update");
+
+        var code = SourceText.Read("ViewWindow.xaml.cs");
+        var ctor = SourceText.Body(code, "public ViewWindow(ViewManager views, Workspace? ws, bool shared)");
+        RestoreListedTests.InOrder(ctor,
+            "_views.Updates.Changed += SyncUpdatePill;",
+            "SyncUpdatePill();");
+
+        var closed = SourceText.Body(code, "protected override void OnClosed(EventArgs e)");
+        Assert.Contains("_views.Updates.Changed -= SyncUpdatePill;", closed);
+
+        var sync = SourceText.Body(code, "void SyncUpdatePill()");
+        Assert.Contains("$\"Focus {rel.Tag} is available — click to update\"", sync);
+        Assert.Contains("UpdatePillButton.Visibility = Visibility.Visible;", sync);
+        Assert.Contains("UpdatePillButton.Visibility = Visibility.Collapsed;", sync);
+
+        Assert.Contains("void UpdatePill_Click(object sender, RoutedEventArgs e) =>", code);
+        Assert.Contains("SettingsWindow.Open(this, _views, page: SettingsIndex.UpdatesPage);", code);
+    }
+
+    [Fact]
+    public void Tray_Rebuild_shows_Update_available_above_Settings_when_update_exists()
+    {
+        var rebuild = SourceText.Body(SourceText.Read("Tray.cs"), "void Rebuild()");
+        RestoreListedTests.InOrder(rebuild,
+            "new Separator()",
+            "if (_views.Updates.HasUpdate && _views.Updates.AvailableRelease is { } rel)",
+            "Header = $\"Update available ({rel.Tag})…\"",
+            "SettingsWindow.Open(_views.FrontWindow, _views, page: SettingsIndex.UpdatesPage)",
+            "Header = \"Settings…\"");
     }
 
     static string ReadRepoFile(params string[] parts)

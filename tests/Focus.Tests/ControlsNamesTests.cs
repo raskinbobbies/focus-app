@@ -111,7 +111,8 @@ public class ControlsNamesTests
         Assert.True(TabOf("TaskKeepGoingButton") < TabOf("TaskDoneButton"));
         Assert.True(TabOf("TaskDoneButton") < TabOf("TaskSnoozeButton"));
         Assert.True(TabOf("TaskSnoozeButton") < TabOf("TaskNoteButton"));
-        Assert.True(TabOf("TaskNoteButton") < TabOf("PopButton"));
+        Assert.True(TabOf("TaskNoteButton") < TabOf("UpdatePillButton"));
+        Assert.True(TabOf("UpdatePillButton") < TabOf("PopButton"));
         Assert.True(TabOf("PopButton") < TabOf("OverviewButton"));
         Assert.True(TabOf("OverviewButton") < TabOf("MaxButton"));
         Assert.True(TabOf("MaxButton") < TabOf("AddressBar"));

@@ -78,6 +78,7 @@ public sealed partial class ViewManager
     HwndSource? _sessionWindow;
     readonly GitHubReleaseUpdater _updateClient;
     readonly CancellationTokenSource _updateCts = new();
+    string? _notifiedUpdateTag;
     internal UpdateService Updates { get; }
 
     // Window-event hooks. The delegate must stay referenced or the GC collects it.
@@ -204,27 +205,41 @@ public sealed partial class ViewManager
 
     void StartUpdateCheck()
     {
-        if (!Settings.Current.CheckForUpdates) return;
         var ct = _updateCts.Token;
         _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
-                var res = await Updates.CheckAsync(quiet: true, ct).ConfigureAwait(false);
-                if (res?.Status == UpdateCheckStatus.UpdateAvailable && res.Release is { } rel && !ct.IsCancellationRequested)
-                {
-                    Application.Current?.Dispatcher.BeginInvoke(() =>
-                    {
-                        if (Quitting || _hotkeys?.IsQuietInFront() == true) return;
-                        TellWith($"Focus {rel.Tag} is available.", "Update",
-                            () => SettingsWindow.Open(FrontWindow, this, page: SettingsIndex.UpdatesPage));
-                    });
-                }
+                await Task.Delay(UpdateCheckPolicy.InitialDelay, ct).ConfigureAwait(false);
+                await RunPeriodicUpdateCheckAsync(ct).ConfigureAwait(false);
+                using var timer = new PeriodicTimer(UpdateCheckPolicy.CheckInterval);
+                while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+                    await RunPeriodicUpdateCheckAsync(ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { }
-            catch (Exception ex) { Store.Log($"[updates] startup check failed: {ex.Message}"); }
         }, ct);
+    }
+
+    async Task RunPeriodicUpdateCheckAsync(CancellationToken ct)
+    {
+        if (!Settings.Current.CheckForUpdates) return;
+        try
+        {
+            var res = await Updates.CheckAsync(quiet: true, ct).ConfigureAwait(false);
+            if (res?.Status == UpdateCheckStatus.UpdateAvailable && res.Release is { } rel && !ct.IsCancellationRequested)
+            {
+                Application.Current?.Dispatcher.BeginInvoke(() =>
+                {
+                    if (Quitting || _hotkeys?.IsQuietInFront() == true) return;
+                    if (!UpdateCheckPolicy.ShouldNotifyToast(_notifiedUpdateTag, rel.Tag)) return;
+                    _notifiedUpdateTag = rel.Tag;
+                    TellWith($"Focus {rel.Tag} is available.", "Update",
+                        () => SettingsWindow.Open(FrontWindow, this, page: SettingsIndex.UpdatesPage));
+                });
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) { Store.Log($"[updates] periodic check failed: {ex.Message}"); }
     }
 
     /// The hidden window every web page is born in (see WebKeeper). Closed only when Focus ends.

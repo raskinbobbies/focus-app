@@ -87,6 +87,8 @@ public partial class ViewWindow : Window, IViewHost
         PreviewMouseDown += (_, _) => ClearPillFocusRing();
         _views.ShowingAllChanged += ShowStepOut;
         Closed += (_, _) => _views.ShowingAllChanged -= ShowStepOut;
+        _views.Updates.Changed += SyncUpdatePill;
+        SyncUpdatePill();
         // The wheel over the view pill steps through views like the view overlay's views half (ViewWheel). Only
         // in the shared window: a popped-out view's pill switching the main window's view would be confusing. It
         // steps from the view this window shows; a popped-out view it lands on comes to the front in its own window.
@@ -2872,9 +2874,26 @@ public partial class ViewWindow : Window, IViewHost
         _views.CloseView(this);
     }
 
+    void SyncUpdatePill()
+    {
+        if (_views.Updates.AvailableRelease is { } rel)
+        {
+            UpdatePillButton.ToolTip = $"Focus {rel.Tag} is available — click to update";
+            UpdatePillButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            UpdatePillButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    void UpdatePill_Click(object sender, RoutedEventArgs e) =>
+        SettingsWindow.Open(this, _views, page: SettingsIndex.UpdatesPage);
+
     protected override void OnClosed(EventArgs e)
     {
         base.OnClosed(e);
+        _views.Updates.Changed -= SyncUpdatePill;
         DetachHandsOffToast();
         _cropWatch?.Stop(); // review-287 N5
         DisposeWebViews(); // anything the Closing pass missed; nothing on the second pass usually

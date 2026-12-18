@@ -162,6 +162,12 @@ public sealed class Tray : IBalloons, IDisposable
             _menu.Items.Add(show);
         }
         _menu.Items.Add(new Separator());
+        if (_views.Updates.HasUpdate && _views.Updates.AvailableRelease is { } rel)
+        {
+            var update = new MenuItem { Header = $"Update available ({rel.Tag})…" };
+            update.Click += (_, _) => Later(() => SettingsWindow.Open(_views.FrontWindow, _views, page: SettingsIndex.UpdatesPage));
+            _menu.Items.Add(update);
+        }
         var settings = new MenuItem { Header = "Settings…" };
         settings.Click += (_, _) => Later(() => SettingsWindow.Open(_views.FrontWindow, _views));
         _menu.Items.Add(settings);

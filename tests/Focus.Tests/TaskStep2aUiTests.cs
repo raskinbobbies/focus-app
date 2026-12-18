@@ -145,6 +145,7 @@ public class TaskStep2aUiTests
         var captionPanelIndex = topChildren.FindIndex(e => e.Descendants().Any(d => (string?)d.Attribute(x + "Name") == "MaxButton"));
         var chromeCluster = topRow.Elements(p + "StackPanel").Single(e => (string?)e.Attribute(x + "Name") == "ChromeCluster");
         var chromeClusterIndex = topChildren.IndexOf(chromeCluster);
+        var updatePillIndex = topChildren.FindIndex(e => (string?)e.Attribute(x + "Name") == "UpdatePillButton");
         var actions = topRow.Elements(p + "StackPanel").Single(e => (string?)e.Attribute(x + "Name") == "TaskActionsPanel");
         var actionsIndex = topChildren.IndexOf(actions);
         var emailStrip = topRow.Elements(p + "StackPanel").Single(e => (string?)e.Attribute(x + "Name") == "EmailStrip");
@@ -152,10 +153,11 @@ public class TaskStep2aUiTests
         var addButtonIndex = topChildren.FindIndex(e => (string?)e.Attribute(x + "Name") == "AddButton");
         var topSlotIndex = topChildren.FindIndex(e => (string?)e.Attribute(x + "Name") == "TopSlot");
         // In WPF DockPanel, right-docked elements appear in reverse XAML order (far right → beside TopSlot):
-        // Caption → ChromeCluster (PopButton + OverviewButton) → TaskActionsPanel → EmailStrip → AddButton → TopSlot.
+        // Caption → ChromeCluster (PopButton + OverviewButton) → UpdatePillButton → TaskActionsPanel → EmailStrip → AddButton → TopSlot.
         Assert.True(captionPanelIndex == badgeIndex + 1
             && chromeClusterIndex == captionPanelIndex + 1
-            && actionsIndex == chromeClusterIndex + 1
+            && updatePillIndex == chromeClusterIndex + 1
+            && actionsIndex == updatePillIndex + 1
             && emailStripIndex == actionsIndex + 1
             && addButtonIndex == emailStripIndex + 1
             && topSlotIndex == addButtonIndex + 1);

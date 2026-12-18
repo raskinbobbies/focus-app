@@ -2,6 +2,18 @@ using System.IO;
 
 namespace FocusApp.Updates;
 
+/// Pure policy for periodic background update checks and per-tag toast deduplication.
+public static class UpdateCheckPolicy
+{
+    public static readonly TimeSpan InitialDelay = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan CheckInterval = TimeSpan.FromHours(4);
+
+    /// True when a newly discovered release tag has not yet shown a toast in this session.
+    public static bool ShouldNotifyToast(string? lastNotifiedTag, string? newTag) =>
+        !string.IsNullOrWhiteSpace(newTag)
+        && !string.Equals(lastNotifiedTag, newTag, StringComparison.OrdinalIgnoreCase);
+}
+
 /// Coordinates update checks and installation between the quiet startup check and Settings UI.
 public sealed class UpdateService
 {

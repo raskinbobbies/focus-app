@@ -206,7 +206,7 @@ public interface IUpdateClient
 /// Checks GitHub Releases for Focus and downloads + SHA-256 verifies Focus-win-x64.zip.
 public sealed class GitHubReleaseUpdater : IUpdateClient, IDisposable
 {
-    public const string ReleasesApiUrl = "https://api.github.com/repos/raskinbobbies/focus-app/releases?per_page=30";
+    public const string ReleasesApiUrl = "https://api.github.com/repos/raskinbobbies/focus-app/releases?per_page=100";
     public const string ExpectedAssetFileName = "Focus-win-x64.zip";
     public const string ChecksumsFileName = "SHA256SUMS.txt";
     public const string UserAgent = "FocusApp";
