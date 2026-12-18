@@ -8,10 +8,10 @@ https://github.com/user-attachments/assets/a5feb60c-cb44-4bb9-8b58-15ea27d464a9
 
 Drag any open window by its title bar to bring up a drop strip at the edge of the screen, then drop it onto a view or **+ New view**. Press `Ctrl+T` to open a web tab inside the same view; background web tabs suspend automatically to save memory. Press `Ctrl+W` to release a window tab back to your desktop without closing the app, and if Focus ever crashes, the next launch restores any hidden windows.
 
-Right-click any tab to split a view side by side or top to bottom. Each pane keeps its own tab strip, and Focus follows Windows light or dark mode automatically.
+Right-click any tab to split a view side by side or top to bottom. Each pane keeps its own tab strip, and Focus follows Windows light or dark mode automatically. Right-click the view pill to **Close view** (returning its apps to your desktop) or **Close view and windows**; closing the last view leaves Focus in a compact empty window.
 
 <p>
-  <img src="docs/screenshots/workspace-light.png" alt="Focus in light mode showing the Website Redesign view with app tabs, web tabs, and an address bar" width="760">
+  <img src="docs/screenshots/workspace-light.png" alt="Focus in light mode showing the Website Redesign view with app tabs, web tabs, an inline Task timer and controls, a compact email tab on the right, and an address bar" width="760">
 </p>
 
 ## Switching views
@@ -27,7 +27,7 @@ Right-click any tab to split a view side by side or top to bottom. Each pane kee
 
 ## Outlook emails and parked views
 
-Project emails from local Classic Outlook appear right alongside your app and web tabs. Clicking an email tab opens a movable, resizable floating popup tied to that view, with one-click hide and show from the tab (or right-click **Dock in view** to pin it full-pane).
+Project emails from local Classic Outlook appear as compact icon-only tabs on the right side of the top bar, with the full subject on hover. Click an email icon to toggle its movable, resizable floating popup tied to that view, or right-click and choose **Dock in view** to pin it full-pane.
 
 When you pause a project, **park the view** to move it out of your active list while keeping its web tabs and split layout intact for later.
 
@@ -36,7 +36,7 @@ When you pause a project, **park the view** to move it out of your active list w
 Focus ignores full-screen apps and anything on your **Hands off** list, including games and anti-cheat software. Excluded processes are never inspected, watched, or drawn over.
 
 <p>
-  <img src="docs/screenshots/settings-handsoff-light.png" alt="Focus Settings showing the Hands off page with excluded game and full-screen apps" width="660">
+  <img src="docs/screenshots/settings-handsoff-light.png" alt="Focus Settings in light mode showing the 8-page left navigation with the Hands off page selected and excluded games listed" width="660">
 </p>
 
 ## Works with Task
