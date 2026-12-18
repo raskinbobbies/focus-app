@@ -1565,6 +1565,11 @@ public sealed partial class ViewManager
                 NoteForeground(hwnd);
                 ArmManualDrag(hwnd); // a click that brought it to the front may start dragging it
                 ForegroundChanged?.Invoke(hwnd);
+                // Some single-instance apps call SetForegroundWindow without a fresh EVENT_OBJECT_SHOW (or right after):
+                // route a hidden attached window through the same wake/re-hide check.
+                if (_attached.Contains(hwnd) && !ShowingAll && FindWindowTab(hwnd) is { Tab.GivenBack: false } fgTab
+                    && !OnScreen(fgTab.Ws, fgTab.Tab) && _reshown.Add(hwnd))
+                    Application.Current.Dispatcher.BeginInvoke(() => HideIfNotShown(hwnd), DispatcherPriority.Background);
                 break;
             case ManualDrag.EVENT_SYSTEM_CAPTURESTART:
                 ArmManualDrag(hwnd);
@@ -1748,6 +1753,7 @@ public sealed partial class ViewManager
     readonly HashSet<IntPtr> _reshown = new();
     readonly Dictionary<IntPtr, long> _lastHiddenAt = new();
     readonly Dictionary<IntPtr, long> _lastReshowToastAt = new();
+    long _lastShellFocusAt;
 
     void ForgetReshow(IntPtr hwnd)
     {
@@ -1762,6 +1768,20 @@ public sealed partial class ViewManager
         if (f.Tab.Saved.ViaHelper) return; // admin windows are never hidden (WindowOps.Hide)
         if (!StillThere(hwnd)) return;
         if (ShowingAll || OnScreen(f.Ws, f.Tab)) return; // Show all windows: every window may be up
+        var lastInputAt = Native.LastInputAt();
+        var now = Environment.TickCount64;
+        var lastHiddenAt = _lastHiddenAt.GetValueOrDefault(f.Tab.Hwnd, HiddenBrowserRule.Never);
+        var lastInputAge = now - lastInputAt;
+        var fg = Native.GetForegroundWindow();
+        var shellRecent = _lastShellFocusAt != 0 && now - _lastShellFocusAt <= HiddenWakeRule.InputWindowMs;
+        var userTriggered = fg == hwnd || shellRecent;
+        if (HiddenWakeRule.ShouldSwitchToView(_hotkeys?.IsQuietInFront() == true, userTriggered, now, lastHiddenAt, lastInputAge))
+        {
+            Store.Log($"wake hidden window 0x{hwnd.ToInt64():X} [{f.Tab.Process}] -> switch to view \"{f.Ws.Name}\"");
+            Open(f.Ws);
+            HostWindowOf(f.Ws)?.Select(f.Tab, cause: "app activated");
+            return;
+        }
         Store.Log($"re-hide {hwnd}: shown by its app while not on screen");
         HideWindow(f.Tab, recordHidden: false);
         NotifyHiddenBrowser(f);

@@ -119,10 +119,13 @@ public sealed partial class ViewManager
     /// EVENT_SYSTEM_FOREGROUND, Focus's own windows included.
     void NoteForeground(IntPtr hwnd)
     {
+        var now = Environment.TickCount64;
         var chain = Chain(hwnd);
+        if (chain.Windows.Count > 0 && HiddenWakeRule.IsShellSurface(Native.GetClass(hwnd)))
+            _lastShellFocusAt = now;
         var host = HostIn(chain);
         if (host is { } h) { _frontHost = h; _frontLeftAt = long.MaxValue; }
-        else if (_frontLeftAt == long.MaxValue) _frontLeftAt = Environment.TickCount64;
+        else if (_frontLeftAt == long.MaxValue) _frontLeftAt = now;
         // A Hands off window, or an unknown name, counts as another app: it ends the held tab's claim.
         var held = HeldTabAt(chain, out var heldTab);
         var fromBrowser = heldTab is WindowTab wt && NewWindowRule.IsBrowserProcess(wt.Process);
@@ -136,7 +139,7 @@ public sealed partial class ViewManager
         }
         if (held != null) _crossOpener = heldTab; // kept as the tracker keeps its claim
         else if (_crossOpener != null && !Views.Any(v => v.Tabs.Contains(_crossOpener))) _crossOpener = null; // its tab is gone
-        _cross.Foreground(hwnd, held, host != null, Environment.TickCount64, fromBrowser);
+        _cross.Foreground(hwnd, held, host != null, now, fromBrowser);
     }
 
     /// The held tab last in front: a window another app opens joins its pane (PaneChoice).

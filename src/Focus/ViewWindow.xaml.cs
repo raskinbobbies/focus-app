@@ -969,7 +969,7 @@ public partial class ViewWindow : Window, IViewHost
     // ───────────── Tabs ─────────────
 
     /// Show a tab, selecting it in whichever bar holds it. cause: for debug.log (NoteShown).
-    void Select(TabBase? t, bool remember = true, string cause = "Focus")
+    internal void Select(TabBase? t, bool remember = true, string cause = "Focus")
     {
         if (t == null) return;
         if (t is WindowTab { PoppedOut: true } popped)
