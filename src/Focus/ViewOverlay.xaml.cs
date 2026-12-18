@@ -170,6 +170,7 @@ public partial class ViewOverlay : Window
         _taskTimer.Tick += (_, _) => UpdateTaskChipTimer();
         _taskbarSettle.Tick += (_, _) => TaskbarSettled();
         FullScreenRuleChanged += CheckSoon;
+        Settings.Current.HandsOffApps.Changed += CheckSoon;
         Closed += (_, _) =>
         {
             _closed = true;
@@ -185,6 +186,7 @@ public partial class ViewOverlay : Window
             Watch(null, null);
             _views.ClosePillSearch(); // a search opened from it goes with it (not another switcher)
             FullScreenRuleChanged -= CheckSoon;
+            Settings.Current.HandsOffApps.Changed -= CheckSoon;
             CloseList();
             _watched = IntPtr.Zero;
             WatchCover(IntPtr.Zero);
@@ -690,6 +692,7 @@ public partial class ViewOverlay : Window
 
     void CheckSoon()
     {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(CheckSoon, DispatcherPriority.Background); return; }
         if (_checkPending || _closed) return;
         _checkPending = true;
         Dispatcher.BeginInvoke(() => { _checkPending = false; CheckFullScreen(); }, DispatcherPriority.Background);

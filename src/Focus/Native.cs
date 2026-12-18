@@ -173,8 +173,8 @@ public static class Native
 
     /// Process creation time (FILETIME ticks), or 0 if the process can't be opened.
     /// Together with the pid this identifies a process even after its pid is reused.
-    /// A hands-off process (Decision 18) is never opened: 0, as if it couldn't be.
-    public static long GetProcessStartTime(uint pid) => HandsOff.Pid(pid) ? 0 : StartTime(pid);
+    /// A hands-off or unknown-name process (Decision 18, fail-closed) is never opened: 0, as if it couldn't be.
+    public static long GetProcessStartTime(uint pid) => HandsOff.PidOrUnknown(pid) ? 0 : StartTime(pid);
 
     /// Ungated, only for StillSameWindow, so that a window can be given back even if its app was put on the list
     /// since, and for checking a window before Focus re-owns it (MoveCheck), after its pid and name: there, 0 for an
@@ -391,10 +391,10 @@ public static class Native
         DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out var cloaked, 4) == 0 && cloaked != 0;
 
     /// Runs elevated, or can't be told (its token can't be opened from here): UIPI may block owner changes.
-    /// A hands-off process (Decision 18) isn't opened: true, as if its token couldn't be.
+    /// A hands-off or unknown-name process (Decision 18, fail-closed) isn't opened: true, as if its token couldn't be.
     public static bool IsElevated(uint pid)
     {
-        if (HandsOff.Pid(pid)) return true;
+        if (HandsOff.PidOrUnknown(pid)) return true;
         var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
         if (h == IntPtr.Zero) return true;
         try
@@ -419,7 +419,7 @@ public static class Native
     /// null if its token can't be read from here (another user's process, an anti-cheat game).
     public static int? IntegrityLevel(uint pid)
     {
-        if (HandsOff.Pid(pid)) return null; // never opened (Decision 18)
+        if (HandsOff.PidOrUnknown(pid)) return null; // never opened (Decision 18, fail-closed)
         var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
         if (h == IntPtr.Zero) return null;
         try

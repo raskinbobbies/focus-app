@@ -923,7 +923,7 @@ public sealed class OutlookService : IDisposable
             {
                 // Known gap: an inspector first shown after this give-up is never reported. Rare, and
                 // holding unshown inspectors forever could keep Outlook alive.
-                Store.Log($"[outlook] inspector \"{t.Subject}\" never shown; released");
+                Store.Log($"[outlook] inspector 0x{h:X} ({t.Kind}) never shown; released");
                 _tracked.Remove(t);
                 ReleaseTracked(t);
             }

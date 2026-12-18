@@ -223,10 +223,11 @@ sealed class OverviewWindow : Window
 
     void CloseView(Workspace view)
     {
-        if (_closed || _leaving || _close == null || !OverviewKeys.CanCloseView(_all.Count)) return;
+        if (_closed || _leaving || _close == null || _all.Count < 1) return;
         _closingView = true;
         try { _close(view); }
         finally { _closingView = false; }
+        if (!_closed && !_leaving && _all.Count == 0) { Close(); return; }
         if (!_closed && !_leaving && _host.IsVisible && !IsActive) Activate();
     }
 
@@ -242,7 +243,7 @@ sealed class OverviewWindow : Window
     {
         var name = Text(view.Name, "Fg");
         name.VerticalAlignment = VerticalAlignment.Center;
-        if (_close == null || !OverviewKeys.CanCloseView(_all.Count)) return name;
+        if (_close == null || _all.Count < 1) return name;
         var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -371,6 +372,7 @@ sealed class OverviewWindow : Window
     void OnViews(object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (_closed) return;
+        if (_all.Count == 0 && !_leaving) { Close(); return; }
         _stateVersion++;
         Watch();
         Draw();

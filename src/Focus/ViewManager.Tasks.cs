@@ -310,6 +310,7 @@ public sealed partial class ViewManager
             _taskActionInFlight = false;
         }
         if (Quitting || !Settings.Current.AllowTaskOpenViews) return;
+        if (_activeTaskSeq != startedSeq) return;
         if (result.Status == TaskCallStatus.Ok)
         {
             if (clearOnOk && ActiveTask?.TaskId == taskId)
@@ -317,7 +318,6 @@ public sealed partial class ViewManager
             onOk?.Invoke();
             return;
         }
-        if (_activeTaskSeq != startedSeq) return;
         Store.Log($"task pipe: {op} for {taskId[..8]} -> {result.Status}" + (result.Error != null ? $" ({result.Error})" : ""));
         var outcome = ActiveTaskState.Outcome(result, clearOnOk);
         if (outcome.ClearActive && ActiveTask?.TaskId == taskId)

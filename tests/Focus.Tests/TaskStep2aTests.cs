@@ -241,7 +241,11 @@ public class TaskStep2aTests
         Assert.Equal("TaskOpenViews", Assert.Single(SettingsIndex.Search("Connect with Task")).Entry.Id);
 
         var tasks = SourceText.Read("ViewManager.Tasks.cs");
-        Assert.Contains("var startedSeq = _activeTaskSeq;", tasks);
-        Assert.Contains("if (_activeTaskSeq != startedSeq) return;", tasks);
+        var sendAction = SourceText.Body(tasks, "async Task SendActiveTaskActionAsync(");
+        var startedSeqAt = sendAction.IndexOf("var startedSeq = _activeTaskSeq;", StringComparison.Ordinal);
+        var seqGuardAt = sendAction.IndexOf("if (_activeTaskSeq != startedSeq) return;", StringComparison.Ordinal);
+        var okCheckAt = sendAction.IndexOf("if (result.Status == TaskCallStatus.Ok)", StringComparison.Ordinal);
+        Assert.True(startedSeqAt > 0 && seqGuardAt > startedSeqAt && seqGuardAt < okCheckAt,
+            "SendActiveTaskActionAsync must check _activeTaskSeq != startedSeq before handling TaskCallStatus.Ok");
     }
 }

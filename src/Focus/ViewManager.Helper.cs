@@ -444,8 +444,14 @@ public sealed partial class ViewManager
         {
             foreach (var w in WindowGuard.HiddenAdminOrphans())
             {
+                var identity = w.CheckIdentity();
+                if (identity == AttachedWindow.WindowIdentity.Different) { WindowGuard.HiddenAdminResolved(w, "gone"); continue; }
+                if (identity == AttachedWindow.WindowIdentity.Unverifiable)
+                {
+                    Store.Log($"show orphan 0x{w.Hwnd:X}: process start time unreadable, keeping record without touching window");
+                    continue;
+                }
                 var h = new IntPtr(w.Hwnd);
-                if (!w.StillSameWindow()) { WindowGuard.HiddenAdminResolved(w, "gone"); continue; }
                 if (Native.IsWindowVisible(h)) { WindowGuard.HiddenAdminResolved(w, "shown already"); continue; }
                 var (s, _) = await c.Call(HelperOp.ShowOrphan, h);
                 Store.Log($"show orphan 0x{w.Hwnd:X} [{Native.GetProcessName(h)}]: {s}{(s == HelperStatus.Ok ? "" : ", kept for another try")}");

@@ -74,6 +74,11 @@ public static class HandsOff
     public static bool Pid(uint pid, long maxAgeMs = ExeNameCache.MaxAgeMs) =>
         pid != 0 && pid != Environment.ProcessId && List.Any && List.Matches(Names.Of(pid, maxAgeMs));
 
+    /// As Pid, but a process whose exe name can't be read counts too (fail-closed) while anything is on the list.
+    /// Focus's own process never counts.
+    public static bool PidOrUnknown(uint pid, long maxAgeMs = ExeNameCache.MaxAgeMs) =>
+        pid != 0 && pid != Environment.ProcessId && List.Any && List.MatchesOrUnknown(Names.Of(pid, maxAgeMs));
+
     /// The window's process is on the Hands off list.
     public static bool Window(IntPtr hwnd) => hwnd != IntPtr.Zero && Pid(Native.GetPid(hwnd));
 

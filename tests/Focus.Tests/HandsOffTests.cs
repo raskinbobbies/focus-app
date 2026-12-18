@@ -147,4 +147,82 @@ public class HandsOffTests
         Assert.Null(cache.Of(0)); // never a lookup for pid 0
         Assert.Equal(4, cache.Snapshots);
     }
+
+    [Fact]
+    public void HandsOff_PidOrUnknown_IsFailClosedAndGatesNativeProcessOpens()
+    {
+        var handsOff = SourceText.Read("HandsOff.cs");
+        Assert.Contains("public static bool PidOrUnknown(uint pid, long maxAgeMs = ExeNameCache.MaxAgeMs) =>", handsOff);
+        Assert.Contains("pid != 0 && pid != Environment.ProcessId && List.Any && List.MatchesOrUnknown(Names.Of(pid, maxAgeMs));", handsOff);
+
+        var native = SourceText.Read("Native.cs");
+        Assert.Contains("public static long GetProcessStartTime(uint pid) => HandsOff.PidOrUnknown(pid) ? 0 : StartTime(pid);", native);
+
+        var isElevated = SourceText.Body(native, "public static bool IsElevated(uint pid)");
+        var elevGate = isElevated.IndexOf("if (HandsOff.PidOrUnknown(pid)) return true;", StringComparison.Ordinal);
+        var elevOpen = isElevated.IndexOf("OpenProcess(", StringComparison.Ordinal);
+        Assert.True(elevGate > 0 && elevGate < elevOpen, "IsElevated must gate OpenProcess with PidOrUnknown");
+        Assert.DoesNotContain("HandsOff.Pid(", isElevated);
+
+        var integrity = SourceText.Body(native, "public static int? IntegrityLevel(uint pid)");
+        var intGate = integrity.IndexOf("if (HandsOff.PidOrUnknown(pid)) return null;", StringComparison.Ordinal);
+        var intOpen = integrity.IndexOf("OpenProcess(", StringComparison.Ordinal);
+        Assert.True(intGate > 0 && intGate < intOpen, "IntegrityLevel must gate OpenProcess with PidOrUnknown");
+        Assert.DoesNotContain("HandsOff.Pid(", integrity);
+    }
+
+    [Fact]
+    public void WindowGuard_EnsureUnowned_GatesHandsOffBeforeCheckingOwner()
+    {
+        var guard = SourceText.Read("WindowGuard.cs");
+        var ensure = SourceText.Body(guard, "static List<IntPtr> EnsureUnowned(");
+        var sweep = ensure[ensure.IndexOf("Native.EnumWindows(", StringComparison.Ordinal)..];
+        var gate = sweep.IndexOf("if (pid == OurPid || HandsOff.Pid(pid) || known.Contains(h.ToInt64())) return true;", StringComparison.Ordinal);
+        var ours = sweep.IndexOf("Ours(h)", StringComparison.Ordinal);
+        Assert.True(gate > 0 && gate < ours, "EnsureUnowned EnumWindows sweep must check HandsOff.Pid(pid) before Ours(h)");
+    }
+
+    [Fact]
+    public void WindowGuard_CrashRecovery_PreservesUnverifiableIdentityWithoutTouchingWindow()
+    {
+        var guard = SourceText.Read("WindowGuard.cs");
+        var checkId = SourceText.Body(guard, "internal WindowIdentity CheckIdentity()");
+        Assert.Contains("if (!Native.IsWindow(h) || Native.GetPid(h) != Pid) return WindowIdentity.Different;", checkId);
+        Assert.Contains("var start = Native.StartTimeToUndo(Pid);", checkId);
+        Assert.Contains("return start == 0 && ProcessStart != 0 ? WindowIdentity.Unverifiable : WindowIdentity.Different;", checkId);
+
+        var giveBack = SourceText.Body(guard, "static (List<AttachedWindow> Failed, List<AttachedWindow> CropLeft, int Given) GiveBackRecords(");
+        var unv = giveBack.IndexOf("if (identity == AttachedWindow.WindowIdentity.Unverifiable)", StringComparison.Ordinal);
+        var clearCrop = giveBack.IndexOf("w.ClearCrop()", StringComparison.Ordinal);
+        var release = giveBack.IndexOf("w.Release()", StringComparison.Ordinal);
+        Assert.True(unv > 0 && unv < clearCrop && unv < release);
+        Assert.Contains("giveBackFailed.Add(w);", giveBack[unv..clearCrop]);
+
+        // Startup pruning & hidden-admin orphan resolution must also preserve Unverifiable records without discarding or touching them.
+        var notOrphan = guard[guard.IndexOf("static string? NotOrphan(AttachedWindow w)", StringComparison.Ordinal)..guard.IndexOf("static string? NotOrphanState(", StringComparison.Ordinal)];
+        Assert.Contains("w.CheckIdentity()", notOrphan);
+        Assert.Contains("AttachedWindow.WindowIdentity.Unverifiable => null", notOrphan);
+        Assert.DoesNotContain("StillSameWindow()", notOrphan);
+
+        var prune = SourceText.Body(guard, "public static int PruneHiddenAdmin()");
+        Assert.Contains("var identity = w.CheckIdentity();", prune);
+        Assert.Contains("if (identity == AttachedWindow.WindowIdentity.Unverifiable) continue;", prune);
+
+        var helper = SourceText.Read("ViewManager.Helper.cs");
+        var showOrphans = SourceText.Body(helper, "async Task ShowOrphans(HelperClient c)");
+        var showUnv = showOrphans.IndexOf("if (identity == AttachedWindow.WindowIdentity.Unverifiable)", StringComparison.Ordinal);
+        var callShowOrphan = showOrphans.IndexOf("HelperOp.ShowOrphan", StringComparison.Ordinal);
+        Assert.Contains("var identity = w.CheckIdentity();", showOrphans);
+        Assert.True(showUnv > 0 && showUnv < callShowOrphan);
+        Assert.DoesNotContain("StillSameWindow()", showOrphans);
+    }
+
+    [Fact]
+    public void ViewOverlay_SubscribesAndUnsubscribesHandsOffChanged()
+    {
+        var overlay = SourceText.Read("ViewOverlay.xaml.cs");
+        var ctor = SourceText.Body(overlay, "public ViewOverlay(ViewManager views)");
+        Assert.Contains("Settings.Current.HandsOffApps.Changed += CheckSoon;", ctor);
+        Assert.Contains("Settings.Current.HandsOffApps.Changed -= CheckSoon;", ctor);
+    }
 }

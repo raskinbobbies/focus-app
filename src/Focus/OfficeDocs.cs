@@ -79,85 +79,109 @@ public static class OfficeDocs
         return r ?? (null, null);
     }
 
-    /// Closes only the Excel workbook shown by hwnd when the Excel process has more than one workbook open,
-    /// so closing a visible tab doesn't quit Excel and close hidden workbooks in other views.
-    /// Returns true if COM handled the close (including when the user cancels a "Save changes?" prompt or
-    /// the prompt stays open past CallLimit), or false when CloseAsk should fall back to posting a window
-    /// close (only one workbook open, COM resolution failed, Excel hung before Close, or cooldown active).
-    public static async Task<bool> TryCloseWorkbookAsync(IntPtr hwnd)
+    /// Closes only the Excel window shown by hwnd when the Excel process has more than one real user workbook
+    /// open (ignoring add-ins and PERSONAL.XLS* macro workbooks), so closing a visible tab doesn't quit Excel
+    /// and close hidden workbooks in other views (Focus hides other views' windows with SW_HIDE, so app.Windows
+    /// Visible cannot be used).
+    /// Returns true whenever CloseRule must NOT fall back to posting a window close (COM closed the workbook/window,
+    /// user cancelled a Save prompt, authorization via mayStillClose was revoked, call timed out in any state, COM
+    /// threw mid-inspection, or Excel is on hang cooldown). Returns false only when COM positively determined
+    /// <= 1 real user workbook or could not attach to an Excel workbook window.
+    public static async Task<bool> TryCloseWorkbookAsync(IntPtr hwnd, Func<bool> mayStillClose)
     {
         Native.GetWindowThreadProcessId(hwnd, out var pid);
         lock (Gate)
-            if (!Hang.MayAsk(pid, Environment.TickCount64)) return false;
+            if (!Hang.MayAsk(pid, Environment.TickCount64))
+            {
+                Store.Log($"[office] close of {hwnd} (pid {pid}): Excel on hang cooldown; skipping window-close fallback");
+                return true;
+            }
         var com = Com;
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var started = 0;
-        var closeInvoked = 0;
+        var claim = new ExcelCloseClaim();
         _ = com.BeginInvoke(() =>
         {
-            Volatile.Write(ref started, 1);
-            try { tcs.SetResult(TryCloseWorkbookOnCom(hwnd, () => Volatile.Write(ref closeInvoked, 1))); }
+            if (!claim.TryStart()) { tcs.TrySetResult(true); return; }
+            try { tcs.TrySetResult(TryCloseWorkbookOnCom(hwnd, mayStillClose, claim)); }
             catch (Exception ex)
             {
                 Store.Log($"[office] close of {hwnd}: {ex.GetType().Name}: {ex.Message}");
-                tcs.SetResult(Volatile.Read(ref closeInvoked) == 1);
+                tcs.TrySetResult(true);
             }
         });
         try { return await tcs.Task.WaitAsync(CallLimit).ConfigureAwait(false); }
         catch (TimeoutException)
         {
-            var invoked = Volatile.Read(ref closeInvoked) == 1;
-            var hung = Volatile.Read(ref started) == 1 && !invoked;
+            var outcome = claim.TryTimeout();
+            var hung = outcome == ExcelTimeoutOutcome.RunningTimeout;
             Abandon(com);
             if (hung) lock (Gate) Hang.Hung(pid, Environment.TickCount64);
             Store.Log($"[office] close of {hwnd} (pid {pid}): no answer in {CallLimit.TotalSeconds:0} s, COM thread replaced"
-                + (invoked ? " (workbook Close already invoked; save prompt likely open)"
-                    : hung ? $", not asked again for {OfficeHangRule.CooldownMs / 1000} s"
-                    : " (queued behind another call)"));
-            return invoked;
+                + (outcome == ExcelTimeoutOutcome.ComClaimed ? " (workbook Close already invoked; save prompt likely open)"
+                    : hung ? $", not asked again for {OfficeHangRule.CooldownMs / 1000} s (skipping window-close fallback)"
+                    : " (queued behind another call; skipping window-close fallback)"));
+            return true;
         }
     }
 
-    static bool TryCloseWorkbookOnCom(IntPtr hwnd, Action onCloseInvoked)
+    static bool TryCloseWorkbookOnCom(IntPtr hwnd, Func<bool> mayStillClose, ExcelCloseClaim claim)
     {
+        if (!mayStillClose()) return true;
         if (!Native.IsWindow(hwnd)) return false;
         var pane = FindChild(hwnd, "EXCEL7");
         if (pane == IntPtr.Zero) return false;
         var iid = IID_IDispatch;
         if (AccessibleObjectFromWindow(pane, OBJID_NATIVEOM, ref iid, out var win) != 0 || win == null) return false;
-        object? wbObj = null, appObj = null, booksObj = null;
+        object? appObj = null, workbooksObj = null;
         try
         {
             dynamic w = win;
-            wbObj = w.Parent; // Excel's Window.Parent is its Workbook
-            if (wbObj == null) return false;
-            dynamic wb = wbObj;
-            appObj = wb.Application;
+            appObj = w.Application;
             if (appObj == null) return false;
             dynamic app = appObj;
-            booksObj = app.Workbooks;
-            if (booksObj == null) return false;
-            dynamic books = booksObj;
-            int count = (int)books.Count;
-            if (count <= 1) return false;
-            onCloseInvoked();
+            workbooksObj = app.Workbooks;
+            if (workbooksObj == null) return false;
+            dynamic workbooks = workbooksObj;
+            int total = (int)workbooks.Count;
+            int realCount = 0;
+            for (var i = 1; i <= total; i++)
+            {
+                object? itemObj = null;
+                try
+                {
+                    itemObj = workbooks.Item(i);
+                    if (itemObj == null) continue;
+                    dynamic wb = itemObj;
+                    var isAddin = (bool)wb.IsAddin;
+                    var name = (string?)wb.Name;
+                    if (!CloseRule.IsRealExcelWorkbook(isAddin, name)) continue;
+                    realCount++;
+                    if (realCount > 1) break;
+                }
+                finally
+                {
+                    if (itemObj != null) OutlookCom.FinalRelease(itemObj);
+                }
+            }
+            if (realCount <= 1) return false;
+            if (!mayStillClose()) return true;
+            if (!claim.TryClaimComClose()) return true;
             try
             {
-                wb.Close();
+                w.Close();
             }
             catch (COMException ex)
             {
                 // User cancelled Save prompt (e.g. RPC_E_CALL_REJECTED / 0x800A03EC):
-                // workbook close was already requested, so do not fall back to posting a window close.
+                // window close was already requested, so do not fall back to posting a window close.
                 Store.Log($"[office] close of {hwnd}: COMException (0x{ex.HResult:X8}): {ex.Message}");
             }
             return true;
         }
         finally
         {
-            OutlookCom.FinalRelease(booksObj);
+            OutlookCom.FinalRelease(workbooksObj);
             OutlookCom.FinalRelease(appObj);
-            OutlookCom.FinalRelease(wbObj);
             OutlookCom.FinalRelease(win);
         }
     }

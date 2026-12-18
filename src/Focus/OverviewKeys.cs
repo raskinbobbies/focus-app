@@ -59,8 +59,8 @@ public static class OverviewKeys
     /// pane is 9b), or null: empty space, back to the view it was opened from.
     public static string? PickedView(OvLand? land) => land?.ViewId;
 
-    /// A view can only be closed when at least two views exist (the last view stays open).
-    public static bool CanCloseView(int totalViews) => totalViews >= 2;
+    /// A view can be closed whenever at least one view exists (closing the last view opens the empty state).
+    public static bool CanCloseView(int totalViews) => totalViews >= 1;
 
     /// Inputs that determine the overview's drawn layout, used to skip redundant redraws.
     public readonly record struct OvDrawKey(double Width, double Height, double DpiX, double DpiY, string Filter, int Version);

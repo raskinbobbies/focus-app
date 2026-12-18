@@ -234,7 +234,7 @@ public sealed partial class ViewManager
     /// Windows a view shows as its active tab stay in their view window.
     public void ShowAll()
     {
-        if (Quitting) return;
+        if (Quitting || Views.Count == 0) return;
         SetShowingAll(true);
         var shown = new List<IntPtr>();
         foreach (var t in Views.SelectMany(v => v.Tabs).OfType<WindowTab>())

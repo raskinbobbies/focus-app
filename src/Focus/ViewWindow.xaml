@@ -137,7 +137,7 @@
                         ContextMenuOpening="Pill_ContextMenuOpening" PreviewGotKeyboardFocus="Pill_PreviewGotKeyboardFocus"
                         LostKeyboardFocus="Pill_LostKeyboardFocus" KeyboardNavigation.TabIndex="1"
                         FocusVisualStyle="{x:Null}"
-                        AutomationProperties.Name="{Binding Name, StringFormat='View: {0}'}"
+                        AutomationProperties.Name="{Binding Name, StringFormat='View: {0}', FallbackValue='No views'}"
                         AutomationProperties.HelpText="Opens the view menu. Turn the mouse wheel over it to switch views. F2 renames; Shift+F10 to rename, colour, split, park, or close."
                         ToolTip="Switch view · scroll to step · right-click to rename, colour, split, park, or close">
                     <Button.ContextMenu>
@@ -166,7 +166,7 @@
                         </Grid.ColumnDefinitions>
                         <Ellipse x:Name="PillDot" Grid.Column="0" Width="10" Height="10" Margin="0,0,8,0"
                                  Fill="{Binding Colour}" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="PillName" Grid.Column="1" Text="{Binding Name}" Margin="0,0,6,0" FontWeight="SemiBold"
+                        <TextBlock x:Name="PillName" Grid.Column="1" Text="{Binding Name, FallbackValue='No views'}" Margin="0,0,6,0" FontWeight="SemiBold"
                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                         <!-- Show all windows (quick switcher, key 0): no view is focused until one is picked. -->
                         <TextBlock x:Name="PillStepOut" Grid.Column="1" Text="Not focused" Margin="0,0,6,0" FontWeight="SemiBold"
@@ -248,10 +248,11 @@
             <StackPanel x:Name="EmailStrip" DockPanel.Dock="Right" Orientation="Horizontal"
                         VerticalAlignment="Center" Margin="2,0,4,0" Visibility="Collapsed">
                 <Border Width="1" Height="16" Background="{DynamicResource Stroke}" Margin="4,0,6,0" VerticalAlignment="Center"/>
-                <ListBox x:Name="EmailTabs" Background="Transparent" Foreground="{DynamicResource Fg}" BorderThickness="0" Padding="0"
+                <ListBox x:Name="EmailTabs" MaxWidth="180" Background="Transparent" Foreground="{DynamicResource Fg}" BorderThickness="0" Padding="0"
                          AutomationProperties.Name="Email tabs" KeyboardNavigation.TabIndex="4"
                          ItemTemplate="{StaticResource EmailTabTemplate}" ItemContainerStyle="{StaticResource EmailTabItemStyle}"
                          IsSynchronizedWithCurrentItem="False"
+                         ScrollViewer.CanContentScroll="False"
                          ScrollViewer.VerticalScrollBarVisibility="Disabled"
                          ScrollViewer.HorizontalScrollBarVisibility="Hidden">
                     <ListBox.ItemsPanel>

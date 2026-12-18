@@ -529,6 +529,8 @@ public static class Store
         LastQuitAt = s?.QuitAt;
         // Null entries and a missing name or Urls (JSON of an odd shape) are tolerated, not thrown on.
         var views = s?.Workspaces?.OfType<SavedWorkspace>().ToList() ?? [];
+        if (s is { Workspaces: not null } && views.Count == 0)
+            return ([], null, s.MainPlacement?.Validated());
         if (s != null && views.Count > 0)
         {
             var list = views.Select(w =>

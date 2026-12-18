@@ -95,7 +95,7 @@ public sealed partial class ViewManager
             if (!open.Leaving) open.Close();
             return;
         }
-        if (Quitting) return;
+        if (Quitting || Views.Count == 0) return;
         var fg = Native.GetForegroundWindow();
         var pid = fg == IntPtr.Zero ? 0u : Native.GetPid(fg);
         var own = pid == (uint)Environment.ProcessId;

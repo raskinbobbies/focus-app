@@ -25,6 +25,7 @@ public partial class ViewWindow
         EmailTabs.PreviewMouseRightButtonDown += EmailTabs_PreviewMouseRightButtonDown;
         EmailTabs.MouseRightButtonUp += EmailTabs_MouseRightButtonUp;
         EmailTabs.PreviewKeyDown += EmailTabs_PreviewKeyDown;
+        EmailTabs.PreviewMouseWheel += EmailTabs_PreviewMouseWheel;
         Closed += (_, _) => WatchEmailTabs(null);
     }
 
@@ -55,7 +56,11 @@ public partial class ViewWindow
     void SyncEmailSelection()
     {
         _syncingEmailSelection = true;
-        try { EmailTabs.SelectedItem = _active is { IsEmail: true } a && _emailTabs.Contains(a) ? a : null; }
+        try
+        {
+            EmailTabs.SelectedItem = _active is { IsEmail: true } a && _emailTabs.Contains(a) ? a : null;
+            if (EmailTabs.SelectedItem is { } sel) EmailTabs.ScrollIntoView(sel);
+        }
         finally { _syncingEmailSelection = false; }
     }
 
@@ -135,6 +140,22 @@ public partial class ViewWindow
             e.Handled = true;
             if (!e.IsRepeat) ClickEmailTab(tab);
         }
+    }
+
+    void EmailTabs_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (FindEmailScrollViewer(EmailTabs) is not { } sv) return;
+        const double itemStep = 32; // EmailTabItemStyle Width (30) + right margin (2)
+        sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta / 120.0 * itemStep);
+        e.Handled = true;
+    }
+
+    static ScrollViewer? FindEmailScrollViewer(DependencyObject d)
+    {
+        if (d is ScrollViewer sv) return sv;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+            if (FindEmailScrollViewer(VisualTreeHelper.GetChild(d, i)) is { } found) return found;
+        return null;
     }
 
     static ListBoxItem? EmailTabItem(object? src)

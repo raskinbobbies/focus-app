@@ -281,9 +281,13 @@ public sealed partial class ViewManager
         WindowGuard.Notice = text => Application.Current?.Dispatcher.BeginInvoke(() => Tell(text));
         var (list, active, main, fromFile) = Store.Load();
         MainPlacement = main;
-        foreach (var ws in list) Views.Add(ws);
-        // Only when the views really came from the file: defaults would wipe every view's settings.
-        if (fromFile) Settings.Current.ForgetViewsExcept(Views.Select(w => w.Id));
+        // Only load views that were actually saved in workspaces.json: a fresh start or a 0-view save
+        // opens cleanly to the "No views yet" empty state without auto-creating a default view.
+        if (fromFile)
+        {
+            foreach (var ws in list) Views.Add(ws);
+            Settings.Current.ForgetViewsExcept(Views.Select(w => w.Id));
+        }
         StartOutlook(); // after the views are loaded: each one gets its category
         if (Settings.Current.Unread) RetrySettingsRead();
 
@@ -337,10 +341,16 @@ public sealed partial class ViewManager
     bool _startWindowsPending;
 
     /// Every popped-out view that was open at quit, then the main window on the last-used view it hosts
-    /// (last, so it's in front).
+    /// (last, so it's in front). With no views at all, opens the main window in its "No views yet" empty state.
     void OpenStartWindows()
     {
         _startWindowsPending = false;
+        if (Views.Count == 0)
+        {
+            OpenEmptyMain();
+            Application.Current.Dispatcher.BeginInvoke(() => OfferHiddenAdminOrphans(), DispatcherPriority.Background);
+            return;
+        }
         var active = _lastFocused;
         // A parked view stays asleep (Decision 17): its tabs reopen only when it is opened.
         foreach (var ws in Views.Where(w => w.PoppedOut && w.IsOpen && !w.Parked).ToList()) Open(ws);
@@ -349,6 +359,17 @@ public sealed partial class ViewManager
         else if (_popped.Count == 0 && Views.Count > 0) Open(Views.FirstOrDefault(w => !w.Parked) ?? active ?? Views[0]); // every view popped out and closed: show one
         // App windows still open from before go back into their views, once the view windows have loaded.
         Application.Current.Dispatcher.BeginInvoke(() => { AdoptOpenWindows(); OfferHiddenAdminOrphans(); }, DispatcherPriority.Background);
+    }
+
+    /// Show the shared main window unbound in its "No views yet" empty state, creating it if needed.
+    ViewWindow? OpenEmptyMain()
+    {
+        if (Quitting) return null;
+        _startWindowsPending = false;
+        var w = _main ??= new ViewWindow(this, null, shared: true);
+        if (w.View != null) w.Unbind();
+        w.ShowView(place: false);
+        return w;
     }
 
     /// True once Quit (or a logoff) has given the windows back: view windows may really close.
@@ -630,10 +651,12 @@ public sealed partial class ViewManager
         }
     }
 
-    /// Tray click or a second launch: show the last-used view, opening its window if it's closed.
+    /// Tray click or a second launch: show the last-used view, opening its window if it's closed,
+    /// or open the main window in its "No views yet" empty state when there are no views.
     public void ShowLast()
     {
-        if (Quitting || Views.Count == 0) return;
+        if (Quitting) return;
+        if (Views.Count == 0) { OpenEmptyMain(); return; }
         var ws = _lastFocused is { Parked: false } && Views.Contains(_lastFocused) ? _lastFocused
             : Views.FirstOrDefault(v => v.IsOpen && !v.Parked) ?? Views.FirstOrDefault(v => !v.Parked) ?? Views[0];
         Open(ws);
@@ -1001,6 +1024,7 @@ public sealed partial class ViewManager
         }
         if (adminLeft.Count > 0) Tell($"Drag {string.Join(", ", adminLeft.Distinct())} onto the strip to add it back.");
         ApplyTaskPipe();
+        SyncOverlay();
     }
 
     // ───────────── Attached windows ─────────────
@@ -1264,23 +1288,25 @@ public sealed partial class ViewManager
         CloseWithUndo(ws, web, $"“{ws.Name}” closed — it had no tabs left.");
     }
 
-    /// Close view (the ✕ in the view menu, or right-click → Close view), without asking (Decision 11):
+    /// Close view (the ✕ in the view menu, Overview, or right-click → Close view), without asking (Decision 11):
     /// app windows go back to the desktop, web tabs close, and Undo brings it back with all its web tabs.
+    /// Closing the last view leaves the main window visible in its "No views yet" empty state.
     public void CloseViewNow(Workspace ws)
     {
-        if (Quitting || !Views.Contains(ws) || Views.Count < 2) return;
+        if (Quitting || !Views.Contains(ws) || Views.Count < 1) return;
         // Before the tabs close: its pages and closed workbooks and emails, in tab order. App windows given
         // back stay on the desktop (Decision 11), so open ones aren't kept.
         var tabs = ws.Tabs.Where(t => t is WebTab or ClosedTab).Select(SavedTab.From).OfType<SavedTab>().ToList();
         CloseWithUndo(ws, tabs, $"“{ws.Name}” closed.");
     }
 
-    /// Close view and windows: politely ask every open app window in ws to close (through CloseWindow / RedX /
-    /// CloseAsk so apps prompt to save unsaved work and Hands off / Excel single-workbook rules still apply),
-    /// then close the view only if none remain open.
+    /// Close view and windows: bring ws on screen, then politely ask each open app window in ws to close
+    /// sequentially (through CloseWindow / RedX / CloseAsk so apps prompt to save unsaved work and Hands off /
+    /// Excel single-workbook rules still apply), waiting up to PerWindowWaitMs per window. If a window stays
+    /// open (e.g. Save prompt), stop immediately so the user can respond; close the view only once none remain.
     public async Task CloseViewAndWindowsAsync(Workspace ws)
     {
-        if (!CloseViewWindowsRule.CanRun(Quitting, WindowGuard.Releasing, Views.Contains(ws), Views.Count)) return;
+        if (ws.Parked || !CloseViewWindowsRule.CanRun(Quitting, WindowGuard.Releasing, Views.Contains(ws), Views.Count, ws.Parked)) return;
         if (!_closingWithWindows.Add(ws)) return;
         try
         {
@@ -1290,26 +1316,54 @@ public sealed partial class ViewManager
                 CloseViewNow(ws);
                 return;
             }
-            Store.Log($"close view and windows \"{ws.Name}\": asking {windows.Count} window(s) to close");
+            bool IsActiveVisibleOnHost() => IsShowing(ws) && HostWindowOf(ws) is IViewHost { IsShown: true };
+            if (!IsActiveVisibleOnHost())
+                Open(ws, "close view and windows");
+            Store.Log($"close view and windows \"{ws.Name}\": asking {windows.Count} window(s) to close sequentially");
+            var stalled = false;
+            var stopped = false;
             foreach (var w in windows)
             {
-                if (!CloseViewWindowsRule.CanRun(Quitting, WindowGuard.Releasing, Views.Contains(ws), Views.Count)) break;
+                if (!CloseViewWindowsRule.ShouldContinue(Quitting, WindowGuard.Releasing, Views.Contains(ws), Views.Count, ws.Parked, IsActiveVisibleOnHost()))
+                {
+                    stopped = true;
+                    Store.Log($"close view and windows \"{ws.Name}\": stopped (view no longer active and visible on its host)");
+                    break;
+                }
                 if (!ws.Tabs.Contains(w) || w.Released) continue;
                 CloseWindow(w, () => HostWindowOf(ws)?.SelectWindowForClose(w));
-            }
-            var waited = 0;
-            while (waited < CloseViewWindowsRule.MaxWaitMs
-                && CloseViewWindowsRule.CanRun(Quitting, WindowGuard.Releasing, Views.Contains(ws), Views.Count)
-                && ws.Tabs.Any(t => t is WindowTab { CanCloseWindow: true, Released: false }))
-            {
-                await Task.Delay(CloseViewWindowsRule.PollIntervalMs);
-                waited += CloseViewWindowsRule.PollIntervalMs;
+                var waited = 0;
+                while (waited < CloseViewWindowsRule.PerWindowWaitMs
+                    && CloseViewWindowsRule.ShouldContinue(Quitting, WindowGuard.Releasing, Views.Contains(ws), Views.Count, ws.Parked, IsActiveVisibleOnHost())
+                    && ws.Tabs.Contains(w) && !w.Released)
+                {
+                    await Task.Delay(CloseViewWindowsRule.PollIntervalMs);
+                    waited += CloseViewWindowsRule.PollIntervalMs;
+                }
+                if (!CloseViewWindowsRule.ShouldContinue(Quitting, WindowGuard.Releasing, Views.Contains(ws), Views.Count, ws.Parked, IsActiveVisibleOnHost()))
+                {
+                    stopped = true;
+                    Store.Log($"close view and windows \"{ws.Name}\": stopped (view no longer active and visible on its host)");
+                    break;
+                }
+                if (ws.Tabs.Contains(w) && !w.Released)
+                {
+                    stalled = true;
+                    Store.Log($"close view and windows \"{ws.Name}\": stopped on [{w.Process}] \"{w.Title}\" (still open after {waited} ms)");
+                    break;
+                }
             }
             var remaining = ws.Tabs.Count(t => t is WindowTab { CanCloseWindow: true, Released: false });
-            if (CloseViewWindowsRule.ShouldFinishCloseView(Quitting, WindowGuard.Releasing, Views.Contains(ws), Views.Count, remaining))
+            if (!stalled && !stopped
+                && CloseViewWindowsRule.ShouldFinishCloseView(Quitting, WindowGuard.Releasing, Views.Contains(ws), Views.Count, remaining, ws.Parked)
+                && IsActiveVisibleOnHost())
                 CloseViewNow(ws);
             else if (Views.Contains(ws) && remaining > 0)
+            {
                 Store.Log($"close view and windows \"{ws.Name}\": kept view open ({remaining} window(s) still open)");
+                if (!stopped && CloseViewWindowsRule.CanRun(Quitting, WindowGuard.Releasing, Views.Contains(ws), Views.Count, ws.Parked))
+                    HostWindowOf(ws)?.ShowToast(CloseViewWindowsRule.StayedOpenToast(ws.Name));
+            }
         }
         catch (Exception ex) { Store.Log($"close view and windows \"{ws.Name}\": {ex}"); }
         finally { _closingWithWindows.Remove(ws); }
@@ -1367,18 +1421,31 @@ public sealed partial class ViewManager
             return;
         }
         bool Other(Workspace v) => v != ws && Views.Contains(v);
-        // The main window switches to another view it hosts; with every other view popped out it has
-        // none, so it hides (Open of a docked view, a new view or Undo shows it again).
+        var hasOther = Views.Any(Other);
+        // The main window switches to another view it hosts; when other views exist and are all popped out
+        // it hides (Open of a docked view, a new view or Undo shows it again). When closing the last view
+        // (no other views remain), keep the main window visible and unbound in its "No views yet" empty state.
         var nextShared = NextShared(ws);
         if (onScreen && w!.Shared)
         {
             if (nextShared != null) w.SwitchTo(nextShared);
-            else { KeepToast(w); w.Unbind(); w.HideView(); }
+            else if (hasOther) { KeepToast(w); w.Unbind(); w.HideView(); }
+            else w.Unbind();
         }
-        var next = _recent.FirstOrDefault(v => Other(v) && !v.Parked) ?? _recent.FirstOrDefault(Other) ?? Views.First(Other);
-        var host = shown ? Open(w!.Shared && nextShared != null ? nextShared : next)
-            : _recent.Where(Other).Select(HostWindowOf).FirstOrDefault(v => v is { IsVisible: true })
-              ?? AllWindows.FirstOrDefault(v => v.IsVisible && v.View != ws);
+        var next = _recent.FirstOrDefault(v => Other(v) && !v.Parked) ?? _recent.FirstOrDefault(Other) ?? Views.FirstOrDefault(Other);
+        ViewWindow? host;
+        if (next != null)
+        {
+            host = shown ? Open(w!.Shared && nextShared != null ? nextShared : next)
+                : _recent.Where(Other).Select(HostWindowOf).FirstOrDefault(v => v is { IsVisible: true })
+                  ?? AllWindows.FirstOrDefault(v => v.IsVisible && v.View != ws);
+        }
+        else
+        {
+            host = shown
+                ? (w is { Shared: true } ? w : OpenEmptyMain())
+                : (_main is { IsVisible: true } ? _main : null);
+        }
         if (w != null && !w.Shared) DeletePopped(ws, w);
         else { ws.Tabs.Clear(); ForgetView(ws); Save(); } // its tabs are gone (or it never had a window this run)
         if (host != null) host.ShowToast(text, "Undo", () => Restore(closed));
@@ -1414,6 +1481,7 @@ public sealed partial class ViewManager
         if (c.EmailPanel != null || c.SidebarExpanded != null) Settings.Current.Save();
         Views.Insert(Math.Min(c.Index, Views.Count), ws);
         if (ws.PoppedOut && !ws.IsOpen) { Save(); return; } // back in the tray and menu only
+        if (ws.PoppedOut && _main is { IsVisible: true, View: null }) _main.HideView();
         Open(ws); // in front: the main window switches to it, or its own window opens; saves
     }
 

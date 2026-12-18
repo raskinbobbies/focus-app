@@ -32,10 +32,10 @@ public class OverviewCloseViewTests
 
     [Theory]
     [InlineData(0, false)]
-    [InlineData(1, false)]
+    [InlineData(1, true)]
     [InlineData(2, true)]
     [InlineData(5, true)]
-    public void CanCloseView_requires_at_least_two_views(int totalViews, bool expected) =>
+    public void CanCloseView_allows_closing_whenever_at_least_one_view_exists(int totalViews, bool expected) =>
         Assert.Equal(expected, OverviewKeys.CanCloseView(totalViews));
 
     [Fact]
@@ -55,7 +55,7 @@ public class OverviewCloseViewTests
         Assert.Contains("Put(Header(view), labelRect);", draw);
 
         var header = Body(code, "FrameworkElement Header(Workspace view)");
-        Assert.Contains("if (_close == null || !OverviewKeys.CanCloseView(_all.Count)) return name;", header);
+        Assert.Contains("if (_close == null || _all.Count < 1) return name;", header);
         Assert.Contains("ToolTip = \"Close view\"", header);
         Assert.Contains("Focusable = false", header);
         Assert.Contains("close.SetResourceReference(StyleProperty, \"TabCloseBtn\");", header);
@@ -73,11 +73,15 @@ public class OverviewCloseViewTests
         Assert.Contains("Deactivated += (_, _) => { if (!_closed && !_leaving && !_closingView) { _landed = null; Close(); } };", code);
 
         var closeView = Body(code, "void CloseView(Workspace view)");
-        Assert.StartsWith("if (_closed || _leaving || _close == null || !OverviewKeys.CanCloseView(_all.Count)) return;", closeView.Trim());
+        Assert.StartsWith("if (_closed || _leaving || _close == null || _all.Count < 1) return;", closeView.Trim());
         Assert.Contains("_closingView = true;", closeView);
         Assert.Contains("try { _close(view); }", closeView);
         Assert.Contains("finally { _closingView = false; }", closeView);
+        Assert.Contains("if (!_closed && !_leaving && _all.Count == 0) { Close(); return; }", closeView);
         Assert.Contains("if (!_closed && !_leaving && _host.IsVisible && !IsActive) Activate();", closeView);
         Assert.DoesNotContain("Land(", closeView);
+
+        var onViews = Body(code, "void OnViews(");
+        Assert.Contains("if (_all.Count == 0 && !_leaving) { Close(); return; }", onViews);
     }
 }

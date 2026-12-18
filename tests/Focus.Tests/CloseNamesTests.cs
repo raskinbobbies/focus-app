@@ -68,6 +68,10 @@ public class CloseNamesTests
             "list.RemoveIfUnchanged(exe, version)", "list.Changed += stale;", "ShowToast(CloseNames.HandsOffToast(exe), \"Undo\", undo)");
         Assert.DoesNotContain("HandsOffApps.Remove(exe)", body);
         Assert.Contains("HideToast(undo)", body);
+        Assert.Contains("list.Changed -= stale;", body);
+        Assert.Contains("ToastBar.Changed -= onToastChanged;", body);
+        Assert.Contains("ToastBar.Changed += onToastChanged;", body);
+        Assert.Contains("DetachHandsOffToast();", SourceText.Body(menu, "protected override void OnClosed("));
         Assert.Equal("Notepad.exe is now Hands off, so Focus never touches it.", CloseNames.HandsOffToast("Notepad.exe"));
     }
 

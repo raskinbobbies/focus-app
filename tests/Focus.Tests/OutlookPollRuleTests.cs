@@ -54,4 +54,15 @@ public class OutlookPollRuleTests
         Assert.False(HurryWhileStarting(starting: false, pid: 42, hurriedPid: 0));
         Assert.False(HurryWhileStarting(starting: true, pid: 0, hurriedPid: 0));
     }
+
+    [Fact]
+    public void OutlookService_NeverLogsRawEmailSubject()
+    {
+        var svc = SourceText.Read("Outlook/OutlookService.cs");
+        var pollShown = SourceText.Body(svc, "void PollShown()");
+        Assert.DoesNotContain("Subject", pollShown);
+        foreach (var line in svc.Split('\n'))
+            if (line.Contains("Store.Log(", StringComparison.Ordinal))
+                Assert.DoesNotContain("Subject", line);
+    }
 }

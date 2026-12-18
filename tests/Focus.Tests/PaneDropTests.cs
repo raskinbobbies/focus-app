@@ -214,8 +214,8 @@ public class PaneDropTests
         Assert.Contains("if (_paneSpot is not { } spot || _ws is not { } ws) return false;", Body(pane, "bool DropOnPane("));
         Assert.Contains("if (_strips.Count == 0 || ShownLayout() is not Split layout) return false;", Body(pane, "bool PaneMoveItems("));
         var code = Read("ViewWindow.xaml.cs");
-        Assert.Contains("_strips.Count > 0 && ShownLayout() is Split split\n        ? SplitTree.Panes(split)", code);
-        Assert.Contains(": Bars.SelectMany(b => b.Shown);", code);
+        Assert.Contains("_strips.Count > 0 && ShownLayout() is Split split\n            ? SplitTree.Panes(split)", code);
+        Assert.Contains(": Bars.SelectMany(b => b.Shown))", code);
         Assert.Contains("Ordered().Where(t => _strips.Count > 0 || t.Area != TabArea.Left || !ws.CollapsedGroups.Contains(t.Group))", Body(code, "void Pick("));
         Assert.Contains("if (!PaneMoveItems(split, ws, tabs))", Body(code, "void TabMenu("));
         Assert.Contains("bar.DragHost = this;", Body(Read("ViewWindow.PaneStrips.cs"), "PaneStrip NewStrip("));

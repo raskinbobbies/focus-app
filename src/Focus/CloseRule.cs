@@ -6,7 +6,7 @@ public enum CloseEnd { Ready, Asked, GivenBack, NotInView, NoPid, OtherPid, List
 
 /// What CloseRule may read. GivenBack: WindowTab.GivenBack (Released too). InView: its view still has the tab.
 /// SavedPid, SavedStart: from when it was attached. Pid: the handle's, 0 if it has none. Look: HandsOff.LookPid.
-/// Start: Native.GetProcessStartTime, 0 if it can't be read. It skips listed apps, but not unknown names.
+/// Start: Native.GetProcessStartTime, 0 if it can't be read. It skips both listed apps and unknown names (HandsOff.PidOrUnknown, fail-closed).
 public sealed record CloseReads(Func<bool> GivenBack, Func<bool> InView, uint SavedPid, long SavedStart,
     Func<uint> Pid, Func<uint, uint, long, ZSeen?> Look, Func<uint, long> Start);
 
@@ -14,10 +14,60 @@ public sealed record CloseReads(Func<bool> GivenBack, Func<bool> InView, uint Sa
 public sealed record CloseTarget(IntPtr Hwnd, uint Pid, long Start, Func<bool> GivenBack, string Process = "");
 
 /// The calls the checks and the close use. Look and Start: as in CloseReads. Post asks a window to close.
-/// CloseExcel: tries to close a single Excel workbook via COM so hidden workbooks in other views stay open;
-/// returns true when handled, false to fall back to Post.
+/// CloseExcel: tries to close a single Excel window via COM so hidden workbooks in other views stay open;
+/// takes a revalidation callback (mayStillClose) and returns true when handled/aborted, false to fall back to Post.
 public sealed record CloseCalls(Func<IntPtr, uint> Pid, Func<uint, uint, long, ZSeen?> Look, Func<uint, long> Start, Action<IntPtr> Post,
-    Func<IntPtr, Task<bool>>? CloseExcel = null);
+    Func<IntPtr, Func<bool>, Task<bool>>? CloseExcel = null);
+
+/// Outcome of ExcelCloseClaim.TryTimeout().
+public enum ExcelTimeoutOutcome { QueuedTimeout, RunningTimeout, ComClaimed }
+
+/// Single-int atomic close ownership between an Excel COM worker and its timeout handler:
+/// 0 = Queued, 1 = Running, 2 = ComClaimed, 3 = TimedOut.
+public sealed class ExcelCloseClaim
+{
+    public const int Queued = 0, Running = 1, ComClaimed = 2, TimedOut = 3;
+    int _state = Queued;
+
+    public int State => Volatile.Read(ref _state);
+    public bool ComOwned => Volatile.Read(ref _state) == ComClaimed;
+
+    /// Transitions Queued (0) -> Running (1). Returns false if already TimedOut (3) or otherwise advanced.
+    public bool TryStart() => Interlocked.CompareExchange(ref _state, Running, Queued) == Queued;
+
+    /// Transitions Running (1) -> ComClaimed (2). Returns false if already TimedOut (3) or not Running.
+    public bool TryClaimComClose() => Interlocked.CompareExchange(ref _state, ComClaimed, Running) == Running;
+
+    /// Atomically resolves timeout ownership:
+    /// - Queued (0) -> TimedOut (3): QueuedTimeout (callback never started; not hung, no window-close fallback).
+    /// - Running (1) -> TimedOut (3): RunningTimeout (callback hung while running; mark app hung, no window-close fallback).
+    /// - ComClaimed (2): ComClaimed (COM already invoked Close(); save prompt likely open, no window-close fallback).
+    public ExcelTimeoutOutcome TryTimeout()
+    {
+        while (true)
+        {
+            var cur = Volatile.Read(ref _state);
+            if (cur == Queued)
+            {
+                if (Interlocked.CompareExchange(ref _state, TimedOut, Queued) == Queued)
+                    return ExcelTimeoutOutcome.QueuedTimeout;
+            }
+            else if (cur == Running)
+            {
+                if (Interlocked.CompareExchange(ref _state, TimedOut, Running) == Running)
+                    return ExcelTimeoutOutcome.RunningTimeout;
+            }
+            else if (cur == ComClaimed)
+            {
+                return ExcelTimeoutOutcome.ComClaimed;
+            }
+            else
+            {
+                return ExcelTimeoutOutcome.QueuedTimeout;
+            }
+        }
+    }
+}
 
 /// A close that was refused. App: the name saved with the tab. AppListed: that name is on the Hands off list.
 public readonly record struct RefusedClose(string App, CloseEnd End, bool AppListed);
@@ -29,14 +79,18 @@ public static class CloseRule
     public static bool IsExcel(string? process) =>
         process != null && process.Equals("EXCEL", StringComparison.OrdinalIgnoreCase);
 
+    /// Whether an Excel workbook counts as a real user workbook (not an add-in and not PERSONAL.XLS*).
+    public static bool IsRealExcelWorkbook(bool isAddin, string? name) =>
+        !isAddin && (name == null || !name.StartsWith("PERSONAL.XLS", StringComparison.OrdinalIgnoreCase));
+
     /// The window that's checked is the one that's asked.
     public static CloseEnd Run(CloseTarget t, Func<bool> inView, Action mark, CloseCalls c)
     {
         var reads = Reads(t, inView, c);
-        return Run(reads, mark, () => Ask(t, reads, c));
+        return Run(reads, mark, () => Ask(t, reads, mark, c));
     }
 
-    static void Ask(CloseTarget t, CloseReads reads, CloseCalls c)
+    static void Ask(CloseTarget t, CloseReads reads, Action mark, CloseCalls c)
     {
         if (!IsExcel(t.Process) || c.CloseExcel is not { } closeExcel)
         {
@@ -44,7 +98,7 @@ public static class CloseRule
             return;
         }
         Task<bool> task;
-        try { task = closeExcel(t.Hwnd); }
+        try { task = closeExcel(t.Hwnd, () => Check(reads) == CloseEnd.Ready); }
         catch (Exception) { c.Post(t.Hwnd); return; }
         if (task.IsCompleted)
         {
@@ -57,7 +111,10 @@ public static class CloseRule
         _ = task.ContinueWith(done =>
         {
             if ((!done.IsCompletedSuccessfully || !done.Result) && Check(reads) == CloseEnd.Ready)
+            {
+                mark();
                 c.Post(t.Hwnd);
+            }
         }, CancellationToken.None, TaskContinuationOptions.None, scheduler);
     }
 

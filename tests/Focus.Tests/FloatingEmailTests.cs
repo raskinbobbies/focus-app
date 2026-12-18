@@ -131,6 +131,8 @@ public class FloatingEmailTests
 
         var emailStrip = SourceText.Read("ViewWindow.EmailStrip.cs");
         Assert.Contains("EmailTabs.ItemsSource = _emailTabs;", emailStrip);
+        Assert.Contains("EmailTabs.PreviewMouseWheel += EmailTabs_PreviewMouseWheel;", emailStrip);
+        Assert.Contains("ScrollToHorizontalOffset", emailStrip);
         Assert.Contains("Closed += (_, _) => WatchEmailTabs(null);", emailStrip);
         Assert.Contains("if (_emailWatched != null) _emailWatched.Tabs.CollectionChanged -= EmailTabsCollectionChanged;", emailStrip);
         Assert.Contains("if (ws != null) ws.Tabs.CollectionChanged += EmailTabsCollectionChanged;", emailStrip);
@@ -147,12 +149,15 @@ public class FloatingEmailTests
         Assert.Contains("WatchEmailTabs(null);", SourceText.Body(vw, "public void Unbind("));
         Assert.Contains("if (t.IsEmail) Activate(t);", SourceText.Body(vw, "void Select("));
         Assert.Contains("SyncEmailSelection();", SourceText.Body(vw, "void Activate("));
+        // Ctrl+Tab reaches docked (!PoppedOut) email tabs via Ordered().
+        Assert.Contains(".Concat(_emailTabs.Where(t => !IsPopped(t)))", vw);
 
         var xaml = SourceText.Read("ViewWindow.xaml");
         Assert.Contains("x:Key=\"EmailTabTemplate\"", xaml);
         Assert.Contains("x:Key=\"EmailTabItemStyle\"", xaml);
         Assert.Contains("x:Name=\"EmailStrip\"", xaml);
         Assert.Contains("x:Name=\"EmailTabs\"", xaml);
+        Assert.Contains("x:Name=\"EmailTabs\" MaxWidth=\"180\"", xaml);
         Assert.Contains("Setter Property=\"ToolTip\" Value=\"{Binding Tip}\"", xaml);
         Assert.Contains("Setter Property=\"AutomationProperties.Name\" Value=\"{Binding Title}\"", xaml);
         // EmailTabTemplate is icon-only (no Title text block inside the compact tab).

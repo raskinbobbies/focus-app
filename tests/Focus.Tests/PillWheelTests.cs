@@ -215,6 +215,10 @@ public class PillWheelTests
         var ctor = SourceText.Body(window, "public ViewWindow(");
         Assert.Contains("ctx.PreviewMouseWheel += (_, we) => DismissMenuOnWheel(ctx, we);", ctor);
 
+        // TabMenu and ShowWindowPicker must NOT dismiss on mouse wheel so users can scroll them normally.
+        Assert.DoesNotContain("DismissMenuOnWheel", SourceText.Body(window, "void TabMenu("));
+        Assert.DoesNotContain("DismissMenuOnWheel", SourceText.Body(window, "void ShowWindowPicker("));
+
         var dismiss = SourceText.Body(window, "void DismissMenuOnWheel(");
         Assert.Contains("we.Handled = true;", dismiss);
         Assert.Contains("menu.IsOpen = false;", dismiss);

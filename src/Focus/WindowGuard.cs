@@ -281,13 +281,24 @@ public sealed class AttachedWindow
         HadTaskbarButton = fresh.HadTaskbarButton;
     }
 
-    /// Is this HWND still the same window (same process instance) we attached?
-    public bool StillSameWindow()
+    internal enum WindowIdentity { Different, Same, Unverifiable }
+
+    /// Same: live window, same PID, and matching process start time.
+    /// Unverifiable: live window with the same PID, but StartTimeToUndo returned 0 while ProcessStart != 0
+    /// (e.g. OpenProcess transiently failed or was denied) — cannot prove identity or that it's gone.
+    /// Different: window is gone, PID differs, or start time differs.
+    internal WindowIdentity CheckIdentity()
     {
         var h = new IntPtr(Hwnd);
         // Ungated: a window held before its app went on the Hands off list must still be given back (Decision 18).
-        return Native.IsWindow(h) && Native.GetPid(h) == Pid && Native.StartTimeToUndo(Pid) == ProcessStart;
+        if (!Native.IsWindow(h) || Native.GetPid(h) != Pid) return WindowIdentity.Different;
+        var start = Native.StartTimeToUndo(Pid);
+        if (start == ProcessStart) return WindowIdentity.Same;
+        return start == 0 && ProcessStart != 0 ? WindowIdentity.Unverifiable : WindowIdentity.Different;
     }
+
+    /// Is this HWND still the same window (same process instance) we attached?
+    public bool StillSameWindow() => CheckIdentity() == WindowIdentity.Same;
 
     /// Give the window back: original owner, original placement (minimized/maximized included), visible.
     /// Only Win32 calls, none of which wait on a hung app, so this is safe on any thread, even mid-crash.
@@ -1203,7 +1214,9 @@ public static class WindowGuard
             var stray = new List<IntPtr>();
             Native.EnumWindows((h, _) =>
             {
-                if (Native.GetPid(h) != OurPid && !known.Contains(h.ToInt64()) && Ours(h)) stray.Add(h);
+                var pid = Native.GetPid(h);
+                if (pid == OurPid || HandsOff.Pid(pid) || known.Contains(h.ToInt64())) return true;
+                if (Ours(h)) stray.Add(h);
                 return true;
             }, IntPtr.Zero);
             foreach (var h in stray)
@@ -1345,12 +1358,17 @@ public static class WindowGuard
     static bool Same(AttachedWindow a, AttachedWindow b) => a.Hwnd == b.Hwnd && a.Pid == b.Pid && a.ProcessStart == b.ProcessStart;
 
     /// Why this window needs no showing any more, or null: gone, shown, or owned again (a tab, say).
-    static string? NotOrphan(AttachedWindow w)
+    /// Unverifiable records (transient StartTimeToUndo failure) return null so they are retained without touching the window.
+    static string? NotOrphan(AttachedWindow w) => w.CheckIdentity() switch
     {
-        var h = new IntPtr(w.Hwnd);
-        return !w.StillSameWindow() ? "gone" : Native.IsWindowVisible(h) ? "shown (by its app or the user)"
-            : Native.GetWindowLongPtr(h, Native.GWLP_HWNDPARENT) != IntPtr.Zero ? "owned now" : null;
-    }
+        AttachedWindow.WindowIdentity.Different => "gone",
+        AttachedWindow.WindowIdentity.Unverifiable => null,
+        _ => NotOrphanState(new IntPtr(w.Hwnd)),
+    };
+
+    static string? NotOrphanState(IntPtr h) =>
+        Native.IsWindowVisible(h) ? "shown (by its app or the user)"
+        : Native.GetWindowLongPtr(h, Native.GWLP_HWNDPARENT) != IntPtr.Zero ? "owned now" : null;
 
     /// Earlier sessions' records, merged in (at start, and by a save after a failed read). Each still has to be
     /// the same window, hidden, unowned and not too old, or it is dropped (logged). False: the file couldn't be
@@ -1374,7 +1392,9 @@ public static class WindowGuard
         foreach (var r in saved ?? [])
         {
             if (r?.Window is not { } w) continue;
-            var why = NotOrphan(w) ?? TooOld(r);
+            var why = w.CheckIdentity() == AttachedWindow.WindowIdentity.Unverifiable
+                ? TooOld(r)
+                : NotOrphan(w) ?? TooOld(r);
             Store.Log($"hidden admin window 0x{w.Hwnd:X} from an earlier session: {(why != null ? $"{why}, record dropped" : $"still hidden, kept (since {r.Since:u}, offered {r.Offers}x)")}");
             if (why == null) lock (HiddenAdmin) if (!HiddenAdmin.Any(x => Same(x.Window, w))) HiddenAdmin.Add(r);
         }
@@ -1446,11 +1466,17 @@ public static class WindowGuard
         Store.Log($"hidden admin window 0x{w.Hwnd:X}: {why}, record dropped");
     }
 
-    /// Drops the records of windows that are gone, shown (by their app or the user) or owned now. Returns how many are left.
+    /// Drops the records of windows that are gone, shown (by their app or the user) or owned now.
+    /// Unverifiable records are retained and skipped. Returns how many are left.
     public static int PruneHiddenAdmin()
     {
         foreach (var w in HiddenAdminOrphans())
-            if (NotOrphan(w) is { } why) HiddenAdminResolved(w, why);
+        {
+            var identity = w.CheckIdentity();
+            if (identity == AttachedWindow.WindowIdentity.Unverifiable) continue;
+            var why = identity == AttachedWindow.WindowIdentity.Different ? "gone" : NotOrphanState(new IntPtr(w.Hwnd));
+            if (why != null) HiddenAdminResolved(w, why);
+        }
         return HiddenAdminOrphanCount;
     }
 
@@ -1536,15 +1562,24 @@ public static class WindowGuard
                 Store.KeepBadCopy(FilePath);
             }
             else if (r.Outcome == ReadOutcome.Missing) Store.Log("attached-windows.json gone before it could be read");
-            AttachedWindow[] rest, read = r.Outcome == ReadOutcome.Ok ? [.. r.Value!.Where(w => w.StillSameWindow())] : [];
+            var read = r.Outcome == ReadOutcome.Ok
+                ? r.Value!.Select(w => (Window: w, Identity: w.CheckIdentity()))
+                    .Where(x => x.Identity != AttachedWindow.WindowIdentity.Different).ToArray()
+                : [];
+            AttachedWindow[] rest;
             lock (Gate)
             {
                 FileGate.MayWrite(() => r.Outcome);
                 var held = _snapshot.Select(x => x.Hwnd).ToHashSet();
                 var ever = _owned.Select(x => x.Hwnd).ToHashSet();
                 var left = new List<AttachedWindow>();
-                foreach (var w in read)
+                foreach (var (w, identity) in read)
                 {
+                    if (identity == AttachedWindow.WindowIdentity.Unverifiable)
+                    {
+                        if (!held.Contains(w.Hwnd)) left.Add(w);
+                        continue;
+                    }
                     switch (LateRecords.FateOf(w.Hwnd, held, ever))
                     {
                         case LateRecords.Fate.Inherit: InheritLate(_snapshot.First(x => x.Hwnd == w.Hwnd), w); break;
@@ -1632,7 +1667,15 @@ public static class WindowGuard
         {
             try
             {
-                if (!w.StillSameWindow() || skip(w)) continue;
+                if (skip(w)) continue;
+                var identity = w.CheckIdentity();
+                if (identity == AttachedWindow.WindowIdentity.Different) continue;
+                if (identity == AttachedWindow.WindowIdentity.Unverifiable)
+                {
+                    Store.Log($"restore orphan 0x{w.Hwnd:X}: process start time unreadable, keeping record without touching window");
+                    giveBackFailed.Add(w);
+                    continue;
+                }
                 if (w.ViaHelper) { NoteAdminOrphan(w); continue; }
                 // A crop is removed whoever owns the window now: it may have been given back already
                 // (by the crash handler) with its title bar still cut away. Its own try: a failure here

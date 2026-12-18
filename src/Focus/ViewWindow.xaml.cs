@@ -39,7 +39,7 @@ public partial class ViewWindow : Window, IViewHost
     public bool Shared { get; }
     public Workspace? View => _ws;
 
-    public ViewWindow(ViewManager views, Workspace ws, bool shared)
+    public ViewWindow(ViewManager views, Workspace? ws, bool shared)
     {
         _views = views;
         Shared = shared;
@@ -73,7 +73,12 @@ public partial class ViewWindow : Window, IViewHost
         PopButton.ToolTip = shared ? "Pop out this view: give it its own window" : "Pop back in this view: show it in the main window";
         AutomationProperties.SetName(PopButton, shared ? "Pop out this view" : "Pop back in this view");
         AutomationProperties.SetHelpText(PopButton, shared ? "Give this view its own window" : "Show this view in the main window");
-        SwitchTo(ws);
+        if (ws != null) SwitchTo(ws);
+        else
+        {
+            Title = "Focus";
+            UpdateEmpty();
+        }
         // Shown again (opened, or the first show): show the active tab.
         IsVisibleChanged += (_, _) => { if (IsVisible) Resume(); };
         Loaded += (_, _) => Resume();
@@ -105,12 +110,13 @@ public partial class ViewWindow : Window, IViewHost
     void ShowStepOut()
     {
         var all = _views.ShowingAll;
-        PillDot.Visibility = PillName.Visibility = all ? Visibility.Collapsed : Visibility.Visible;
+        PillDot.Visibility = all || _ws == null ? Visibility.Collapsed : Visibility.Visible;
+        PillName.Visibility = all ? Visibility.Collapsed : Visibility.Visible;
         PillStepOut.Visibility = all ? Visibility.Visible : Visibility.Collapsed;
         if (all) AutomationProperties.SetName(Pill, "Not focused: all windows are showing. Pick a view");
-        else Pill.SetBinding(AutomationProperties.NameProperty, new System.Windows.Data.Binding(nameof(Workspace.Name)) { StringFormat = "View: {0}" });
+        else Pill.SetBinding(AutomationProperties.NameProperty, new System.Windows.Data.Binding(nameof(Workspace.Name)) { StringFormat = "View: {0}", FallbackValue = "No views" });
         if (all) Title = "Not focused - Focus";
-        else if (_ws != null) Title = $"{_ws.Name} - Focus";
+        else Title = _ws != null ? $"{_ws.Name} - Focus" : "Focus";
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -211,6 +217,7 @@ public partial class ViewWindow : Window, IViewHost
         next.Tabs.CollectionChanged += TabsChanged;
         Title = $"{next.Name} - Focus";
         Pill.DataContext = next;
+        PillDot.Visibility = _views.ShowingAll ? Visibility.Collapsed : Visibility.Visible;
         foreach (var bar in Bars) bar.Workspace = next;
         BuildPanes();
         _views.RefreshMail(next); // at most every 10 s per view, so flicking through views doesn't queue lists
@@ -284,6 +291,8 @@ public partial class ViewWindow : Window, IViewHost
         foreach (var bar in Bars) bar.Workspace = null;
         BuildPanes();
         Pill.DataContext = null;
+        PillDot.Visibility = Visibility.Collapsed;
+        Title = _views.ShowingAll ? "Not focused - Focus" : "Focus";
         AddressBar.Visibility = Visibility.Collapsed;
         RefreshTaskBar();
         WatchEmailTabs(null);
@@ -372,14 +381,14 @@ public partial class ViewWindow : Window, IViewHost
     /// Remember where the window is (physical pixels). Minimized: keep the last placement.
     public void SavePlacement()
     {
-        if (_ws == null || _hwnd == IntPtr.Zero || Native.IsIconic(_hwnd)) return; // minimized: keep the last
+        if ((!Shared && _ws == null) || _hwnd == IntPtr.Zero || Native.IsIconic(_hwnd)) return; // minimized: keep the last
         Placement = CurrentPlacement();
     }
 
     /// Where the window is now, as SavePlacement remembers it; null when minimized (or not made yet).
     public ViewPlacement? CurrentPlacement()
     {
-        if (_ws == null || _hwnd == IntPtr.Zero || Native.IsIconic(_hwnd)) return null;
+        if ((!Shared && _ws == null) || _hwnd == IntPtr.Zero || Native.IsIconic(_hwnd)) return null;
         var bounds = Placement?.Bounds;
         var mon = Native.MonitorInfo(Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONEAREST));
         var m = mon.rcMonitor;
@@ -579,7 +588,6 @@ public partial class ViewWindow : Window, IViewHost
     /// Built on each open so names, colours and counts are always current.
     void Pill_Click(object sender, RoutedEventArgs e)
     {
-        if (_ws == null) return;
         var menu = new ContextMenu { PlacementTarget = Pill, Placement = PlacementMode.Bottom };
         foreach (var v in _workspaces)
         {
@@ -592,19 +600,22 @@ public partial class ViewWindow : Window, IViewHost
             };
             // The header is a panel, so the row needs its own name; the ✕ isn't focusable, so Delete stands in.
             AutomationProperties.SetName(item, v.Name);
-            AutomationProperties.SetHelpText(item, item.InputGestureText + (_workspaces.Count > 1 ? ". Delete closes this view." : ""));
+            AutomationProperties.SetHelpText(item, item.InputGestureText + ". Delete closes this view.");
             // Decision 6: switching shows that view in the main window (or raises its popped-out window).
             item.Click += (_, _) => _views.Open(v);
             menu.Items.Add(item);
         }
-        menu.Items.Add(new Separator());
+        if (_workspaces.Count > 0) menu.Items.Add(new Separator());
         var add = NewViewItem.Make();
         add.Click += (_, _) => NewView();
         menu.Items.Add(add);
-        // Also in the tray and the quick switcher; the key is named only where it's registered (AltGr digits aren't).
-        var all = new MenuItem { Header = "Show all windows", IsChecked = _views.ShowingAll, InputGestureText = ViewMenuRules.ShowAllHint(_views.HotkeyRegistered(Hotkeys.DigitBase)) };
-        all.Click += (_, _) => Dispatcher.BeginInvoke(_views.ShowAll); // after the menu has closed
-        menu.Items.Add(all);
+        if (_workspaces.Count > 0)
+        {
+            // Also in the tray and the quick switcher; the key is named only where it's registered (AltGr digits aren't).
+            var all = new MenuItem { Header = "Show all windows", IsChecked = _views.ShowingAll, InputGestureText = ViewMenuRules.ShowAllHint(_views.HotkeyRegistered(Hotkeys.DigitBase)) };
+            all.Click += (_, _) => Dispatcher.BeginInvoke(_views.ShowAll); // after the menu has closed
+            menu.Items.Add(all);
+        }
         var settings = new MenuItem { Header = "Settings…" };
         settings.Click += (_, _) => Dispatcher.BeginInvoke(() => SettingsWindow.Open(this, _views)); // after the menu has closed
         menu.Items.Add(settings);
@@ -612,7 +623,7 @@ public partial class ViewWindow : Window, IViewHost
         menu.PreviewKeyDown += (_, ke) =>
         {
             if (ke.Key == Key.Delete && ke.IsRepeat) { ke.Handled = true; return; } // one view per press
-            if (ke.Key != Key.Delete || Keyboard.Modifiers != ModifierKeys.None || _workspaces.Count < 2
+            if (ke.Key != Key.Delete || Keyboard.Modifiers != ModifierKeys.None || _workspaces.Count < 1
                 || Keyboard.FocusedElement is not MenuItem { Tag: Workspace v }) return;
             ke.Handled = true;
             menu.IsOpen = false;
@@ -690,44 +701,38 @@ public partial class ViewWindow : Window, IViewHost
             forget.Click += (_, _) => _views.ForgetLinkedTasks(ws);
             menu.Items.Add(forget);
         }
-        // The last view can't be closed (Decision 9: the last view stays and shows its empty state).
-        var close = new MenuItem { Header = "Close view", IsEnabled = _workspaces.Count > 1 };
-        // After the menu has closed: closing destroys this window, the menu's owner.
+        var close = new MenuItem { Header = "Close view", IsEnabled = _workspaces.Count >= 1 };
+        // After the menu has closed: closing destroys a popped-out window, the menu's owner.
         close.Click += (_, _) => Dispatcher.BeginInvoke(CloseThisView);
         menu.Items.Add(close);
-        if (CloseViewWindowsRule.ShowMenuItem(ws.Tabs.Any(t => t is WindowTab { CanCloseWindow: true, Released: false })))
+        if (!ws.Parked && CloseViewWindowsRule.ShowMenuItem(ws.Tabs.Any(t => t is WindowTab { CanCloseWindow: true, Released: false }), ws.Parked))
         {
             var closeAll = new MenuItem
             {
                 Header = CloseNames.CloseViewAndWindows,
-                IsEnabled = _workspaces.Count > 1,
-                ToolTip = _workspaces.Count > 1
-                    ? "Close this view and politely close its app windows (apps prompt for unsaved work)"
-                    : "The last view can't be closed",
+                IsEnabled = _workspaces.Count >= 1,
+                ToolTip = "Close this view and politely close its app windows (apps prompt for unsaved work)",
             };
-            ToolTipService.SetShowOnDisabled(closeAll, true);
             closeAll.Click += (_, _) => Dispatcher.BeginInvoke(() => _ = _views.CloseViewAndWindowsAsync(ws));
             menu.Items.Add(closeAll);
         }
     }
 
     /// A view menu row: dot and name, then a ✕ that closes that view (Decision 11). The ✕ shows on
-    /// hover and on the current view's row; it's disabled for the last view.
+    /// hover and on the current view's row.
     Grid ViewRow(Workspace v, ContextMenu menu)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "ViewName" });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.Children.Add(Dot(v.Colour, v.Name));
-        var last = _workspaces.Count == 1;
         var x = new Button
         {
-            Margin = new Thickness(16, 0, 0, 0), IsEnabled = !last,
-            ToolTip = last ? "The last view can't be closed" : $"Close view “{v.Name}”",
+            Margin = new Thickness(16, 0, 0, 0), IsEnabled = _workspaces.Count >= 1,
+            ToolTip = $"Close view “{v.Name}”",
             Visibility = v == _ws ? Visibility.Visible : Visibility.Hidden,
         };
         x.SetResourceReference(StyleProperty, "TabCloseBtn");
-        ToolTipService.SetShowOnDisabled(x, true);
         Grid.SetColumn(x, 1);
         grid.Children.Add(x);
         x.Click += (_, ce) =>
@@ -899,11 +904,14 @@ public partial class ViewWindow : Window, IViewHost
     TabBar BarFor(TabArea area) => area switch { TabArea.Left => _left, TabArea.Bottom => _bottom, _ => _top };
     TabBar ListFor(TabBase t) => BarFor(t.Area);
 
-    /// The app and web tabs as the areas show them: top, left (by group), then bottom. In a split view, as the pane
-    /// strips show them, pane by pane, so a selection and its Shift+click range run across the strips.
-    IEnumerable<TabBase> Ordered() => _strips.Count > 0 && ShownLayout() is Split split
-        ? SplitTree.Panes(split).Where(p => _strips.ContainsKey(p.Id)).SelectMany(p => _strips[p.Id].Bar.Shown)
-        : Bars.SelectMany(b => b.Shown);
+    /// The app, web, and docked email tabs as the areas show them: top, left (by group), bottom, then docked emails.
+    /// In a split view, as the pane strips show them, pane by pane, then docked emails, so Ctrl+Tab and Shift+click
+    /// reach every non-popped tab.
+    IEnumerable<TabBase> Ordered() =>
+        (_strips.Count > 0 && ShownLayout() is Split split
+            ? SplitTree.Panes(split).Where(p => _strips.ContainsKey(p.Id)).SelectMany(p => _strips[p.Id].Bar.Shown)
+            : Bars.SelectMany(b => b.Shown))
+        .Concat(_emailTabs.Where(t => !IsPopped(t)));
 
     /// ws's app and web tabs as its tab areas show them, if this window shows ws (the view overlay's apps half).
     public List<TabBase>? TabOrder(Workspace ws) => _ws == ws ? Ordered().ToList() : null;
@@ -1212,18 +1220,28 @@ public partial class ViewWindow : Window, IViewHost
                     if (a.IsUserInitiated) tab.HostWindow?.NoteWebLaunch(tab, SafeLinks.IsSharePointUrl(a.Uri));
                     tab.HostWindow?.OpenWebTab(a.Uri, tab);
                 }
-                else if (SafeLinks.IsOfficeProtocolUrl(a.Uri))
+                else if (SafeLinks.IsOfficeProtocolScheme(a.Uri))
                 {
-                    tab.HostWindow?.LaunchOfficeProtocol(a.Uri, tab);
+                    if (!SafeLinks.IsOfficeProtocolUrl(a.Uri))
+                        Store.Log($"web page: invalid Office protocol new window refused ({a.Uri.TrimStart().Split(':')[0]})");
+                    else if (a.IsUserInitiated || (SafeLinks.IsSharePointUrl(core.Source) && tab.HostWindow?.IsRecentUserInput(1500) == true))
+                        tab.HostWindow?.LaunchOfficeProtocol(a.Uri, tab);
+                    else
+                        Store.Log($"web page: Office protocol new window ignored (not user-initiated: {a.Uri.TrimStart().Split(':')[0]})");
                 }
                 else Store.Log($"web page: new window refused (not http/https or Office protocol: {a.Uri.Split(':')[0]})");
             };
             core.NavigationStarting += (_, a) =>
             {
-                if (SafeLinks.IsOfficeProtocolUrl(a.Uri))
+                if (SafeLinks.IsOfficeProtocolScheme(a.Uri))
                 {
                     a.Cancel = true;
-                    tab.HostWindow?.LaunchOfficeProtocol(a.Uri, tab);
+                    if (!SafeLinks.IsOfficeProtocolUrl(a.Uri))
+                        Store.Log($"web page: invalid Office protocol navigation blocked ({a.Uri.TrimStart().Split(':')[0]})");
+                    else if (a.IsUserInitiated || (SafeLinks.IsSharePointUrl(core.Source) && tab.HostWindow?.IsRecentUserInput(1500) == true))
+                        tab.HostWindow?.LaunchOfficeProtocol(a.Uri, tab);
+                    else
+                        Store.Log($"web page: Office protocol navigation cancelled (not user-initiated: {a.Uri.TrimStart().Split(':')[0]})");
                 }
                 else if (a.IsUserInitiated && SafeLinks.IsWebUrl(a.Uri))
                 {
@@ -1232,10 +1250,18 @@ public partial class ViewWindow : Window, IViewHost
             };
             core.FrameNavigationStarting += (_, a) =>
             {
-                if (SafeLinks.IsOfficeProtocolUrl(a.Uri))
+                if (SafeLinks.IsOfficeProtocolScheme(a.Uri))
                 {
                     a.Cancel = true;
-                    tab.HostWindow?.LaunchOfficeProtocol(a.Uri, tab);
+                    Store.Log($"web page: Office protocol iframe navigation blocked ({a.Uri.TrimStart().Split(':')[0]})");
+                }
+            };
+            core.LaunchingExternalUriScheme += (_, a) =>
+            {
+                if (SafeLinks.IsOfficeProtocolScheme(a.Uri))
+                {
+                    a.Cancel = true;
+                    Store.Log($"web page: Office protocol external scheme launch blocked ({a.Uri.TrimStart().Split(':')[0]})");
                 }
             };
             core.ProcessFailed += (_, a) =>
@@ -1384,14 +1410,35 @@ public partial class ViewWindow : Window, IViewHost
         _views.NoteWebLaunch(ws, tab, officeLaunch);
     }
 
+    const long OfficeProtocolCooldownMs = 2000;
+    sealed class OfficeLaunchStamp { public long At; }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<WebTab, OfficeLaunchStamp> _officeLaunchAt = new();
+
+    /// True while this host window is visible and foreground and real user input occurred within maxAgeMs,
+    /// allowing SharePoint's script-driven location.href = 'ms-excel:...' triggered by a real click.
+    internal bool IsRecentUserInput(int maxAgeMs = 1500)
+    {
+        if (!((IViewHost)this).IsShown || _hwnd == IntPtr.Zero || Native.GetForegroundWindow() != _hwnd) return false;
+        var age = Environment.TickCount64 - Native.LastInputAt();
+        return age >= 0 && age <= maxAgeMs;
+    }
+
     /// Launch a validated Office protocol URI (ms-excel:, ms-word:, ms-powerpoint:) from a built-in WebView2
     /// tab and immediately arm NewWindowTracker so the opened document joins the active view.
     void LaunchOfficeProtocol(string uri, WebTab tab)
     {
         if (!SafeLinks.IsOfficeProtocolUrl(uri)) return;
         var ws = _views.Views.FirstOrDefault(v => v.Tabs.Contains(tab)) ?? _ws;
-        if (ws == null || ws != _ws || !IsVisible || WindowState == WindowState.Minimized) return;
+        if (ws == null || ws != _ws || !((IViewHost)this).IsShown) return;
         if (_active != tab && !ShownRules.ShownTabs(ws).Contains(tab)) return;
+        var now = Environment.TickCount64;
+        var stamp = _officeLaunchAt.GetOrCreateValue(tab);
+        if (stamp.At != 0 && now >= stamp.At && now - stamp.At < OfficeProtocolCooldownMs)
+        {
+            Store.Log($"web page: Office protocol launch rate-limited ({uri.Split(':')[0]})");
+            return;
+        }
+        stamp.At = now;
         _views.NoteWebLaunch(ws, tab, officeLaunch: true);
         try
         {
@@ -1520,9 +1567,17 @@ public partial class ViewWindow : Window, IViewHost
             menu.Items.Add(new Separator());
             menu.Items.Add(more);
         }
-        menu.PreviewMouseWheel += (_, we) => DismissMenuOnWheel(menu, we);
         menu.Closed += (_, _) => ClearPillFocusRing();
         menu.IsOpen = true;
+    }
+
+    Action? _detachHandsOffToast;
+
+    void DetachHandsOffToast()
+    {
+        var detach = _detachHandsOffToast;
+        _detachHandsOffToast = null;
+        detach?.Invoke();
     }
 
     /// Hands off {exe} (tab menu): listed at once. Undo takes the entry off again; windows already given back stay so.
@@ -1532,21 +1587,34 @@ public partial class ViewWindow : Window, IViewHost
         if (!list.Add(exe)) return;
         var version = list.Version; // Undo only while nothing has touched the list since (Settings may have)
         Settings.Current.Save();
-        Action? undo = null, stale = null;
+        DetachHandsOffToast();
+        var detached = 0;
+        Action? undo = null, stale = null, onToastChanged = null;
+        void Detach()
+        {
+            if (System.Threading.Interlocked.Exchange(ref detached, 1) != 0) return;
+            list.Changed -= stale;
+            ToastBar.Changed -= onToastChanged;
+            if (_detachHandsOffToast == Detach) _detachHandsOffToast = null;
+        }
         undo = () =>
         {
-            list.Changed -= stale;
+            Detach();
             if (list.RemoveIfUnchanged(exe, version)) Settings.Current.Save();
         };
         // Any later change (Settings typed or removed the app, a late read) makes Undo stale: it goes.
         stale = () =>
         {
             if (list.Version == version) return;
-            list.Changed -= stale;
+            Detach();
             Dispatcher.BeginInvoke(() => HideToast(undo));
         };
+        onToastChanged = Detach;
+        _detachHandsOffToast = Detach;
         list.Changed += stale;
         ShowToast(CloseNames.HandsOffToast(exe), "Undo", undo);
+        if (_detachHandsOffToast == Detach && ToastBar.Visibility == Visibility.Visible) ToastBar.Changed += onToastChanged;
+        else Detach();
     }
 
     /// Decision 20: Always put … here ▸ what fits the tab (its app; its app's files from its folder), and Stop
@@ -1778,6 +1846,9 @@ public partial class ViewWindow : Window, IViewHost
             : "Add a web tab or open window, or drag any window onto the drop strip.";
         NoViewsButtons.Visibility = noViews ? Visibility.Visible : Visibility.Collapsed;
         EmptyButtons.Visibility = noViews ? Visibility.Collapsed : Visibility.Visible;
+        AddButton.IsEnabled = !noViews;
+        PopButton.IsEnabled = !noViews;
+        OverviewButton.IsEnabled = !noViews;
         if (_ws?.Tabs.Count is 0 or null) AddressBar.Visibility = Visibility.Collapsed;
     }
 
@@ -1879,7 +1950,6 @@ public partial class ViewWindow : Window, IViewHost
             menu.Items.Add(item);
         }
         if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "No other windows open", IsEnabled = false });
-        menu.PreviewMouseWheel += (_, we) => DismissMenuOnWheel(menu, we);
         menu.Closed += (_, _) => ClearPillFocusRing();
         menu.IsOpen = true;
     }
@@ -2721,6 +2791,7 @@ public partial class ViewWindow : Window, IViewHost
     protected override void OnClosed(EventArgs e)
     {
         base.OnClosed(e);
+        DetachHandsOffToast();
         _cropWatch?.Stop(); // review-287 N5
         DisposeWebViews(); // anything the Closing pass missed; nothing on the second pass usually
         _views.WindowClosed(this);
