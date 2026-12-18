@@ -110,10 +110,10 @@ public class HungRuleTests
     {
         var code = SourceText.Read("ViewWindow.xaml.cs");
         // Title-bar layout: a posted move resets the ask, so no self-check, pane log or floor reads the old rect.
-        Assert.Contains("&& WindowOps.Place(win.Saved, r.Left, r.Top, r.Width, r.Height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW))\n"
-            + "                _asked = null;", code);
+        Assert.Contains("if (WindowOps.Place(win.Saved, r.Left, r.Top, r.Width, r.Height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW) || movedHidden)\n"
+            + "                    _asked = null;", code);
         // Frameless: a posted move gives up the cut for now, and the caller lays it out with its title bar.
-        Assert.Contains("Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW)) { _frameOnWhy = \"not responding\"; return false; }", code);
+        Assert.Contains("Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW) || movedHidden) { _frameOnWhy = \"not responding\"; return false; }", code);
         // PlaceFrameless still skips a hung window first.
         Assert.Contains("if (Native.IsHungAppWindow(win.Hwnd)) { _frameOnWhy = \"not responding\"; return false; }", code);
         // No region is set while calls are posted.

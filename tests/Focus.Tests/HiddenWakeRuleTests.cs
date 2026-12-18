@@ -92,6 +92,26 @@ public class HiddenWakeRuleTests
     }
 
     [Fact]
+    public void ShouldSwitchToView_FalseWhenOfficeLaunchInFlightForOtherView()
+    {
+        Assert.False(HiddenWakeRule.ShouldSwitchToView(
+            quietInFront: false,
+            isForegroundOrShellTriggered: true,
+            nowMs: 20_000,
+            lastHiddenAtMs: HiddenBrowserRule.Never,
+            lastInputAgeMs: 50,
+            officeLaunchInFlight: true));
+
+        Assert.True(HiddenWakeRule.ShouldSwitchToView(
+            quietInFront: false,
+            isForegroundOrShellTriggered: true,
+            nowMs: 20_000,
+            lastHiddenAtMs: HiddenBrowserRule.Never,
+            lastInputAgeMs: 50,
+            officeLaunchInFlight: false));
+    }
+
+    [Fact]
     public void ViewManager_WiresHiddenWakeRuleAndShellTracking()
     {
         var vm = Read("ViewManager.cs");

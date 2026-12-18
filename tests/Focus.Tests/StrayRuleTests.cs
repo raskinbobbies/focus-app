@@ -83,8 +83,9 @@ public class StrayRuleTests
         Assert.Contains("return FocusApp.OwnerChain.Owns(fg, h => h == host || views.Contains(h) || FindWindowTab(h) is { Tab.Released: false },\n"
             + "            Native.Owner, h => HandsOff.Look(h, Held(h))) == true;", restore);
 
-        Assert.Contains("WindowOps.Restore(win.Saved, StrayRule.RestoreActivates(_noKeyboard));", SourceText.Read("ViewWindow.xaml.cs"));
+        Assert.Contains("WindowOps.RestoreToRect(win.Saved, restoreRect, StrayRule.RestoreActivates(_noKeyboard));", SourceText.Read("ViewWindow.xaml.cs"));
         var ops = SourceText.Read("Helper/WindowOps.cs");
+        Assert.Contains("wp.showCmd = Native.SW_SHOWNOACTIVATE;", ops);
         Assert.Contains("var cmd = activate ? Native.SW_RESTORE : Native.SW_SHOWNOACTIVATE;", ops);
         Assert.Contains("else if (Posting(w)) { Native.ShowWindowAsync(h, cmd); w.HidePosted = false; }", ops); // sweep-windows #1
         Assert.Contains("else { Native.ShowWindow(h, cmd); w.HidePosted = false; }", ops);

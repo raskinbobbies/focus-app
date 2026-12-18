@@ -105,6 +105,7 @@
     <Compile Include="..\..\src\Focus\Helper\HelperInstall.cs" Link="Rules\HelperInstall.cs" />
     <Compile Include="..\..\src\FocusHelper\HandsOff.cs" Link="Rules\HelperHandsOff.cs" />
     <Compile Include="..\..\src\Focus\Helper\HelperClient.cs" Link="Rules\HelperClient.cs" />
+    <Compile Include="..\..\src\Focus\Helper\WindowOps.cs" Link="Rules\WindowOps.cs" />
     <Compile Include="..\..\src\FocusHelper\Protocol.cs" Link="Rules\HelperProtocol.cs" />
     <Compile Include="..\..\src\Focus\Updates\AppUpdater.cs" Link="Rules\AppUpdater.cs" />
     <Compile Include="..\..\src\Focus\Updates\UpdateApplier.cs" Link="Rules\UpdateApplier.cs" />

@@ -37,7 +37,8 @@ partial class ViewWindow
     }
 
     /// The strips follow the shown tree: one per pane while the view is split, none otherwise.
-    void BuildPanes()
+    /// place false: SwitchTo immediately calls FlushChromeLayout and Select, so skip premature placement here.
+    void BuildPanes(bool place = true)
     {
         HashSet<Guid> panes = _ws != null && ShownLayout() is Split s ? SplitTree.Panes(s).Select(p => p.Id).ToHashSet() : [];
         if (panes.Count == 0 && _strips.Count == 0) return; // one pane, before and after: today's view, untouched
@@ -62,7 +63,7 @@ partial class ViewWindow
             ShownRules.FillUnshown(layout, ws.FocusedPane, ws.PaneShown, ws.Tabs, t => t.PaneId,
                 t => !IsPopped(t) && t is not WindowTab { Released: true });
         SyncPaneStrips();
-        PositionActiveWindow();
+        if (place) PositionActiveWindow();
     }
 
     PaneStrip NewStrip(Guid id)

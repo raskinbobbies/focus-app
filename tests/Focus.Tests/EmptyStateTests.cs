@@ -268,14 +268,22 @@ public class EmptyStateTests
             "Office protocol navigation cancelled (not user-initiated");
 
         var frameNav = showWeb[showWeb.IndexOf("core.FrameNavigationStarting +=", StringComparison.Ordinal)..showWeb.IndexOf("core.LaunchingExternalUriScheme +=", StringComparison.Ordinal)];
-        Assert.Contains("if (SafeLinks.IsOfficeProtocolScheme(a.Uri))", frameNav);
-        Assert.Contains("a.Cancel = true;", frameNav);
-        Assert.DoesNotContain("LaunchOfficeProtocol", frameNav);
+        RestoreListedTests.InOrder(frameNav,
+            "if (SafeLinks.IsOfficeProtocolScheme(a.Uri))",
+            "a.Cancel = true;",
+            "if (!SafeLinks.IsOfficeProtocolUrl(a.Uri))",
+            "else if (a.IsUserInitiated || (SafeLinks.IsSharePointUrl(core.Source) && tab.HostWindow?.IsRecentUserInput(1500) == true))",
+            "tab.HostWindow?.LaunchOfficeProtocol(a.Uri, tab);",
+            "Office protocol iframe navigation cancelled (not user-initiated");
 
         var extScheme = showWeb[showWeb.IndexOf("core.LaunchingExternalUriScheme +=", StringComparison.Ordinal)..showWeb.IndexOf("core.ProcessFailed +=", StringComparison.Ordinal)];
-        Assert.Contains("if (SafeLinks.IsOfficeProtocolScheme(a.Uri))", extScheme);
-        Assert.Contains("a.Cancel = true;", extScheme);
-        Assert.DoesNotContain("LaunchOfficeProtocol", extScheme);
+        RestoreListedTests.InOrder(extScheme,
+            "if (SafeLinks.IsOfficeProtocolScheme(a.Uri))",
+            "a.Cancel = true;",
+            "if (!SafeLinks.IsOfficeProtocolUrl(a.Uri))",
+            "else if (a.IsUserInitiated || (SafeLinks.IsSharePointUrl(core.Source) && tab.HostWindow?.IsRecentUserInput(1500) == true))",
+            "tab.HostWindow?.LaunchOfficeProtocol(a.Uri, tab);",
+            "Office protocol external scheme launch cancelled (not user-initiated");
 
         var recent = SourceText.Body(vw, "internal bool IsRecentUserInput(int maxAgeMs = 1500)");
         Assert.Contains("if (!((IViewHost)this).IsShown || _hwnd == IntPtr.Zero || Native.GetForegroundWindow() != _hwnd) return false;", recent);

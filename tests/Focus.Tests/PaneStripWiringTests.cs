@@ -18,11 +18,11 @@ public class PaneStripWiringTests
         Assert.Contains("BottomRow.Visibility = _bottom.IsEmpty || split ? Visibility.Collapsed : Visibility.Visible;", areas);
         Assert.Contains("var left = !_left.IsEmpty && !split;", areas);
         var strips = Read("ViewWindow.PaneStrips.cs");
-        var build = Body(strips, "void BuildPanes()");
+        var build = Body(strips, "void BuildPanes(bool place = true)");
         Assert.Contains("HashSet<Guid> panes = _ws != null && ShownLayout() is Split s ?", build);
         Assert.Contains("if (panes.Count == 0 && _strips.Count == 0) return;", build);
         Assert.Contains("if (panes.Count == 0) SetContentMargin(default);", build);
-        Assert.Contains("BuildPanes();", Body(code, "public void SwitchTo("));
+        Assert.Contains("BuildPanes(place: false);", Body(code, "public void SwitchTo("));
         Assert.Contains("BuildPanes();", Body(code, "public void Unbind()"));
         // The view menu offers a split only with the setting on, in a one-pane view.
         Assert.Contains("if (!Settings.Current.SplitPanes || ws.Layout is not Pane one) return false;", Read("ViewWindow.PaneStrips.cs"));

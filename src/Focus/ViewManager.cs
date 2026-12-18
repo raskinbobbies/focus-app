@@ -401,6 +401,7 @@ public sealed partial class ViewManager
         // A deleted view (e.g. picked on the drop strip just before it auto-closed) gets no window:
         // it would never be saved, and windows attached to it would never be given back.
         if (Quitting || !Views.Contains(ws)) return null;
+        var keepPlacedBySwitch = !positionActive;
         if (ws.Parked) Unpark(ws); // Decision 17: opening a parked view in any way resumes it
         // After a hidden start, the first view shown brings back the rest of a normal start's windows.
         if (_startWindowsPending) OpenStartWindows();
@@ -413,7 +414,14 @@ public sealed partial class ViewManager
         else
         {
             w = _main ??= new ViewWindow(this, ws, shared: true);
-            w.SwitchTo(ws, cause);
+            if (w.View != ws)
+            {
+                var wasShown = ((IViewHost)w).IsShown;
+                if (wasShown) w.PrepareForSwitch();
+                w.SwitchTo(ws, cause);
+                // SwitchTo already placed and foregrounded the active tab on a visible host.
+                if (wasShown) positionActive = false;
+            }
         }
         w.ShowView(positionActive);
         EndShowAll(); // Show all windows ends on picking a view: the others' windows hide again
@@ -421,6 +429,7 @@ public sealed partial class ViewManager
         if (WatchingLate) Application.Current.Dispatcher.BeginInvoke(() => AdoptOpenWindows(), DispatcherPriority.Background);
         Focused(ws); // Activated doesn't fire again when the main window was already in front
         Save();
+        if (!keepPlacedBySwitch) w.ClearPlacedBySwitch();
         HideStrays("view switch");
         return w;
     }
@@ -1260,7 +1269,11 @@ public sealed partial class ViewManager
         }
         if (!tab.PoppedOut) target.ActiveTab = tab;
         // positionActive false: ShowAdded selects the new tab next, so the previous one is never placed first.
-        if (Open(target, cause, positionActive: false) is not IViewHost to) return;
+        // For a floating popup on a hidden/minimized or switching host, let Open place the view's docked tab once.
+        var opened = tab.PoppedOut && !(IsShowing(target) && HostWindowOf(target) is IViewHost { IsShown: true })
+            ? Open(target, cause)
+            : Open(target, cause, positionActive: false);
+        if (opened is not IViewHost to) return;
         to.ShowAdded(target, tab, cause);
         if (tab.IsEmail && tagEmail) TagEmail(target, tab, existing is { } src && src.Ws != target ? src.Ws : null);
         Focused(target); // if the source view auto-closes, this is the view to stay in front
@@ -1775,7 +1788,9 @@ public sealed partial class ViewManager
         var fg = Native.GetForegroundWindow();
         var shellRecent = _lastShellFocusAt != 0 && now - _lastShellFocusAt <= HiddenWakeRule.InputWindowMs;
         var userTriggered = fg == hwnd || shellRecent;
-        if (HiddenWakeRule.ShouldSwitchToView(_hotkeys?.IsQuietInFront() == true, userTriggered, now, lastHiddenAt, lastInputAge))
+        var officeLaunchInFlight = NewWindowRule.IsOfficeProcess(f.Tab.ExeFile ?? f.Tab.Process)
+            && HasActiveOfficeLaunchForOtherView(f.Ws);
+        if (HiddenWakeRule.ShouldSwitchToView(_hotkeys?.IsQuietInFront() == true, userTriggered, now, lastHiddenAt, lastInputAge, officeLaunchInFlight))
         {
             Store.Log($"wake hidden window 0x{hwnd.ToInt64():X} [{f.Tab.Process}] -> switch to view \"{f.Ws.Name}\"");
             Open(f.Ws);

@@ -5,8 +5,20 @@ namespace FocusApp;
 /// window goes straight to Win32, exactly as before. Helper calls are fire-and-forget or have a short timeout,
 /// so the UI thread never waits on the helper. With the helper gone nothing is sent and the window stays as it is
 /// (ViewManager.OnHelperStopped).
-static class WindowOps
+static partial class WindowOps
 {
+    /// Convert a target screen-pixel rectangle into WINDOWPLACEMENT.rcNormalPosition workspace coordinates for a
+    /// monitor whose full rect starts at (monLeft, monTop) and whose work area starts at (workLeft, workTop).
+    public static (int Left, int Top, int Right, int Bottom) ToWorkspaceRect(
+        int left, int top, int right, int bottom,
+        int monLeft, int monTop, int workLeft, int workTop)
+    {
+        var dx = workLeft - monLeft;
+        var dy = workTop - monTop;
+        return (left - dx, top - dy, right - dx, bottom - dy);
+    }
+
+#if !FOCUS_TESTS
     /// An admin window only the helper can change (Focus itself isn't elevated).
     public static bool NeedsHelper(IntPtr hwnd) => !Native.SelfElevated && Native.IsElevated(Native.GetPid(hwnd));
 
@@ -81,6 +93,40 @@ static class WindowOps
         if (!w.ViaHelper) { Native.SetWindowPos(h, IntPtr.Zero, 0, 0, 0, 0, HungRule.PlaceFlags(flags, Posting(w))); return Task.CompletedTask; }
         if (Helper(w, "raise") is not { } c || !c.Post(HelperOp.Place, h, flags)) return Task.CompletedTask;
         return c.Call(HelperOp.Hello, timeoutMs: 1000);
+    }
+
+    /// Out of minimized or maximized directly into targetScreenRect (screen pixels), without first flashing at the
+    /// window's old restored desktop rect. Non-helper windows use SetWindowPlacement with rcNormalPosition set to the
+    /// target workspace rect and SW_SHOWNOACTIVATE; ViaHelper admin windows or failed calls fall back to Restore.
+    public static void RestoreToRect(AttachedWindow saved, Native.RECT targetScreenRect, bool activate = true)
+    {
+        if (saved.ViaHelper || targetScreenRect.Width <= 0 || targetScreenRect.Height <= 0)
+        {
+            Restore(saved, activate);
+            return;
+        }
+        var h = new IntPtr(saved.Hwnd);
+        var wp = new Native.WINDOWPLACEMENT { length = System.Runtime.InteropServices.Marshal.SizeOf<Native.WINDOWPLACEMENT>() };
+        if (!Native.GetWindowPlacement(h, ref wp))
+        {
+            Restore(saved, activate);
+            return;
+        }
+        var query = targetScreenRect;
+        var mon = Native.MonitorFromRect(ref query, Native.MONITOR_DEFAULTTONEAREST);
+        var info = mon != IntPtr.Zero ? Native.MonitorInfo(mon) : default;
+        var (l, t, r, b) = ToWorkspaceRect(
+            targetScreenRect.Left, targetScreenRect.Top, targetScreenRect.Right, targetScreenRect.Bottom,
+            info.rcMonitor.Left, info.rcMonitor.Top, info.rcWork.Left, info.rcWork.Top);
+        wp.rcNormalPosition = new Native.RECT { Left = l, Top = t, Right = r, Bottom = b };
+        wp.showCmd = Native.SW_SHOWNOACTIVATE;
+        wp.flags = Posting(saved) ? Native.WPF_ASYNCWINDOWPLACEMENT : 0u;
+        if (!Native.SetWindowPlacement(h, ref wp))
+        {
+            Restore(saved, activate);
+            return;
+        }
+        saved.HidePosted = false;
     }
 
     /// Out of minimized or maximized, so it can be laid out. The helper allows no SW_RESTORE (it activates):
@@ -161,4 +207,5 @@ static class WindowOps
         var owner = Native.GetWindow(h, Native.GW_OWNER);
         return owner != IntPtr.Zero && Native.GetPid(owner) == (uint)Environment.ProcessId;
     }
+#endif
 }

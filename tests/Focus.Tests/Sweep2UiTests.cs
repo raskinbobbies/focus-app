@@ -82,7 +82,7 @@ public class Sweep2UiTests
     [Fact]
     public void Wiring_BuildPanesFills_LeaveManyKeepsTheSourcePane()
     {
-        var build = Body(Read("ViewWindow.PaneStrips.cs"), "void BuildPanes()");
+        var build = Body(Read("ViewWindow.PaneStrips.cs"), "void BuildPanes(bool place = true)");
         int fill = build.IndexOf("ShownRules.FillUnshown(layout, ws.FocusedPane, ws.PaneShown, ws.Tabs, t => t.PaneId,"),
             sync = build.IndexOf("SyncPaneStrips();");
         Assert.True(fill >= 0 && fill < sync, "filled before the strips sync and the windows are placed");
@@ -117,7 +117,7 @@ public class Sweep2UiTests
     public void Wiring_AViewSwitchShowsTheFocusedPanesFirstTab_AfterFillingTheOthers()
     {
         var sw = Body(Read("ViewWindow.xaml.cs"), "public void SwitchTo(");
-        int build = sw.IndexOf("BuildPanes();"),
+        int build = sw.IndexOf("BuildPanes(place: false);"),
             pick = sw.IndexOf("Select(show ?? ShownRules.FocusedFirst(ShownLayout(), next.FocusedPane, Ordered().Where(t => !IsPopped(t)), t => t.PaneId)");
         Assert.True(build >= 0 && build < pick, "the other panes are filled, then the focused pane's first tab is shown");
     }

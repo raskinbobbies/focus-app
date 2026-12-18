@@ -100,19 +100,27 @@ public static class SafeLinks
             && !string.IsNullOrEmpty(target.Host);
     }
 
-    /// An http(s) URL hosted on SharePoint or OneDrive (where clicking a document link often triggers a slower
-    /// Office desktop launch or download).
+    /// An http(s) URL hosted on SharePoint, OneDrive, or Microsoft 365 / Office web apps (where clicking a
+    /// document link often triggers a slower Office desktop launch or download).
     public static bool IsSharePointUrl(string? url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) return false;
         var host = u.Host;
-        return host.Equals("sharepoint.com", StringComparison.OrdinalIgnoreCase)
-            || host.EndsWith(".sharepoint.com", StringComparison.OrdinalIgnoreCase)
+        return IsHostOrSubdomain(host, "sharepoint.com")
             || host.EndsWith(".sharepoint.us", StringComparison.OrdinalIgnoreCase)
             || host.EndsWith(".sharepoint.de", StringComparison.OrdinalIgnoreCase)
             || host.EndsWith(".sharepoint.cn", StringComparison.OrdinalIgnoreCase)
-            || host.Equals("onedrive.live.com", StringComparison.OrdinalIgnoreCase);
+            || host.Equals("onedrive.live.com", StringComparison.OrdinalIgnoreCase)
+            || IsHostOrSubdomain(host, "officeapps.live.com")
+            || IsHostOrSubdomain(host, "office.com")
+            || IsHostOrSubdomain(host, "microsoft365.com");
     }
+
+    static bool IsHostOrSubdomain(string host, string domain) =>
+        host.Equals(domain, StringComparison.OrdinalIgnoreCase)
+        || (host.Length > domain.Length
+            && host.EndsWith(domain, StringComparison.OrdinalIgnoreCase)
+            && host[host.Length - domain.Length - 1] == '.');
 
     /// What a saved web tab may come back with after a restart: an http(s) page, or a new tab's blank page.
     public static bool IsRestorableWebUrl(string? url) =>

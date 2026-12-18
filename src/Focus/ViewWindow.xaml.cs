@@ -32,6 +32,8 @@ public partial class ViewWindow : Window, IViewHost
     Workspace? _ws;
     IntPtr _hwnd;
     bool _destroying;
+    bool _inShowView;
+    WindowTab? _placedBySwitch;
     bool _compactEmpty;
     bool _pendingCompactCenter;
     ViewWheel? _pillWheel;
@@ -81,9 +83,9 @@ public partial class ViewWindow : Window, IViewHost
             Title = "Focus";
             UpdateEmpty();
         }
-        // Shown again (opened, or the first show): show the active tab.
-        IsVisibleChanged += (_, _) => { if (IsVisible) Resume(); };
-        Loaded += (_, _) => Resume();
+        // Shown again (opened, or the first show): show the active tab (suppressed while ShowView runs its own pass).
+        IsVisibleChanged += (_, _) => { if (IsVisible && !_inShowView) Resume(); };
+        Loaded += (_, _) => { if (!_inShowView) Resume(); };
         PreviewMouseDown += (_, _) => ClearPillFocusRing();
         _views.ShowingAllChanged += ShowStepOut;
         Closed += (_, _) => _views.ShowingAllChanged -= ShowStepOut;
@@ -145,7 +147,7 @@ public partial class ViewWindow : Window, IViewHost
             else
             {
                 if (_compactEmpty && _pendingCompactCenter) EnterCompactEmpty();
-                Resume();
+                if (!_inShowView) Resume();
             }
             SavePlacement();
             _views.Save();
@@ -201,6 +203,13 @@ public partial class ViewWindow : Window, IViewHost
 
     // ───────────── Switching views ─────────────
 
+    /// Ensure this host owns the foreground before SwitchTo selects and foregrounds the next view's tab,
+    /// without stealing focus when this host or one of its attached windows is already foreground.
+    internal void PrepareForSwitch()
+    {
+        if (OwnsForeground() != true) Activate();
+    }
+
     /// Show another view here (the main window only, or the first bind): the new view's last active tab
     /// comes up first, then the old view's app windows hide (still owned by this window, so WindowGuard
     /// keeps them with the right host) and its pages collapse and suspend. Showing first avoids a flash
@@ -209,6 +218,7 @@ public partial class ViewWindow : Window, IViewHost
     public void SwitchTo(Workspace next, string? cause = null)
     {
         if (next == _ws) return;
+        _placedBySwitch = null;
         var old = _ws;
         if (_renaming) EndRename(true);
         if (old != null)
@@ -229,18 +239,23 @@ public partial class ViewWindow : Window, IViewHost
         Pill.DataContext = next;
         PillDot.Visibility = _views.ShowingAll ? Visibility.Collapsed : Visibility.Visible;
         foreach (var bar in Bars) bar.Workspace = next;
-        BuildPanes();
+        BuildPanes(place: false);
         _views.RefreshMail(next); // at most every 10 s per view, so flicking through views doesn't queue lists
-        var addressBefore = AddressBar.Visibility;
         AddressBar.Visibility = Visibility.Collapsed; // Activate shows it again for a web tab
         RefreshTaskBar();
         WatchEmailTabs(next);
-        if (addressBefore != AddressBar.Visibility) FlushChromeLayout();
+        FlushChromeLayout();
         // Never a popped-out tab (Decision 19): those show as their own windows, below.
         var show = next.ActiveTab is { } a && next.Tabs.Contains(a) && !IsPopped(a) ? a : null;
         // No active tab (after a restart): the focused pane's first, so the saved focus and every pane's tab stay.
         Select(show ?? ShownRules.FocusedFirst(ShownLayout(), next.FocusedPane, Ordered().Where(t => !IsPopped(t)), t => t.PaneId)
             ?? next.Tabs.FirstOrDefault(t => !IsPopped(t)), remember: false, cause == null ? "view switch" : $"{cause}, view switch");
+        if (_active is not WindowTab && ShownLayout() is Split)
+        {
+            if (_active is WebTab) FlushChromeLayout();
+            PositionActiveWindow();
+        }
+        if (((IViewHost)this).IsShown && _active is WindowTab placedWin) _placedBySwitch = placedWin;
         UpdateEmpty();
         ApplySidePinned();
         if (old != null) _ = Suspend(old);
@@ -285,11 +300,14 @@ public partial class ViewWindow : Window, IViewHost
         list.EmptyClicked += () => ClearPicks();
     }
 
+    internal void ClearPlacedBySwitch() => _placedBySwitch = null;
+
     /// Stop showing the current view here: it moved to another window (pop out / pop back in), or the
     /// main window lost its last view. Its windows are not touched: the caller re-owns or released them.
     /// A main window left without a view is hidden; the next Open switches it to one.
     public void Unbind()
     {
+        _placedBySwitch = null;
         if (_ws is not { } old) return;
         if (_renaming) EndRename(true);
         old.PropertyChanged -= ViewPropertyChanged;
@@ -334,29 +352,49 @@ public partial class ViewWindow : Window, IViewHost
     public void ShowView(bool place = true)
     {
         var wasHidden = !IsVisible && _hwnd != IntPtr.Zero;
-        Show();
-        if (PlacementRules.ReplaceOnShow(wasHidden, Native.IsIconic(_hwnd),
-                Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONULL) != IntPtr.Zero))
+        var wasShown = ((IViewHost)this).IsShown;
+        _inShowView = true;
+        try
         {
-            if (_compactEmpty)
+            Show();
+            if (PlacementRules.ReplaceOnShow(wasHidden, Native.IsIconic(_hwnd),
+                    Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONULL) != IntPtr.Zero))
             {
-                Store.Log("view window (main) was on a monitor that is gone: placed again on the primary monitor");
-                EnterCompactEmpty();
+                if (_compactEmpty)
+                {
+                    Store.Log("view window (main) was on a monitor that is gone: placed again on the primary monitor");
+                    EnterCompactEmpty();
+                }
+                else if (CurrentPlacement() is { } p)
+                {
+                    Store.Log($"view window ({(Shared ? "main" : "popped out")}) was on a monitor that is gone: placed again on the primary monitor");
+                    if (p.Maximized) WindowState = WindowState.Normal; // its restored place is off screen too
+                    ApplyPlacement(p); // maximised again there if it was
+                }
             }
-            else if (CurrentPlacement() is { } p)
+            if (!wasShown) FlushChromeLayout();
+            BringToFront(place);
+            if (!wasShown && IsLoaded && IsVisible && WindowState != WindowState.Minimized && _ws != null)
             {
-                Store.Log($"view window ({(Shared ? "main" : "popped out")}) was on a monitor that is gone: placed again on the primary monitor");
-                if (p.Maximized) WindowState = WindowState.Normal; // its restored place is off screen too
-                ApplyPlacement(p); // maximised again there if it was
+                if (!_views.ShowingAll)
+                    foreach (var v in _views.Views.Where(v => _views.HostWindowOf(v) == this).ToList())
+                        foreach (var t in v.Tabs.OfType<WindowTab>())
+                        {
+                            if (t != _active && !(v == _ws && (t.PoppedOut || ShownHere(t)))) HideWindow(t);
+                            else if (v == _ws && t.PoppedOut && t.PopHidden) HidePopped(t);
+                        }
+                if (place && _active is WebTab web) _ = ShowWeb(web);
+                ShowPoppedWindows();
             }
         }
-        BringToFront(place);
+        finally { _inShowView = false; }
     }
 
     /// ✕: hide its app windows, freeze its pages, hide the window. It stays alive
     /// so the windows it owns are never orphaned.
     public void HideView()
     {
+        _placedBySwitch = null;
         _views.EndShowAll(); // Suspend hides this view's windows: leave "Not focused" for every view
         if (_ws != null)
         {
@@ -380,7 +418,7 @@ public partial class ViewWindow : Window, IViewHost
     /// view's this window hosts (a view switched away from while minimized must not come back).
     void Resume()
     {
-        if (!IsLoaded || !IsVisible || WindowState == WindowState.Minimized || _ws == null) return;
+        if (_inShowView || !IsLoaded || !IsVisible || WindowState == WindowState.Minimized || _ws == null) return;
         // Not while every window is showing (Show all windows): picking a view hides them again.
         // The shown view's popped-out windows come back with it (Decision 19).
         if (!_views.ShowingAll)
@@ -564,10 +602,19 @@ public partial class ViewWindow : Window, IViewHost
     // PositionActiveWindow, no foreground bounce.
     void IViewHost.ShowAdded(Workspace target, WindowTab tab, string cause)
     {
+        var alreadyPlaced = !tab.PoppedOut && ReferenceEquals(_placedBySwitch, tab) && ReferenceEquals(_active, tab) && ((IViewHost)this).IsShown;
+        _placedBySwitch = null;
         if (target != _ws) SwitchTo(target, cause);
+        if (alreadyPlaced)
+        {
+            if (OwnsForeground() != true) Activate();
+            if (OwnsForeground() == true && Native.GetForegroundWindow() != tab.Hwnd)
+                Native.SetForegroundWindow(tab.Hwnd);
+            return;
+        }
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         if (!IsVisible) Show();
-        Activate();
+        if (!OwnsActiveForeground()) Activate();
         if (tab.PoppedOut)
         {
             tab.PopHidden = false;
@@ -581,6 +628,7 @@ public partial class ViewWindow : Window, IViewHost
 
     void IViewHost.TabGone(Workspace ws, TabBase tab)
     {
+        _placedBySwitch = null;
         if (_active == tab) _active = null;
         ForgetFrame(tab);
         var idx = ws.Tabs.IndexOf(tab);
@@ -1202,6 +1250,7 @@ public partial class ViewWindow : Window, IViewHost
     void Activate(TabBase tab)
     {
         if (_reselecting) return;
+        _placedBySwitch = null;
         // A popped-out tab (Decision 19) brings its own window to the front; the content area keeps its tab.
         if (tab is WindowTab { PoppedOut: true } popped)
         {
@@ -1229,11 +1278,14 @@ public partial class ViewWindow : Window, IViewHost
             if (tab.IsEmail || list != ListFor(tab)) list.Select(null);
         SyncEmailSelection();
 
+        var deferHideOld = false;
         switch (tab)
         {
             case WebTab w:
                 AddressBar.Visibility = Visibility.Visible;
                 AddressBar.Text = w.View?.Source?.ToString() ?? w.Url;
+                deferHideOld = oldWin != null && w.View?.CoreWebView2 != null && w.View.Parent == Host
+                    && IsVisible && WindowState != WindowState.Minimized;
                 _ = ShowWeb(w);
                 break;
             case WindowTab win:
@@ -1249,7 +1301,20 @@ public partial class ViewWindow : Window, IViewHost
                 AddressBar.Visibility = Visibility.Collapsed;
                 break;
         }
-        if (oldWin != null && oldWin != tab && !ShownHere(oldWin)) HideWindow(oldWin); // still shown in another pane
+        if (oldWin != null && oldWin != tab && !ShownHere(oldWin))
+        {
+            if (deferHideOld)
+            {
+                var toHide = oldWin;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (toHide.Released || toHide.PoppedOut || _views.ShowingAll || ShownHere(toHide)) return;
+                    if (_views.FindWindowTab(toHide.Hwnd) is { Ws: var ownerWs } && _views.HostWindowOf(ownerWs) != this) return;
+                    HideWindow(toHide);
+                }, DispatcherPriority.Render);
+            }
+            else HideWindow(oldWin); // still shown in another pane
+        }
         SyncPaneStrips();
         UpdateEmpty();
         InvalidatePreviews();
@@ -1339,7 +1404,12 @@ public partial class ViewWindow : Window, IViewHost
                 if (SafeLinks.IsOfficeProtocolScheme(a.Uri))
                 {
                     a.Cancel = true;
-                    Store.Log($"web page: Office protocol iframe navigation blocked ({a.Uri.TrimStart().Split(':')[0]})");
+                    if (!SafeLinks.IsOfficeProtocolUrl(a.Uri))
+                        Store.Log($"web page: invalid Office protocol iframe navigation blocked ({a.Uri.TrimStart().Split(':')[0]})");
+                    else if (a.IsUserInitiated || (SafeLinks.IsSharePointUrl(core.Source) && tab.HostWindow?.IsRecentUserInput(1500) == true))
+                        tab.HostWindow?.LaunchOfficeProtocol(a.Uri, tab);
+                    else
+                        Store.Log($"web page: Office protocol iframe navigation cancelled (not user-initiated: {a.Uri.TrimStart().Split(':')[0]})");
                 }
             };
             core.LaunchingExternalUriScheme += (_, a) =>
@@ -1347,7 +1417,12 @@ public partial class ViewWindow : Window, IViewHost
                 if (SafeLinks.IsOfficeProtocolScheme(a.Uri))
                 {
                     a.Cancel = true;
-                    Store.Log($"web page: Office protocol external scheme launch blocked ({a.Uri.TrimStart().Split(':')[0]})");
+                    if (!SafeLinks.IsOfficeProtocolUrl(a.Uri))
+                        Store.Log($"web page: invalid Office protocol external scheme launch blocked ({a.Uri.TrimStart().Split(':')[0]})");
+                    else if (a.IsUserInitiated || (SafeLinks.IsSharePointUrl(core.Source) && tab.HostWindow?.IsRecentUserInput(1500) == true))
+                        tab.HostWindow?.LaunchOfficeProtocol(a.Uri, tab);
+                    else
+                        Store.Log($"web page: Office protocol external scheme launch cancelled (not user-initiated: {a.Uri.TrimStart().Split(':')[0]})");
                 }
             };
             core.ProcessFailed += (_, a) =>
@@ -1809,6 +1884,7 @@ public partial class ViewWindow : Window, IViewHost
     void HideWindow(WindowTab t)
     {
         t.RememberPop(); // popped out (Decision 19): where it was, for a restart
+        _edgeFlags.Remove(t.Hwnd);
         _edges.RemoveFor(t.Hwnd);
         RemovePaneEdges(t.Hwnd); // shown in another pane
         _frameOnLogged.Remove(t.Hwnd); // review-270 N2: a reused handle logs afresh
@@ -2442,6 +2518,18 @@ public partial class ViewWindow : Window, IViewHost
 
     readonly HashSet<string> _stepFaultLogged = [];
 
+    /// Move/resize a hidden non-helper window to r before showing it, so it never flashes at its old rect/size.
+    static bool MoveWhileHiddenIfNeeded(AttachedWindow saved, Native.RECT r)
+    {
+        if (saved.ViaHelper) return false;
+        var h = new IntPtr(saved.Hwnd);
+        if (Native.IsWindowVisible(h)) return false;
+        if (Native.GetWindowRect(h, out var cur)
+            && cur.Left == r.Left && cur.Top == r.Top && cur.Right == r.Right && cur.Bottom == r.Bottom)
+            return false;
+        return WindowOps.Place(saved, r.Left, r.Top, r.Width, r.Height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+    }
+
     /// PositionActiveWindow's placement of the active tab's window: frameless (for self-drawn Chromium/Electron frames,
     /// strictly inside its pane body) or with its title bar strictly inside its pane body. Never shifts any window
     /// above Host.Top to crop its title bar.
@@ -2450,7 +2538,8 @@ public partial class ViewWindow : Window, IViewHost
         // The same two reads as ever, in the same order: whether it was minimised is kept for the self-check (Glitch).
         if (Native.IsZoomed(win.Hwnd) || (_wasMinimised = Native.IsIconic(win.Hwnd)))
         {
-            WindowOps.Restore(win.Saved, StrayRule.RestoreActivates(_noKeyboard)); // never activated behind (review-285 R1)
+            var restoreRect = LayoutRect(win, tl, br, clip ?? AreaOf(tl, br));
+            WindowOps.RestoreToRect(win.Saved, restoreRect, StrayRule.RestoreActivates(_noKeyboard)); // never activated behind (review-285 R1)
             Glitch.Act(win, "restore");
         }
         win.Saved.RecheckCanCrop(); // a region it had when attached may be gone (T3 Code attached maximized)
@@ -2474,9 +2563,12 @@ public partial class ViewWindow : Window, IViewHost
             _asked = ("title bar", new PxRect(r.Left, r.Top, r.Right, r.Bottom));
             // Posted to a hung app (HungRule): it lands later, so no read of it now is compared with the ask (the self-check,
             // the pane log and the pane floor would see the old rect and lay it out again).
-            if (!IsEmpty(r)
-                && WindowOps.Place(win.Saved, r.Left, r.Top, r.Width, r.Height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW))
-                _asked = null;
+            if (!IsEmpty(r))
+            {
+                var movedHidden = MoveWhileHiddenIfNeeded(win.Saved, r);
+                if (WindowOps.Place(win.Saved, r.Left, r.Top, r.Width, r.Height, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW) || movedHidden)
+                    _asked = null;
+            }
         }
         return false;
     }
@@ -2599,8 +2691,9 @@ public partial class ViewWindow : Window, IViewHost
             return false;
         }
         // Hung since the check above (HungRule): posted, and the caller lays it out with its title bar, as PlaceCropped.
+        var movedHidden = MoveWhileHiddenIfNeeded(win.Saved, r);
         if (WindowOps.Place(win.Saved, r.Left, r.Top, r.Width, r.Height,
-                Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW)) { _frameOnWhy = "not responding"; return false; }
+                Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW) || movedHidden) { _frameOnWhy = "not responding"; return false; }
         if (!win.Saved.KeepCropAfterMove()) { _frameOnWhy = "region given up after the move"; return false; } // as PlaceCropped
         _asked = (FramelessHow, new PxRect(r.Left, r.Top, r.Right, r.Bottom));
         if (!CutOverflow(win, plain, before, _asked.Value.Rect, clip)) { _frameOnWhy = "region given up after the overflow cut"; return false; }
@@ -2824,11 +2917,23 @@ public partial class ViewWindow : Window, IViewHost
         if (ToastBar.Visibility != Visibility.Visible) ShowToast(text, duration: TimeSpan.FromSeconds(2));
     }
 
-    // place false: the caller selects a tab next, which places and foregrounds it (ShowAdded).
+    /// True when this window's active attached app window (or a dialog it owns) already has the foreground:
+    /// calling Window.Activate() would steal focus away from it and cause an app -> Focus -> app bounce.
+    bool OwnsActiveForeground()
+    {
+        if (_active is not WindowTab { Released: false } win) return false;
+        var fg = Native.GetForegroundWindow();
+        if (fg == IntPtr.Zero) return false;
+        if (fg == win.Hwnd) return true;
+        var held = HeldPids();
+        return OwnerChain.Owns(fg, h => h == win.Hwnd, Native.Owner, h => HandsOff.Look(h, held.GetValueOrDefault(h))) == true;
+    }
+
+    // place false: the caller selects a tab next (ShowAdded), or SwitchTo already placed on a visible host.
     void BringToFront(bool place = true)
     {
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
+        if (!OwnsActiveForeground()) Activate();
         if (place) PositionActiveWindow(activate: true);
     }
 

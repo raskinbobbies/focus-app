@@ -32,12 +32,16 @@ public sealed partial class ViewManager
         public bool RuleOnly { get; init; }
         /// The tab on screen whose app opened it, if known: it joins that tab's pane (PaneChoice.NewWindow).
         public TabBase? Opener { get; init; }
+        /// True for an Office document process (Excel/Word/PowerPoint): uses OfficeLaunchGraceMs for show/readiness waits.
+        public bool IsOffice { get; init; }
+        /// Set by NoteCreated when an active Office cross-process claim exists: NoteShown tries NoteShownByOther first,
+        /// keeping this Born entry as a fallback if the claim breaks before the window shows.
+        public bool PreferCross { get; init; }
     }
 
     // Only windows Focus saw being created: a window shown again (one given back with the grey ✕, or
     // an app's main window restored from the tray) was made earlier, so it is never grabbed.
     readonly Dictionary<IntPtr, Born> _born = new();
-    const int JoinDelayMs = 300, JoinTries = 10;
     const long BornMaxAgeMs = 30_000;
     // A window that shows later than this after it was made (a hidden helper window an app shows
     // minutes later) is not "the window you just opened".
@@ -67,16 +71,23 @@ public sealed partial class ViewManager
         if (BrowserLaunchPending(hwnd)) return; // New web tab takes its own window into the view that asked (Decision 15)
         if (((long)Native.GetWindowLongPtr(hwnd, Native.GWL_STYLE) & Native.WS_CHILD) != 0) return;
         var now = Environment.TickCount64;
-        // An active-view browser/WebView2 launch of an Office document beats the same-app rule: leave it to
-        // NoteShownByOther so it joins the view that launched it instead of jumping to another view holding Office.
-        if (_cross.HasOfficeLaunchClaim(now) && HoldsOfficeProcess(pid)
-            && _cross.View is { } claimView && Views.Contains(claimView) && IsShowing(claimView))
-            return;
-        if (RecentFrontView() is not { } front) return;
+        var isOffice = HoldsOfficeProcess(pid);
+        // An active-view launch of an Office document beats the same-app rule: prefer NoteShownByOther so it
+        // joins the launching view with its opener, while still keeping a fallback Born entry so a late-broken
+        // claim doesn't drop the window into nowhere.
+        Workspace? claimFront = isOffice && _cross.HasOfficeLaunchClaim(now, hwnd)
+            && _cross.View is { } claimView && Views.Contains(claimView) && IsShowing(claimView)
+            ? claimView : null;
+        if ((claimFront ?? RecentFrontView()) is not { } front) return;
         if (_born.Count > 32)
             foreach (var old in _born.Where(b => now - b.Value.At > BornMaxAgeMs).Select(b => b.Key).ToList())
                 _born.Remove(old);
-        _born[hwnd] = new Born(pid, front, now) { Opener = OpenerIn(front, pid) };
+        _born[hwnd] = new Born(pid, front, now)
+        {
+            Opener = OpenerIn(front, pid),
+            IsOffice = isOffice,
+            PreferCross = claimFront != null
+        };
     }
 
     /// The tab of ws on screen whose app made a new window (its pane is the one the window joins, PaneChoice): the
@@ -116,6 +127,31 @@ public sealed partial class ViewManager
         _cross.ClaimLaunch(view, view.Name, tab.Title, Environment.TickCount64, officeLaunch);
     }
 
+    /// True when another showing view (other than hiddenWs) has actual Office launch evidence in flight:
+    /// an active explicit OfficeLaunch claim, an unattached Office/helper/splash window in the active _cross
+    /// chain within OfficeLaunchGraceMs, or an unattached Office window in _born for another showing view
+    /// within OfficeLaunchGraceMs — not merely because any held tab is in front.
+    internal bool HasActiveOfficeLaunchForOtherView(Workspace hiddenWs)
+    {
+        var now = Environment.TickCount64;
+        if (_cross.View is { } claimView
+            && claimView != hiddenWs
+            && Views.Contains(claimView)
+            && IsShowing(claimView)
+            && _cross.HasActiveOfficeLaunchEvidence(now, h => !_attached.Contains(h)))
+            return true;
+        foreach (var (hwnd, b) in _born)
+            if (b.IsOffice
+                && !b.RuleOnly
+                && !_attached.Contains(hwnd)
+                && now - b.At <= NewWindowRule.OfficeLaunchGraceMs
+                && b.Front != hiddenWs
+                && Views.Contains(b.Front)
+                && IsShowing(b.Front))
+                return true;
+        return false;
+    }
+
     /// EVENT_SYSTEM_FOREGROUND, Focus's own windows included.
     void NoteForeground(IntPtr hwnd)
     {
@@ -131,7 +167,7 @@ public sealed partial class ViewManager
         var fromBrowser = heldTab is WindowTab wt && NewWindowRule.IsBrowserProcess(wt.Process);
         // When Focus's own host window is in front with an active built-in WebView2 tab, treat that web tab
         // as the active browser tab so external/Office launches from it can claim their new window.
-        if (held == null && host?.View is { ActiveTab: WebTab web } ws && Views.Contains(ws))
+        if (held == null && host is IViewHost { IsShown: true } && host.View is { ActiveTab: WebTab web } ws && Views.Contains(ws))
         {
             held = (ws, ws.Name, web.Title);
             heldTab = web;
@@ -139,7 +175,20 @@ public sealed partial class ViewManager
         }
         if (held != null) _crossOpener = heldTab; // kept as the tracker keeps its claim
         else if (_crossOpener != null && !Views.Any(v => v.Tabs.Contains(_crossOpener))) _crossOpener = null; // its tab is gone
-        _cross.Foreground(hwnd, held, host != null, now, fromBrowser);
+        var keepClaimForOffice = false;
+        if (held == null && chain.Windows.Count > 0
+            && _cross.View is { } claimView && Views.Contains(claimView) && IsShowing(claimView)
+            && _cross.HasOfficeLaunchClaim(now))
+        {
+            var proc = Native.GetProcessName(hwnd);
+            var cls = Native.GetClass(hwnd);
+            var explicitOfficeLaunch = _cross.HasExplicitOfficeLaunch(now);
+            var createdRecently = (_born.TryGetValue(hwnd, out var born) && now - born.At <= NewWindowRule.OfficeLaunchGraceMs)
+                || _cross.IsNew(hwnd, now, NewWindowRule.OfficeLaunchGraceMs);
+            keepClaimForOffice = NewWindowRule.IsNonBreakingOfficeForeground(
+                proc, cls, explicitOfficeLaunch, createdRecently);
+        }
+        _cross.Foreground(hwnd, held, host != null, now, fromBrowser, keepClaimForOffice);
     }
 
     /// The held tab last in front: a window another app opens joins its pane (PaneChoice).
@@ -156,7 +205,7 @@ public sealed partial class ViewManager
         foreach (var fg in chain.Windows)
         {
             if (!_attached.Contains(fg)) continue;
-            if (FindWindowTab(fg) is not { } f || HostWindowOf(f.Ws) is not { } host || host.View != f.Ws) return null;
+            if (FindWindowTab(fg) is not { } f || HostWindowOf(f.Ws) is not { } host || host.View != f.Ws || !((IViewHost)host).IsShown) return null;
             tab = f.Tab;
             return (f.Ws, f.Ws.Name, f.Tab.Title);
         }
@@ -182,14 +231,24 @@ public sealed partial class ViewManager
         var pid = Native.GetPid(hwnd);
         if (HandsOff.Pid(pid, ExeNameCache.NewWindowAgeMs)) return;
         if (((long)Native.GetWindowLongPtr(hwnd, Native.GWL_STYLE) & Native.WS_CHILD) != 0) return;
-        if (Native.GetWindow(hwnd, Native.GW_OWNER) != IntPtr.Zero) return; // menus, tooltips, dialogs
-        // A held app's own windows follow the same-app rule (NoteCreated), except an Office document launched
-        // from the active view's browser/WebView2 tab (which joins the launching view instead of another view).
         if (pid == (uint)Environment.ProcessId || BrowserLaunchPending(hwnd)) return;
-        if (HoldsProcess(pid) && !(_cross.HasOfficeLaunchClaim(now, hwnd) && HoldsOfficeProcess(pid))) return;
+        var hasOwner = Native.GetWindow(hwnd, Native.GW_OWNER) != IntPtr.Zero;
         var cls = Native.GetClass(hwnd);
-        if (ShellClasses.Contains(cls) || cls == "Windows.UI.Core.CoreWindow") return;
         var process = Native.GetProcessName(hwnd);
+        // Office splash screens, startup dialogs (MsoSplash, NUIDialog, bosa_sdm_XL9) and launch helpers
+        // (protocolhandler, msohtmed, OpenWith) carry the claim onward regardless of owner, tool style, or
+        // process age, and never join as tabs themselves.
+        if (NewWindowRule.IsOfficeChainWindow(process, cls))
+        {
+            _cross.Shown(hwnd, Native.GetForegroundWindow(), now, Native.LastInputAt(), splash: true, process, cls);
+            _born.Remove(hwnd);
+            return;
+        }
+        if (hasOwner) return; // menus, tooltips, dialogs
+        // A held app's own windows follow the same-app rule (NoteCreated), except an Office document launched
+        // from an active showing view (which joins the launching view instead of another view).
+        if (HoldsProcess(pid) && !(_cross.HasOfficeLaunchClaim(now, hwnd) && HoldsOfficeProcess(pid))) return;
+        if (ShellClasses.Contains(cls) || cls == "Windows.UI.Core.CoreWindow") return;
         if (ShellProcesses.Contains(process) || (process.Equals("explorer", StringComparison.OrdinalIgnoreCase) && cls != "CabinetWClass")) return;
         // None of these is part of the held app's chain, so their foreground breaks the claim (the Start menu or
         // search taking the front keeps a window launched from there out): an ignored app's windows, and windows
@@ -198,20 +257,22 @@ public sealed partial class ViewManager
         if (RestoreWants(hwnd, process, cls))
         {
             Store.Log($"new window 0x{hwnd.ToInt64():X} [{process}] not joined: a closed tab is waiting for it");
+            _born.Remove(hwnd);
             return;
         }
         // A tool window is never a tab, but a new process's one is its splash screen: it carries the claim on.
         var ex = (long)Native.GetWindowLongPtr(hwnd, Native.GWL_EXSTYLE);
         var tool = (ex & Native.WS_EX_TOOLWINDOW) != 0;
-        var officeLaunch = _cross.HasOfficeLaunchClaim(now, hwnd) && NewWindowRule.IsOfficeProcess(process);
+        var isOffice = NewWindowRule.IsOfficeProcess(process);
+        var officeLaunch = _cross.HasOfficeLaunchClaim(now, hwnd) && isOffice;
         var splash = tool && JustStarted(pid, officeLaunch ? NewWindowRule.OfficeLaunchGraceMs : NewWindowRule.HeldGraceMs);
         if ((ex & Native.WS_EX_NOACTIVATE) != 0 || (tool && !splash)) return;
         var input = Native.LastInputAt();
-        if (_cross.Shown(hwnd, Native.GetForegroundWindow(), now, input, splash, process) is not { } snap) return;
+        if (_cross.Shown(hwnd, Native.GetForegroundWindow(), now, input, splash, process, cls) is not { } snap) return;
         if (_born.Count > 32)
             foreach (var old in _born.Where(b => now - b.Value.At > BornMaxAgeMs).Select(b => b.Key).ToList())
                 _born.Remove(old);
-        _born[hwnd] = new Born(pid, view, now) { Cross = snap, InputAt = input, Opener = _crossOpener };
+        _born[hwnd] = new Born(pid, view, now) { Cross = snap, InputAt = input, Opener = _crossOpener, IsOffice = isOffice };
         NoteShown(hwnd);
     }
 
@@ -235,24 +296,72 @@ public sealed partial class ViewManager
     IEnumerable<(string, string?, bool, bool)> WaitingTabs() => Views.SelectMany(v => v.Tabs).OfType<ClosedTab>()
         .Select(t => (t.App, t.IsApp ? t.Window?.Class : null, t.State == ClosedState.Opening, TabListed(t)));
 
-    /// A window of another process has shown, has a title and the foreground: decide. An admin window that no
-    /// tab holds stays out: the helper's offer is only for an admin app already held (OfferAdminJoin).
+    /// A window of another process has shown, has a title and passes readiness: decide immediately without
+    /// an extra fixed delay. An admin window that no tab holds stays out: the helper's offer is only for an
+    /// admin app already held (OfferAdminJoin).
     async Task JoinCross(IntPtr hwnd, Born b)
     {
-        // A splash screen with a title and the front for a moment is gone by now: only a window still there joins.
-        await Task.Delay(JoinDelayMs);
+        await Task.Yield();
         if (Quitting || !StillThere(hwnd, ExeNameCache.NewWindowAgeMs) || !Native.IsWindowVisible(hwnd) || Native.IsCloaked(hwnd)
-            || _attached.Contains(hwnd)) { _cross.Refused(hwnd); return; }
+            || _attached.Contains(hwnd))
+        {
+            if (!b.IsOffice) RefuseCross(hwnd);
+            return;
+        }
         var pid = Native.GetPid(hwnd);
         var process = Native.GetProcessName(hwnd);
+        var cls = Native.GetClass(hwnd);
+        if (NewWindowRule.IsOfficeChainWindow(process, cls) || NewWindowRule.IsOfficeDialog(process, cls))
+            return;
         var refusal = WindowOps.NeedsHelper(hwnd) ? "runs as administrator (drag it onto the strip yourself)"
             : JoinRefusal(hwnd, pid, process);
         var c = new NewWindowRule.Candidate(process, b.At, b.InputAt, pid == (uint)Environment.ProcessId,
-            HoldsProcess(pid), Native.GetForegroundWindow() == hwnd, refusal);
+            HoldsProcess(pid), IsForegroundForJoin(hwnd, b, process), refusal);
         var v = NewWindowRule.Decide(c, b.Cross, Views.Contains(b.Front) && IsShowing(b.Front), ShowingAll);
         Store.Log($"new window 0x{hwnd.ToInt64():X} [{process}] {v.Reason}");
         if (v.Join) AddWindow(hwnd, b.Front, cause: "new window joined", opener: b.Opener);
-        else _cross.Refused(hwnd);
+        else RefuseCross(hwnd, process, cls);
+    }
+
+    /// Rejects hwnd from the cross-process chain unless it is an Office splash/dialog/helper window,
+    /// which must never poison _cross by setting _broken = true.
+    void RefuseCross(IntPtr hwnd, string? process = null, string? cls = null)
+    {
+        if (process != null || cls != null)
+        {
+            if (NewWindowRule.IsOfficeChainWindow(process, cls) || NewWindowRule.IsOfficeDialog(process, cls))
+                return;
+        }
+        else if (StillThere(hwnd, ExeNameCache.NewWindowAgeMs))
+        {
+            var pid = Native.GetPid(hwnd);
+            if (!HandsOff.Pid(pid, ExeNameCache.NewWindowAgeMs))
+            {
+                var p = Native.GetProcessName(hwnd);
+                var c = Native.GetClass(hwnd);
+                if (NewWindowRule.IsOfficeChainWindow(p, c) || NewWindowRule.IsOfficeDialog(p, c))
+                    return;
+            }
+        }
+        _cross.Refused(hwnd);
+    }
+
+    bool IsWindowOrOwnedForeground(IntPtr hwnd, out FocusApp.OwnerChain.Chain chain, out IntPtr fg)
+    {
+        fg = Native.GetForegroundWindow();
+        if (fg == hwnd) { chain = default; return true; }
+        chain = fg != IntPtr.Zero ? Chain(fg) : new FocusApp.OwnerChain.Chain(Array.Empty<IntPtr>(), null);
+        return chain.Windows.Contains(hwnd);
+    }
+
+    bool IsForegroundForJoin(IntPtr hwnd, Born b, string? process = null)
+    {
+        if (IsWindowOrOwnedForeground(hwnd, out var chain, out var fg)) return true;
+        if (b.Cross is not { } cross) return false;
+        var proc = process ?? (b.IsOffice ? "EXCEL" : null);
+        var isLauncherOrHost = (HostIn(chain) is IViewHost vh && vh.CurrentView == b.Front)
+            || (b.Opener is WindowTab wt && !wt.Released && (fg == wt.Hwnd || chain.Windows.Contains(wt.Hwnd)));
+        return NewWindowRule.ForegroundSatisfied(false, cross, proc, isLauncherOrHost);
     }
 
     /// The view in front now, or until just now (FrontGraceMs).
@@ -296,13 +405,24 @@ public sealed partial class ViewManager
     void NoteShown(IntPtr hwnd)
     {
         var b = _born[hwnd];
-        if (Environment.TickCount64 - b.At > ShowWithinMs) { _born.Remove(hwnd); return; }
+        var showWithin = b.IsOffice ? NewWindowRule.OfficeLaunchGraceMs : ShowWithinMs;
+        if (Environment.TickCount64 - b.At > showWithin) { _born.Remove(hwnd); return; }
+        if (b.PreferCross && b.Cross == null && !b.Queued)
+        {
+            NoteShownByOther(hwnd);
+            if (!_born.TryGetValue(hwnd, out var current) || current != b) return;
+            if (!HandsOff.Pid(b.Pid, ExeNameCache.NewWindowAgeMs) && RestoreWants(hwnd, Native.GetProcessName(hwnd)))
+            {
+                _born.Remove(hwnd);
+                return;
+            }
+        }
         if (!b.Queued) b.ShownRect = Native.GetWindowRect(hwnd, out var r) ? r : null;
         Application.Current.Dispatcher.BeginInvoke(() => JoinLater(hwnd), DispatcherPriority.Background);
     }
 
-    /// The window showed: once it has been visible a moment and has a title, decide. Splash screens
-    /// and transient windows are gone (or still untitled) by then.
+    /// The window showed: check readiness immediately, then poll adaptively (100 ms for the first 10 ticks,
+    /// then 300 ms), waiting up to OfficeLaunchGraceMs (15 s) for Office windows.
     async void JoinLater(IntPtr hwnd)
     {
         if (!_born.TryGetValue(hwnd, out var b) || b.Queued) return;
@@ -311,35 +431,42 @@ public sealed partial class ViewManager
         b.Queued = true;
         try
         {
+            var deadline = Environment.TickCount64 + NewWindowRule.MaxJoinWaitMs(b.IsOffice);
             var held = false; // the button was seen held over it
             for (var i = 0; ; i++)
             {
-                if (i == JoinTries)
+                var delay = NewWindowRule.NextPollDelayMs(i);
+                if (delay > 0)
                 {
-                    _born.Remove(hwnd);
-                    // Another app's window that never got a title or the foreground: only logged (NewWindowRule).
-                    if (b.Cross != null)
+                    var remaining = deadline - Environment.TickCount64;
+                    if (remaining <= 0)
                     {
-                        _cross.Refused(hwnd);
-                        Store.Log($"new window 0x{hwnd.ToInt64():X} [{Native.GetProcessName(hwnd)}] not joined: no title or foreground in time");
+                        _born.Remove(hwnd);
+                        // Another app's window that never got a title or the foreground: only logged (NewWindowRule).
+                        if (b.Cross != null)
+                        {
+                            RefuseCross(hwnd);
+                            Store.Log($"new window 0x{hwnd.ToInt64():X} [{Native.GetProcessName(hwnd)}] not joined: no title or foreground in time");
+                        }
+                        else if (b.RuleOnly)
+                            Store.Log($"new window 0x{hwnd.ToInt64():X} [{Native.GetProcessName(hwnd)}] not sorted: no title or foreground in time");
+                        return;
                     }
-                    else if (b.RuleOnly)
-                        Store.Log($"new window 0x{hwnd.ToInt64():X} [{Native.GetProcessName(hwnd)}] not sorted: no title or foreground in time");
-                    return;
+                    await Task.Delay((int)Math.Min(delay, remaining)); // resumes on the UI thread (started from a dispatcher callback)
                 }
-                await Task.Delay(JoinDelayMs); // resumes on the UI thread (started from a dispatcher callback)
                 if (!_born.TryGetValue(hwnd, out var now) || now != b) return; // destroyed (handle maybe reused)
                 if (Quitting || !StillThere(hwnd, ExeNameCache.NewWindowAgeMs) || _attached.Contains(hwnd)) { _born.Remove(hwnd); return; }
                 if (!Native.IsWindowVisible(hwnd)) { b.Queued = false; return; } // a later show asks again
                 if (Native.GetTitle(hwnd).Length == 0 || Native.IsCloaked(hwnd)) continue;
-                // Another app's window joins only once it has the foreground (NewWindowRule).
-                if (b.Cross != null && Native.GetForegroundWindow() != hwnd) continue;
+                // Another app's window joins once it (or an owned dialog) has the foreground, or — under an
+                // Office claim — while the launching tab or Focus host still holds foreground (taskbar flash).
+                if (b.Cross != null && !IsForegroundForJoin(hwnd, b)) continue;
                 // A window only a rule would take (Decision 20) must come to the front by itself, as a window you
                 // opened does: a background prompt that only flashes on the taskbar is never hidden into a view.
-                if (b.RuleOnly && Native.GetForegroundWindow() != hwnd) continue;
+                if (b.RuleOnly && !IsWindowOrOwnedForeground(hwnd, out _, out _)) continue;
                 // Torn out of a browser or Explorer and still being dragged: you're placing it yourself
                 // (the drop strip covers dropping it into a view).
-                if (hwnd == _dragHwnd) { _born.Remove(hwnd); _cross.Refused(hwnd); return; }
+                if (hwnd == _dragHwnd) { _born.Remove(hwnd); RefuseCross(hwnd); return; }
                 if (!(Native.PrimaryButtonDown && UnderCursor(hwnd))) break;
                 // The button is held over it: a click landing in it (clicking into a fresh document), or a
                 // drag not seen as one yet. Look again; one that moved since it showed is being placed by hand.
@@ -348,7 +475,7 @@ public sealed partial class ViewManager
             _born.Remove(hwnd);
             if (held && b.ShownRect is { } shown && Native.GetWindowRect(hwnd, out var at)
                 && (at.Left != shown.Left || at.Top != shown.Top || at.Width != shown.Width || at.Height != shown.Height))
-                { _cross.Refused(hwnd); return; }
+                { RefuseCross(hwnd); return; }
             // An auto-sort rule beats Decision 7 (Decision 20).
             if (await SortByRule(hwnd, b) || b.RuleOnly) return;
             if (Quitting || !StillThere(hwnd, ExeNameCache.NewWindowAgeMs) || _attached.Contains(hwnd)) return; // gone while a rule asked its file
@@ -447,11 +574,14 @@ public sealed partial class ViewManager
     static bool UnderCursor(IntPtr hwnd) =>
         Native.GetCursorPos(out var p) && Native.GetWindowRect(hwnd, out var r) && r.Contains(p);
 
-    /// The view in front if it holds the app; else a view on screen showing the app in one of its panes,
-    /// most recently used first. A hidden view never takes it: that would switch views under the user.
+    /// The view in front if it holds the app — or when PreferCross was set by an active Office cross-process
+    /// launch claim for b.Front — else a view on screen showing the app in one of its panes, most recently used
+    /// first. A hidden view never takes it: that would switch views under the user.
     Workspace? PickView(Born b)
     {
-        if (Views.Contains(b.Front) && IsShowing(b.Front) && Holds(b.Front, b.Pid)) return b.Front;
+        if (Views.Contains(b.Front) && IsShowing(b.Front)
+            && (Holds(b.Front, b.Pid) || b.PreferCross))
+            return b.Front;
         return _recent.FirstOrDefault(v => Views.Contains(v) && IsShowing(v)
             && ShownRules.ShownTabs(v).Any(s => s is WindowTab { Released: false } t && t.Saved.Pid == b.Pid));
     }

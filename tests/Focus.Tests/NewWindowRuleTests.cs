@@ -170,15 +170,129 @@ public class NewWindowRuleTests
         Assert.Contains("ActiveView", fromWeb.Reason);
     }
 
-    [Fact]
-    public void Same_app_rule_still_applies_to_non_browser_or_non_office_windows()
+    [Theory]
+    [InlineData("Outlook - Q4 Budget.msg", "EXCEL")]
+    [InlineData("File Explorer - Reports", "EXCEL")]
+    [InlineData("Microsoft Teams", "WINWORD")]
+    [InlineData("T3 Code", "POWERPNT")]
+    public void Any_unbroken_held_tab_gets_office_launch_grace_and_beats_same_app_rule(string tabTitle, string officeProcess)
     {
-        var t3Held = HeldInFront();
-        var excel = new Candidate("EXCEL", T, InputAt: T - 100, IsFocus: false, HeldProcess: true, IsForeground: true, Refusal: null);
-        Assert.False(Decide(excel, t3Held).Join);
+        var nonBrowserHeld = new Held("ActiveView", tabTitle, T - 10_000, Broken: false, ChainInFront: false);
+        var cand = new Candidate(officeProcess, T, InputAt: T - 10_000, IsFocus: false, HeldProcess: true, IsForeground: true, Refusal: null);
 
+        Assert.True(IsOfficeLaunch(nonBrowserHeld, officeProcess));
+        Assert.True(Recent(nonBrowserHeld, T, T - 10_000, officeProcess));
+        var verdict = Decide(cand, nonBrowserHeld);
+        Assert.True(verdict.Join);
+        Assert.Contains("ActiveView", verdict.Reason);
+
+        // Broken claim never qualifies as an Office launch and cannot beat same-app or join.
+        var brokenHeld = nonBrowserHeld with { Broken = true };
+        Assert.False(IsOfficeLaunch(brokenHeld, officeProcess));
+        Assert.False(Decide(cand, brokenHeld).Join);
+    }
+
+    [Fact]
+    public void Same_app_rule_still_applies_to_non_office_windows()
+    {
         var browserHeld = new Held("ActiveView", "Brave", long.MaxValue, Broken: false, ChainInFront: false, FromBrowser: true);
         var explorer = Explorer() with { HeldProcess = true };
         Assert.False(Decide(explorer, browserHeld).Join);
+
+        var t3Held = HeldInFront();
+        Assert.False(Decide(explorer, t3Held).Join);
+    }
+
+    [Theory]
+    [InlineData("protocolhandler", true)]
+    [InlineData("protocolhandler.exe", true)]
+    [InlineData("msohtmed", true)]
+    [InlineData("MSOHTMED.EXE", true)]
+    [InlineData("OpenWith", true)]
+    [InlineData("OpenWith.exe", true)]
+    [InlineData("EXCEL", false)]
+    [InlineData("explorer", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Office_helper_processes_are_recognised(string? process, bool expected) =>
+        Assert.Equal(expected, IsOfficeHelperProcess(process));
+
+    [Theory]
+    [InlineData("MsoSplash", true)]
+    [InlineData("NUIDialog", true)]
+    [InlineData("bosa_sdm_XL9", true)]
+    [InlineData("bosa_sdm_msword", true)]
+    [InlineData("XLMAIN", false)]
+    [InlineData("#32770", false)]
+    [InlineData("Shell_TrayWnd", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Office_transient_classes_are_recognised(string? windowClass, bool expected) =>
+        Assert.Equal(expected, IsOfficeTransientClass(windowClass));
+
+    [Theory]
+    [InlineData("EXCEL", "MsoSplash", false, false, true, true)]
+    [InlineData("EXCEL", "NUIDialog", false, false, true, true)]
+    [InlineData("EXCEL", "bosa_sdm_XL9", false, false, true, true)]
+    [InlineData("protocolhandler", "SomeDialog", false, false, true, true)]
+    [InlineData("protocolhandler", "#32770", false, false, true, true)]
+    [InlineData("msohtmed", "HiddenWnd", false, false, true, true)]
+    [InlineData("OpenWith", "ApplicationFrameWindow", false, false, true, true)]
+    [InlineData("EXCEL", "#32770", false, false, false, true)]
+    [InlineData("WINWORD", "#32770", false, false, false, true)]
+    [InlineData("EXCEL", "XLMAIN", false, false, false, false)]
+    [InlineData("EXCEL", "XLMAIN", true, false, false, true)]
+    [InlineData("EXCEL", "XLMAIN", false, true, false, true)]
+    [InlineData("WINWORD", "OpusApp", false, false, false, false)]
+    [InlineData("WINWORD", "OpusApp", false, true, false, true)]
+    [InlineData("POWERPNT", "PPTFrameClass", true, false, false, true)]
+    [InlineData("OUTLOOK", "#32770", false, false, false, false)]
+    [InlineData("notepad", "#32770", true, true, false, false)]
+    [InlineData("explorer", "#32770", true, true, false, false)]
+    [InlineData("explorer", "Shell_TrayWnd", true, true, false, false)]
+    [InlineData("notepad", "Notepad", true, true, false, false)]
+    public void Office_chain_and_non_breaking_foreground_classification(
+        string process,
+        string windowClass,
+        bool explicitOfficeLaunch,
+        bool createdRecently,
+        bool expectedChain,
+        bool expectedNonBreakingFg)
+    {
+        Assert.Equal(expectedChain, IsOfficeChainWindow(process, windowClass));
+        Assert.Equal(expectedNonBreakingFg,
+            IsNonBreakingOfficeForeground(process, windowClass, explicitOfficeLaunch, createdRecently));
+    }
+
+    [Fact]
+    public void Adaptive_polling_checks_immediately_then_fast_then_slow_with_15s_office_budget()
+    {
+        Assert.Equal(0, NextPollDelayMs(0));
+        for (var i = 1; i <= FastPollTicks; i++)
+            Assert.Equal(FastPollDelayMs, NextPollDelayMs(i));
+        Assert.Equal(SlowPollDelayMs, NextPollDelayMs(FastPollTicks + 1));
+        Assert.Equal(SlowPollDelayMs, NextPollDelayMs(50));
+
+        Assert.Equal(JoinMaxWaitMs, MaxJoinWaitMs(isOffice: false));
+        Assert.Equal(OfficeLaunchGraceMs, MaxJoinWaitMs(isOffice: true));
+    }
+
+    [Fact]
+    public void ForegroundSatisfied_accepts_owner_chain_and_office_launcher_or_host()
+    {
+        var outlookHeld = new Held("Work", "Budget Email - Outlook", long.MaxValue, Broken: false, ChainInFront: false);
+        var brokenHeld = outlookHeld with { Broken = true };
+
+        // Candidate itself or its owned dialog in front: always satisfied.
+        Assert.True(ForegroundSatisfied(isCandidateOrOwned: true, outlookHeld, "explorer", isLauncherOrViewHost: false));
+        Assert.True(ForegroundSatisfied(isCandidateOrOwned: true, outlookHeld, "EXCEL", isLauncherOrViewHost: false));
+
+        // Taskbar-flash case: 2nd Excel workbook opens while launching tab or Focus host still holds foreground.
+        Assert.True(ForegroundSatisfied(isCandidateOrOwned: false, outlookHeld, "EXCEL", isLauncherOrViewHost: true));
+        Assert.False(ForegroundSatisfied(isCandidateOrOwned: false, outlookHeld, "EXCEL", isLauncherOrViewHost: false));
+        Assert.False(ForegroundSatisfied(isCandidateOrOwned: false, brokenHeld, "EXCEL", isLauncherOrViewHost: true));
+
+        // Non-Office apps still require taking foreground themselves (or owning the foreground dialog).
+        Assert.False(ForegroundSatisfied(isCandidateOrOwned: false, outlookHeld, "explorer", isLauncherOrViewHost: true));
     }
 }

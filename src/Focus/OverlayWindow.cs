@@ -39,13 +39,14 @@ sealed class OverlayWindow : Window
         Theme.Track(this);
         SourceInitialized += (_, _) =>
         {
-            var h = new WindowInteropHelper(this).Handle;
-            var ex = (long)Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE);
-            Native.SetWindowLongPtr(h, Native.GWL_EXSTYLE, new IntPtr(ex | Native.WS_EX_TOOLWINDOW));
+            _hwnd = new WindowInteropHelper(this).Handle;
+            var ex = (long)Native.GetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE);
+            Native.SetWindowLongPtr(_hwnd, Native.GWL_EXSTYLE, new IntPtr(ex | Native.WS_EX_TOOLWINDOW));
             // No system menu, so no Alt+Space; Alt+F4 is refused in OnClosing.
-            var style = (long)Native.GetWindowLongPtr(h, Native.GWL_STYLE);
-            Native.SetWindowLongPtr(h, Native.GWL_STYLE, new IntPtr(style & ~WS_SYSMENU));
-            HwndSource.FromHwnd(h)?.AddHook(WndProc);
+            var style = (long)Native.GetWindowLongPtr(_hwnd, Native.GWL_STYLE);
+            Native.SetWindowLongPtr(_hwnd, Native.GWL_STYLE, new IntPtr(style & ~WS_SYSMENU));
+            Native.SetTransitionsDisabled(_hwnd, true);
+            HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
         };
     }
 

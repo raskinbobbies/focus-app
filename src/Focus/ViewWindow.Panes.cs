@@ -92,8 +92,12 @@ partial class ViewWindow
         e.AskRelayout = (app, ms) => _ = Dispatcher.InvokeAsync(async () =>
         {
             if (ms > 0) await Task.Delay(ms);
-            if (ShownWindowsHere().Any(t => t.Hwnd == app) && !_views.ShowingAll && Native.IsWindowVisible(app)
-                && !Native.IsIconic(app)) PositionActiveWindow();
+            if (ShownWindowsHere().FirstOrDefault(t => t.Hwnd == app) is { } w && !_views.ShowingAll
+                && Native.IsWindowVisible(app) && !Native.IsIconic(app))
+            {
+                if (ms > 0) ReplaceEdgesOnly(w);
+                else PositionActiveWindow();
+            }
             else RemovePaneEdges(app);
         });
         return _paneEdges[win.Hwnd] = e;
@@ -107,6 +111,7 @@ partial class ViewWindow
             _paneEdges[h].AskRelayout = null;
             _paneEdges[h].Dispose();
             _paneEdges.Remove(h);
+            _edgeFlags.Remove(h);
             _paneLogged.Remove(h); // review-263 Nit 1; a held-back line for it goes too
             _otherBodies.Remove(h);
             _panePending.Remove(h);

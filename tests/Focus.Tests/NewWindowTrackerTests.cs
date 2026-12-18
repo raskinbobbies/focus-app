@@ -158,4 +158,191 @@ public class NewWindowTrackerTests
         _t.Created(Excel, _now);
         Assert.Null(_t.Shown(Excel, Excel, _now, _input, splash: false, process: "EXCEL"));
     }
+
+    [Theory]
+    [InlineData("Outlook - Quarterly Numbers.msg", "EXCEL")]
+    [InlineData("File Explorer - Budgets", "EXCEL")]
+    [InlineData("Microsoft Teams", "WINWORD")]
+    [InlineData("T3 Code", "POWERPNT")]
+    public void Non_browser_held_apps_claim_slow_office_windows_even_when_office_held_elsewhere(string tabTitle, string officeProcess)
+    {
+        const nint AppTab = 50, OfficeWin = 51;
+        _t.Foreground(AppTab, ("ClientA", "ClientA", tabTitle), focusHost: false, _now, fromBrowser: false);
+        Click();
+        Assert.True(_t.HasOfficeLaunchClaim(_now));
+
+        // Office window created at +2 s and shows 10 s later (total 12 s <= OfficeLaunchGraceMs).
+        At(2_000); _t.Created(OfficeWin, _now);
+        At(10_000);
+        Assert.True(_t.IsNew(OfficeWin, _now, _t.MaxCreatedAgeMs(_now, OfficeWin)));
+        var held = _t.Shown(OfficeWin, AppTab, _now, _input, splash: false, process: officeProcess);
+        Assert.NotNull(held);
+        var verdict = NewWindowRule.Decide(
+            new(officeProcess, _now, _input, IsFocus: false, HeldProcess: true, IsForeground: true, Refusal: null),
+            held, viewShowing: true, showingAll: false);
+        Assert.True(verdict.Join);
+        Assert.Contains("ClientA", verdict.Reason);
+    }
+
+    [Fact]
+    public void Office_splash_startup_dialogs_and_helpers_carry_claim_without_breaking_it()
+    {
+        const nint OutlookTab = 60, Helper = 61, SplashWin = 62, Dialog = 63, SysDialog = 64, ExcelWin = 65;
+        _t.Foreground(OutlookTab, ("Finance", "Finance", "Q4 Forecast - Outlook"), focusHost: false, _now, fromBrowser: false);
+        Click();
+
+        // protocolhandler, MsoSplash, NUIDialog, and #32770 take foreground and show before XLMAIN appears.
+        At(500); _t.Created(Helper, _now);
+        _t.Foreground(Helper, null, focusHost: false, _now, officeTransientOrApp: true);
+        Assert.Null(_t.Shown(Helper, Helper, _now, _input, splash: true, process: "protocolhandler", windowClass: "HelperWnd"));
+        Assert.True(_t.HasOfficeLaunchClaim(_now));
+
+        At(1_500); _t.Created(SplashWin, _now);
+        _t.Foreground(SplashWin, null, focusHost: false, _now, officeTransientOrApp: true);
+        Assert.Null(_t.Shown(SplashWin, SplashWin, _now, _input, splash: true, process: "EXCEL", windowClass: "MsoSplash"));
+        Assert.True(_t.HasOfficeLaunchClaim(_now));
+
+        At(2_000); _t.Created(Dialog, _now);
+        _t.Foreground(Dialog, null, focusHost: false, _now, officeTransientOrApp: true);
+        Assert.Null(_t.Shown(Dialog, Dialog, _now, _input, splash: true, process: "EXCEL", windowClass: "NUIDialog"));
+        _t.Refused(Dialog, officeTransient: true); // refusing an Office dialog must never poison _broken
+        Assert.True(_t.HasOfficeLaunchClaim(_now));
+
+        At(2_000); _t.Foreground(SysDialog, null, focusHost: false, _now, officeTransientOrApp: true);
+        Assert.True(_t.HasOfficeLaunchClaim(_now));
+
+        // 5 s later (11 s total), the real Excel workbook window appears and joins "Finance".
+        At(1_000); _t.Created(ExcelWin, _now);
+        At(4_000); _t.Foreground(ExcelWin, null, focusHost: false, _now, officeTransientOrApp: true);
+        var held = _t.Shown(ExcelWin, ExcelWin, _now, _input, splash: false, process: "EXCEL", windowClass: "XLMAIN");
+        Assert.NotNull(held);
+        var verdict = NewWindowRule.Decide(
+            new("EXCEL", _now, _input, IsFocus: false, HeldProcess: true, IsForeground: true, Refusal: null),
+            held, viewShowing: true, showingAll: false);
+        Assert.True(verdict.Join);
+        Assert.Contains("Finance", verdict.Reason);
+    }
+
+    [Fact]
+    public void Active_office_launch_evidence_requires_explicit_launch_or_unattached_office_chain()
+    {
+        const nint OutlookTab = 70, SplashWin = 71, ExcelWin = 72;
+
+        // Merely having a held tab in front is NOT active Office launch evidence: clicking a pinned Excel
+        // taskbar icon when no document is launching must still wake the hidden Excel view.
+        _t.Foreground(OutlookTab, ("Work", "Work", "Inbox - Outlook"), focusHost: false, _now, fromBrowser: false);
+        Click();
+        Assert.True(_t.HasOfficeLaunchClaim(_now));
+        Assert.False(_t.HasExplicitOfficeLaunch(_now));
+        Assert.False(_t.HasActiveOfficeLaunchEvidence(_now));
+
+        // A non-Office cross-process window (Explorer) in the chain is NOT Office launch evidence either.
+        At(200); _t.Created(Explorer, _now);
+        Assert.NotNull(_t.Shown(Explorer, OutlookTab, _now, _input, splash: false, process: "explorer", windowClass: "CabinetWClass"));
+        Assert.False(_t.HasActiveOfficeLaunchEvidence(_now));
+
+        // Once an Office splash/helper takes foreground or shows, evidence becomes true (unless attached/destroyed/expired).
+        At(300); _t.Created(SplashWin, _now);
+        _t.Foreground(SplashWin, null, focusHost: false, _now, officeTransientOrApp: true);
+        Assert.True(_t.HasActiveOfficeLaunchEvidence(_now));
+        Assert.False(_t.HasActiveOfficeLaunchEvidence(_now, include: h => h != SplashWin)); // excluded if already attached
+        _t.Destroyed(SplashWin);
+        Assert.False(_t.HasActiveOfficeLaunchEvidence(_now));
+
+        // An Office workbook showing via Shown also counts as evidence within OfficeLaunchGraceMs.
+        At(300); _t.Created(ExcelWin, _now);
+        Assert.NotNull(_t.Shown(ExcelWin, OutlookTab, _now, _input, splash: false, process: "EXCEL", windowClass: "XLMAIN"));
+        Assert.True(_t.HasActiveOfficeLaunchEvidence(_now));
+        Assert.False(_t.HasActiveOfficeLaunchEvidence(_now + NewWindowRule.OfficeLaunchGraceMs + 1));
+
+        // Explicit ClaimLaunch(..., officeLaunch: true) provides evidence within OfficeLaunchGraceMs,
+        // and clears once a different held tab takes foreground or the grace window expires.
+        At(200);
+        _t.ClaimLaunch("Work", "Work", "SharePoint", _now, officeLaunch: true);
+        Assert.True(_t.HasExplicitOfficeLaunch(_now));
+        Assert.True(_t.HasActiveOfficeLaunchEvidence(_now));
+        Assert.False(_t.HasExplicitOfficeLaunch(_now + NewWindowRule.OfficeLaunchGraceMs + 1));
+        Assert.False(_t.HasActiveOfficeLaunchEvidence(_now + NewWindowRule.OfficeLaunchGraceMs + 1));
+
+        _t.Foreground(ExcelWin, ("Work", "Work", "Book1.xlsx - Excel"), focusHost: false, _now);
+        Assert.False(_t.HasExplicitOfficeLaunch(_now));
+        Assert.False(_t.HasActiveOfficeLaunchEvidence(_now));
+    }
+
+    [Fact]
+    public void Alt_tabbing_to_existing_unheld_excel_window_breaks_claim()
+    {
+        const nint ExistingExcel = 80, NewExcel = 81;
+        Front(T3); Click();
+
+        // An existing unheld Excel window was not created recently and there is no explicit OfficeLaunch:
+        // IsNonBreakingOfficeForeground is false, so Foreground breaks the claim.
+        var nonBreaking = NewWindowRule.IsNonBreakingOfficeForeground(
+            "EXCEL", "XLMAIN",
+            explicitOfficeLaunch: _t.HasExplicitOfficeLaunch(_now),
+            createdRecently: _t.IsNew(ExistingExcel, _now, NewWindowRule.OfficeLaunchGraceMs));
+        Assert.False(nonBreaking);
+
+        At(500);
+        _t.Foreground(ExistingExcel, null, focusHost: false, _now, officeTransientOrApp: nonBreaking);
+        Assert.False(_t.HasOfficeLaunchClaim(_now));
+        _t.Created(NewExcel, _now);
+        Assert.Null(_t.Shown(NewExcel, NewExcel, _now, _input, splash: false, process: "EXCEL", windowClass: "XLMAIN"));
+    }
+
+    [Fact]
+    public void ViewManager_NewWindows_wires_office_join_improvements()
+    {
+        var text = SourceText.Read("ViewManager.NewWindows.cs");
+
+        var noteCreated = SourceText.Body(text, "void NoteCreated(IntPtr hwnd)");
+        Assert.Contains("_cross.HasOfficeLaunchClaim(now, hwnd)", noteCreated);
+        Assert.Contains("PreferCross = claimFront != null", noteCreated);
+
+        var noteForeground = SourceText.Body(text, "void NoteForeground(IntPtr hwnd)");
+        Assert.Contains("_cross.HasExplicitOfficeLaunch(now)", noteForeground);
+        Assert.Contains("_cross.IsNew(hwnd, now, NewWindowRule.OfficeLaunchGraceMs)", noteForeground);
+        Assert.Contains("NewWindowRule.IsNonBreakingOfficeForeground(", noteForeground);
+
+        var heldTabAt = SourceText.Body(text, "? HeldTabAt(");
+        Assert.Contains("!((IViewHost)host).IsShown", heldTabAt);
+
+        var noteShownByOther = SourceText.Body(text, "void NoteShownByOther(IntPtr hwnd)");
+        RestoreListedTests.InOrder(noteShownByOther,
+            "if (RestoreWants(hwnd, process, cls))",
+            "_born.Remove(hwnd);",
+            "return;");
+
+        var noteShown = SourceText.Body(text, "void NoteShown(IntPtr hwnd)");
+        Assert.Contains("b.IsOffice ? NewWindowRule.OfficeLaunchGraceMs : ShowWithinMs", noteShown);
+        RestoreListedTests.InOrder(noteShown,
+            "if (b.PreferCross && b.Cross == null && !b.Queued)",
+            "NoteShownByOther(hwnd);",
+            "if (!_born.TryGetValue(hwnd, out var current) || current != b) return;",
+            "RestoreWants(hwnd, Native.GetProcessName(hwnd))",
+            "_born.Remove(hwnd);");
+
+        var pickView = SourceText.Body(text, "Workspace? PickView(Born b)");
+        Assert.Contains("Holds(b.Front, b.Pid) || b.PreferCross", pickView);
+        Assert.DoesNotContain("b.IsOffice || HoldsOfficeProcess(b.Pid)", pickView);
+
+        var joinLater = SourceText.Body(text, "async void JoinLater(IntPtr hwnd)");
+        Assert.Contains("NewWindowRule.MaxJoinWaitMs(b.IsOffice)", joinLater);
+        Assert.Contains("NewWindowRule.NextPollDelayMs(i)", joinLater);
+        Assert.Contains("IsForegroundForJoin(hwnd, b)", joinLater);
+
+        var joinCross = SourceText.Body(text, "async Task JoinCross(IntPtr hwnd, Born b)");
+        Assert.DoesNotContain("Task.Delay(", joinCross);
+        Assert.Contains("IsForegroundForJoin(hwnd, b, process)", joinCross);
+
+        var helper = SourceText.Body(text, "internal bool HasActiveOfficeLaunchForOtherView(Workspace hiddenWs)");
+        Assert.Contains("claimView != hiddenWs", helper);
+        Assert.Contains("IsShowing(claimView)", helper);
+        Assert.Contains("_cross.HasActiveOfficeLaunchEvidence(now, h => !_attached.Contains(h))", helper);
+        Assert.Contains("foreach (var (hwnd, b) in _born)", helper);
+        Assert.Contains("b.IsOffice", helper);
+        Assert.Contains("!_attached.Contains(hwnd)", helper);
+        Assert.Contains("NewWindowRule.OfficeLaunchGraceMs", helper);
+        Assert.DoesNotContain("_cross.HasOfficeLaunchClaim(", helper);
+    }
 }

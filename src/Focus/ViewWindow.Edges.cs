@@ -33,16 +33,25 @@ partial class ViewWindow
         _views.ShowingAllChanged += RemoveEdgesForShowAll;
         _views.ForegroundChanged += RetryEdges;
         _edges.HeldPids = HeldPids;
-        // A fresh probe to read again, a blocker that found its app moved, or blockers that had no safe place
+        // A fresh probe to read again (ms > 0), a blocker that found its app moved, or blockers that had no safe place
         // before the foreground changed (EdgeBlockers.AskRelayout).
         _edges.AskRelayout = (app, ms) => _ = Dispatcher.InvokeAsync(async () =>
         {
             if (ms > 0) await Task.Delay(ms);
-            // Still the window on show here, and not while every window is out on the desktop: lay it out,
-            // which places the blockers again. Otherwise they go.
+            // Still the window on show here, and not while every window is out on the desktop: a delayed probe-settle
+            // only re-places the edge blockers so the app window never jumps 250 ms later; an immediate relayout
+            // (moved app, waiting blockers) lays out the focused pane. Otherwise they go.
             if (_active is WindowTab w && w.Hwnd == app && !w.Released && !_views.ShowingAll
-                && Native.IsWindowVisible(app) && !Native.IsIconic(app)) PositionActiveWindow(focusedOnly: true);
-            else _edges.RemoveFor(app);
+                && Native.IsWindowVisible(app) && !Native.IsIconic(app))
+            {
+                if (ms > 0) ReplaceEdgesOnly(w);
+                else PositionActiveWindow(focusedOnly: true);
+            }
+            else
+            {
+                _edgeFlags.Remove(app);
+                _edges.RemoveFor(app);
+            }
         });
         Closed += (_, _) =>
         {
@@ -84,12 +93,36 @@ partial class ViewWindow
 
     void RemoveEdgesForShowAll() { if (_views.ShowingAll) { _edges.Remove(); RemovePaneEdges(); } }
 
+    // Remembered cropped/regionOnly flags from the last PlaceEdges call per window, so a delayed probe-settle
+    // relayout can re-place only the edge blockers without triggering a full PositionActiveWindow().
+    readonly Dictionary<IntPtr, (bool Cropped, bool RegionOnly)> _edgeFlags = [];
+
+    /// Re-place only win's edge blockers using its current content/pane rect (delayed probe-settle).
+    void ReplaceEdgesOnly(WindowTab win)
+    {
+        if (!IsLoaded || !IsVisible || WindowState == WindowState.Minimized || Native.IsIconic(_hwnd)) return;
+        if (Host.ActualWidth < 1 || Host.ActualHeight < 1 || PresentationSource.FromVisual(Host) == null) return;
+        var tl = Host.PointToScreen(new Point(0, 0));
+        var br = Host.PointToScreen(new Point(Host.ActualWidth, Host.ActualHeight));
+        var bodies = PaneBodies(tl, br);
+        if (bodies != null && _ws != null)
+        {
+            var pane = ShownRules.PaneOf(ShownLayout(), win == _active ? _ws.FocusedPane : win.PaneId);
+            if (!bodies.TryGetValue(pane, out var body)) return;
+            tl = Corner(body.Left, body.Top);
+            br = Corner(body.Right, body.Bottom);
+        }
+        var (cropped, regionOnly) = _edgeFlags.GetValueOrDefault(win.Hwnd);
+        PlaceEdges(win, tl, br, cropped, regionOnly);
+    }
+
     /// Cover win's edges round the content area (tl, br: its corners on screen). cropped: its title bar is
     /// cut away (PlaceCropped), or it has none to cut (CropRules.TopEdgeCovered), so its top edge is covered too.
     void PlaceEdges(WindowTab win, Point tl, Point br, bool cropped, bool regionOnly = false)
     {
         // An admin window (held through the admin helper): Focus may not own it or send it WM_NCHITTEST.
-        if (win.Saved.ViaHelper) { _edges.RemoveFor(win.Hwnd); RemovePaneEdges(win.Hwnd); return; }
+        if (win.Saved.ViaHelper) { _edgeFlags.Remove(win.Hwnd); _edges.RemoveFor(win.Hwnd); RemovePaneEdges(win.Hwnd); return; }
+        _edgeFlags[win.Hwnd] = (cropped, regionOnly);
         // The focused pane's blockers, or the window's own in another pane (review M1).
         if (!EdgesFor(win).Place(win.Hwnd, win.Saved.Pid, _hwnd,
             new Native.RECT { Left = (int)tl.X, Top = (int)tl.Y, Right = (int)br.X, Bottom = (int)br.Y },

@@ -48,7 +48,7 @@ static class HandsOff
     public static ZSeen? LookPid(uint pid, uint heldPid, long maxAgeMs = ExeNameCache.MaxAgeMs) => Fakes.Look(pid, heldPid, maxAgeMs);
 }
 
-static class WindowOps
+static partial class WindowOps
 {
     public static bool OwnedByFocus(IntPtr hwnd)
     {

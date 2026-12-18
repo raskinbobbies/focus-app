@@ -109,8 +109,9 @@ public partial class ViewWindow
         {
             t.OverflowCut = null; // review-283 N4
             t.Saved.ClearCrop(); // its own title bar, frame and shadow (Decision 12's crop and PlaceFrameless's frame off)
-            if (Native.IsZoomed(t.Hwnd) || Native.IsIconic(t.Hwnd)) WindowOps.Restore(t.Saved, activate);
             var (x, y, cx, cy) = Fit(t, content);
+            var target = new Native.RECT { Left = x, Top = y, Right = x + cx, Bottom = y + cy };
+            if (Native.IsZoomed(t.Hwnd) || Native.IsIconic(t.Hwnd)) WindowOps.RestoreToRect(t.Saved, target, activate);
             WindowOps.Place(t.Saved, x, y, cx, cy, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
             t.PopRect = new PixelRect(x, y, cx, cy);
             t.PopShown = true;
@@ -205,8 +206,9 @@ public partial class ViewWindow
             if (t.PopRect != null && (!Native.IsZoomed(t.Hwnd) || zoomedGone) && !Native.IsIconic(t.Hwnd))
                 Guarded($"[{t.Process}] pop-out show", () =>
                 {
-                    if (zoomedGone) WindowOps.Restore(t.Saved, activate: false);
                     var (x, y, cx, cy) = Fit(t, ContentRect());
+                    var target = new Native.RECT { Left = x, Top = y, Right = x + cx, Bottom = y + cy };
+                    if (zoomedGone) WindowOps.RestoreToRect(t.Saved, target, activate: false);
                     WindowOps.Place(t.Saved, x, y, cx, cy, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
                 });
             else WindowOps.ShowPosted(t.Saved);
