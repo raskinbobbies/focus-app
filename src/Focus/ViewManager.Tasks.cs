@@ -295,6 +295,99 @@ public sealed partial class ViewManager
             Tell(toast);
     }
 
+    /// Scans open Excel, Word, and PowerPoint windows belonging ONLY to ws (never other views), respecting
+    /// Hands-Off and elevated-helper boundaries, and classifies each for "Reply with files…".
+    public async Task<IReadOnlyList<ReplyFileItem>> ScanReplyFilesAsync(Workspace ws, CancellationToken ct = default)
+    {
+        if (Quitting || !Views.Contains(ws)) return [];
+
+        var candidates = ws.Tabs.OfType<WindowTab>()
+            .Where(tab => !tab.Released
+                && !tab.GivenBack
+                && !tab.Saved.ViaHelper
+                && OfficeDocs.SupportsReplyFiles(tab.Process)
+                && !HandsOff.Pid(tab.Saved.Pid))
+            .Select(tab => (tab.Hwnd, tab.Process, tab.Title, tab.FilePath))
+            .ToList();
+
+        if (candidates.Count == 0) return [];
+
+        var mounts = await Task.Run(OneDrivePathMapper.ReadLocalMounts, ct).ConfigureAwait(false);
+        var items = new List<ReplyFileItem>(candidates.Count);
+        foreach (var c in candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (saved, comPath) = await OfficeDocs.SavedForReplyAsync(c.Hwnd, c.Process).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            // comPath == "" means COM explicitly reported a never-saved document; null means COM couldn't answer,
+            // in which case TaskReplyFilesRules falls back to cached c.FilePath (or classifies Unreadable if absent).
+            var effectivePath = TaskReplyFilesRules.EffectivePath(comPath, c.FilePath);
+            var localPath = await Task.Run(
+                () => OneDrivePathMapper.Resolve(effectivePath, mounts, OneDrivePathMapper.IsLocalHydratedFile), ct).ConfigureAwait(false);
+            items.Add(TaskReplyFilesRules.Classify(comPath, saved, localPath, c.Title, c.FilePath));
+        }
+
+        return TaskReplyFilesRules.PrepareList(items);
+    }
+
+    /// Sends a Focus → Task "reply-with-attachments" request for ws's linked task over Task's local pipe.
+    /// Uses the 18 s exchange timeout (> Task's 15 s op timeout) and returns the result so the popover can
+    /// display inline errors or close.
+    public async Task<TaskCallResult> ReplyWithFilesAsync(
+        Workspace ws,
+        bool replyAll,
+        IReadOnlyList<string> paths,
+        CancellationToken ct = default)
+    {
+        if (Quitting)
+            return new TaskCallResult(TaskCallStatus.NotRunning);
+        if (!Settings.Current.AllowTaskOpenViews)
+            return new TaskCallResult(TaskCallStatus.Failed, null, "disabled");
+        var taskId = ResolveReplyTaskId(ws);
+        if (taskId == null)
+            return new TaskCallResult(TaskCallStatus.Failed, null, "not-found");
+
+        byte[] payload;
+        try
+        {
+            payload = TaskProtocol.WriteReplyWithAttachmentsRequest(taskId, replyAll, paths);
+        }
+        catch (TaskProtocol.ReplyPayloadTooLargeException ex)
+        {
+            Store.Log($"task pipe: reply-with-attachments rejected locally (too-large): {ex.Message}");
+            return new TaskCallResult(TaskCallStatus.Failed, null, "too-large");
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            var code = paths is { Count: > TaskProtocol.MaxReplyFiles } ? "too-large" : "no-files";
+            Store.Log($"task pipe: reply-with-attachments rejected locally ({code}): {ex.Message}");
+            return new TaskCallResult(TaskCallStatus.Failed, null, code);
+        }
+        catch (ArgumentException ex)
+        {
+            Store.Log($"task pipe: reply-with-attachments rejected locally (bad-request): {ex.Message}");
+            return new TaskCallResult(TaskCallStatus.Failed, null, "bad-request");
+        }
+
+        Native.AllowSetForegroundWindow(Native.ASFW_ANY);
+        var res = await _taskClient.SendAsync(payload, ct, TaskPipeClient.ReplyWithAttachmentsTimeoutMs);
+        Store.Log($"task pipe: reply-with-attachments ({(replyAll ? "reply-all" : "reply")}, {paths.Count} file(s)) for {taskId[..8]} -> {res.Status}"
+            + (res.Attached is { } n ? $" (attached {n})" : "")
+            + (res.Error != null ? $" ({res.Error})" : ""));
+        return res;
+    }
+
+    string? ResolveReplyTaskId(Workspace ws)
+    {
+        if (!Views.Contains(ws) || ws.LinkedTasks.Count == 0) return null;
+        if (ActiveTask is { } active && ws.LinkedTasks.Contains(active.TaskId, StringComparer.OrdinalIgnoreCase))
+            return TaskLinks.NormalizeId(active.TaskId);
+        for (var i = ws.LinkedTasks.Count - 1; i >= 0; i--)
+            if (TaskLinks.NormalizeId(ws.LinkedTasks[i]) is { } id)
+                return id;
+        return null;
+    }
+
     async Task SendActiveTaskActionAsync(string op, byte[] payload, string taskId, bool clearOnOk, Action? onOk = null)
     {
         if (Quitting || !Settings.Current.AllowTaskOpenViews || _taskActionInFlight) return;

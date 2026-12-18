@@ -12,6 +12,10 @@ public partial class ViewWindow
 {
     readonly DispatcherTimer _taskTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     ContextMenu? _taskSnoozeMenu;
+    TaskReplyFilesPopover? _taskReplyPopover;
+    Workspace? _taskReplyPopoverWs;
+    string? _taskReplyPopoverTaskId;
+    long _taskReplyPopoverClosedAt;
 
     void InitTaskBar()
     {
@@ -30,6 +34,7 @@ public partial class ViewWindow
         IsVisibleChanged -= TaskBarVisibleChanged;
         _taskTimer.Stop();
         CloseTaskSnoozeMenu();
+        CloseTaskReplyFilesPopover();
     }
 
     void CloseTaskSnoozeMenu()
@@ -39,11 +44,31 @@ public partial class ViewWindow
         menu.IsOpen = false;
     }
 
+    void CloseTaskReplyFilesPopover()
+    {
+        if (_taskReplyPopover is not { } pop) return;
+        _taskReplyPopover = null;
+        _taskReplyPopoverWs = null;
+        _taskReplyPopoverTaskId = null;
+        _taskReplyPopoverClosedAt = Environment.TickCount64;
+        pop.Dismiss();
+    }
+
     void RefreshTaskBar()
     {
         CloseTaskSnoozeMenu();
         var active = _views.ActiveTask;
-        if (!ActiveTaskDisplay.ShowBarInView(active, _ws))
+        var showBar = ActiveTaskDisplay.ShowBarInView(active, _ws);
+        if (!TaskReplyFilesRules.ShouldKeepPopoverOpen(
+                IsVisible, showBar, _taskReplyPopoverWs?.Id, _ws?.Id, _taskReplyPopoverTaskId, active?.TaskId))
+        {
+            CloseTaskReplyFilesPopover();
+        }
+        else
+        {
+            _taskReplyPopover?.UpdateTaskTitle(active?.Title);
+        }
+        if (!showBar)
         {
             _taskTimer.Stop();
             TaskTimerBadge.Visibility = Visibility.Collapsed;
@@ -97,9 +122,47 @@ public partial class ViewWindow
 
     void TaskNote_Click(object sender, RoutedEventArgs e) => _views.PromptActiveTaskNote();
 
+    void TaskReplyFiles_Click(object sender, RoutedEventArgs e)
+    {
+        if (_taskReplyPopover != null)
+        {
+            CloseTaskReplyFilesPopover();
+            return;
+        }
+        // Clicking the anchor button while the popover was open deactivates and closes it right before Click fires.
+        if (Environment.TickCount64 - _taskReplyPopoverClosedAt < 200)
+            return;
+        if (_ws is not { } ws) return;
+
+        CloseTaskSnoozeMenu();
+        var active = _views.ActiveTask;
+        var pop = new TaskReplyFilesPopover(
+            owner: this,
+            anchor: TaskReplyFilesButton,
+            taskTitle: active?.Title,
+            scan: ct => _views.ScanReplyFilesAsync(ws, ct),
+            send: (replyAll, paths, ct) => _views.ReplyWithFilesAsync(ws, replyAll, paths, ct),
+            onSuccess: (replyAll, attached) => ShowToast(TaskReplyFilesRules.SuccessToast(replyAll, attached)));
+        pop.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_taskReplyPopover, pop))
+            {
+                _taskReplyPopover = null;
+                _taskReplyPopoverWs = null;
+                _taskReplyPopoverTaskId = null;
+                _taskReplyPopoverClosedAt = Environment.TickCount64;
+            }
+        };
+        _taskReplyPopover = pop;
+        _taskReplyPopoverWs = ws;
+        _taskReplyPopoverTaskId = active?.TaskId;
+        pop.Open();
+    }
+
     void TaskSnooze_Click(object sender, RoutedEventArgs e)
     {
         CloseTaskSnoozeMenu();
+        CloseTaskReplyFilesPopover();
         var menu = new ContextMenu { PlacementTarget = TaskSnoozeButton, Placement = PlacementMode.Bottom };
         foreach (var (preset, label) in ActiveTaskDisplay.SnoozePresets)
         {

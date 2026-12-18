@@ -15,6 +15,7 @@ public static class OfficeDocs
     const int DISP_E_MEMBERNOTFOUND = unchecked((int)0x80020003);
     const int DISP_E_UNKNOWNNAME = unchecked((int)0x80020006);
     static readonly Guid IID_IDispatch = new("00020400-0000-0000-C000-000000000046");
+    static readonly Guid CLSID_PowerPointApplication = new("91493441-5A91-11CF-8700-00AA0060263B");
 
     /// Raised on the Office COM thread when TryCloseWorkbookOnCom saw >1 real workbook and claimed COM close
     /// for that Excel (pid, hwnd), so ViewManager knows Excel is expected to stay alive for that window's close.
@@ -24,11 +25,18 @@ public static class OfficeDocs
     static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id, ref Guid iid,
         [MarshalAs(UnmanagedType.IDispatch)] out object? obj);
 
+    [DllImport("oleaut32.dll")]
+    static extern int GetActiveObject(ref Guid rclsid, IntPtr pvReserved,
+        [MarshalAs(UnmanagedType.IUnknown)] out object? ppunk);
+
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Native.EnumWindowsProc cb, IntPtr lParam);
 
     public static bool IsExcel(string process) => process.Equals("EXCEL", StringComparison.OrdinalIgnoreCase);
     public static bool IsWord(string process) => process.Equals("WINWORD", StringComparison.OrdinalIgnoreCase);
+    public static bool IsPowerPoint(string process) => process.Equals("POWERPNT", StringComparison.OrdinalIgnoreCase);
     public static bool Handles(string process) => IsExcel(process) || IsWord(process);
+    /// Office processes inspected by "Reply with files…" (Excel, Word, PowerPoint).
+    public static bool SupportsReplyFiles(string process) => IsExcel(process) || IsWord(process) || IsPowerPoint(process);
 
     static Dispatcher? _com;
     static readonly object Gate = new();
@@ -83,6 +91,20 @@ public static class OfficeDocs
         var (r, _) = await OnCom<(bool?, string?)?>(hwnd, "saved", () =>
             WithDoc(hwnd, process, d => ((bool?)(bool)d.Saved, (string?)((string?)d.Path is { Length: > 0 } ? (string)d.FullName : ""))));
         return r ?? (null, null);
+    }
+
+    /// Reads (Saved, Path) for "Reply with files…": Excel, Word, or PowerPoint.
+    /// Path is "" for a document never saved, or null when the app couldn't be queried.
+    public static async Task<(bool? Saved, string? Path)> SavedForReplyAsync(IntPtr hwnd, string process)
+    {
+        if (IsExcel(process) || IsWord(process))
+            return await SavedAsync(hwnd, process).ConfigureAwait(false);
+        if (IsPowerPoint(process))
+        {
+            var (r, _) = await OnCom<(bool?, string?)?>(hwnd, "ppt-saved", () => ReadPowerPointSaved(hwnd)).ConfigureAwait(false);
+            return r ?? (null, null);
+        }
+        return (null, null);
     }
 
     /// Closes only the Excel window shown by hwnd when the Excel process has more than one real user workbook
@@ -341,6 +363,151 @@ public static class OfficeDocs
             ReleaseCom(ref win);
         }
     }
+
+    /// Reads a PowerPoint window's active Presentation.Saved (MsoTriState: -1 = true, 0 = false) and FullName.
+    /// Tries fast AccessibleObjectFromWindow first, then falls back to the Running Object Table (GetActiveObject
+    /// on PowerPoint.Application's CLSID — never launches PowerPoint), matching DocumentWindow.HWND == hwnd.
+    static (bool? Saved, string? Path)? ReadPowerPointSaved(IntPtr hwnd)
+    {
+        if (!Native.IsWindow(hwnd)) return null;
+        IntPtr[] candidates = [FindChild(hwnd, "mdiClass"), FindChild(hwnd, "paneClassDC"), hwnd];
+        for (var i = 0; i < candidates.Length; i++)
+        {
+            var target = candidates[i];
+            if (target == IntPtr.Zero) continue;
+            var dup = false;
+            for (var j = 0; j < i; j++)
+                if (candidates[j] == target) { dup = true; break; }
+            if (dup) continue;
+
+            var iid = IID_IDispatch;
+            if (AccessibleObjectFromWindow(target, OBJID_NATIVEOM, ref iid, out var obj) != 0 || obj == null)
+                continue;
+
+            object? parentObj = null;
+            object? presObj = null;
+            try
+            {
+                presObj = TryGetComProperty(obj, "Presentation");
+                if (presObj == null)
+                {
+                    parentObj = TryGetComProperty(obj, "Parent");
+                    if (parentObj != null)
+                        presObj = TryGetComProperty(parentObj, "Presentation");
+                }
+                dynamic pres = presObj ?? obj;
+                string? folder;
+                string? fullName;
+                object? rawSaved;
+                try
+                {
+                    folder = (string?)pres.Path;
+                    fullName = (string?)pres.FullName;
+                    rawSaved = pres.Saved;
+                }
+                catch (Exception ex) when (IsMissingComMember(ex))
+                {
+                    continue;
+                }
+                var saved = Tasks.TaskReplyFilesRules.ParseOfficeSavedFlag(rawSaved);
+                var path = folder is { Length: > 0 } ? (fullName ?? "") : "";
+                return (saved, path);
+            }
+            finally
+            {
+                ReleaseCom(ref presObj);
+                ReleaseCom(ref parentObj);
+                ReleaseCom(ref obj);
+            }
+        }
+        return ReadPowerPointSavedViaRot(hwnd);
+    }
+
+    /// Queries an already-running PowerPoint.Application via ROT (GetActiveObject; never launches PowerPoint),
+    /// matches DocumentWindow.HWND to hwnd, and reads Presentation.Path, FullName, and Saved.
+    static (bool? Saved, string? Path)? ReadPowerPointSavedViaRot(IntPtr hwnd)
+    {
+        var clsid = CLSID_PowerPointApplication;
+        if (GetActiveObject(ref clsid, IntPtr.Zero, out var appObj) != 0 || appObj == null)
+            return null;
+        object? windowsObj = null;
+        try
+        {
+            dynamic app = appObj;
+            windowsObj = app.Windows;
+            if (windowsObj == null) return null;
+            dynamic windows = windowsObj;
+            int count = (int)windows.Count;
+            for (var i = 1; i <= count; i++)
+            {
+                object? winObj = null;
+                object? presObj = null;
+                try
+                {
+                    winObj = windows.Item(i);
+                    if (winObj == null) continue;
+                    dynamic win = winObj;
+                    if (!ComHwndMatches((object?)win.HWND, hwnd)) continue;
+
+                    presObj = win.Presentation;
+                    if (presObj == null) return null;
+                    dynamic pres = presObj;
+                    var folder = (string?)pres.Path;
+                    var fullName = (string?)pres.FullName;
+                    var saved = Tasks.TaskReplyFilesRules.ParseOfficeSavedFlag((object?)pres.Saved);
+                    var path = folder is { Length: > 0 } ? (fullName ?? "") : "";
+                    return (saved, path);
+                }
+                catch (Exception ex) when (IsMissingComMember(ex))
+                {
+                    continue;
+                }
+                finally
+                {
+                    ReleaseCom(ref presObj);
+                    ReleaseCom(ref winObj);
+                }
+            }
+            return null;
+        }
+        finally
+        {
+            ReleaseCom(ref windowsObj);
+            ReleaseCom(ref appObj);
+        }
+    }
+
+    static bool ComHwndMatches(object? rawHwnd, IntPtr target) => rawHwnd switch
+    {
+        int i => new IntPtr(i) == target || new IntPtr(unchecked((uint)i)) == target,
+        long l => new IntPtr(l) == target,
+        uint u => new IntPtr(u) == target,
+        IntPtr p => p == target,
+        _ => false,
+    };
+
+    static object? TryGetComProperty(object target, string propertyName)
+    {
+        try
+        {
+            dynamic d = target;
+            return propertyName switch
+            {
+                "Presentation" => (object?)d.Presentation,
+                "Parent" => (object?)d.Parent,
+                _ => null,
+            };
+        }
+        catch (Exception ex) when (IsMissingComMember(ex))
+        {
+            return null;
+        }
+    }
+
+    static bool IsMissingComMember(Exception ex) =>
+        ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException
+            or MissingMemberException
+        || (ex is COMException comEx && comEx.HResult is DISP_E_MEMBERNOTFOUND or DISP_E_UNKNOWNNAME);
 
     static IntPtr FindChild(IntPtr parent, string cls)
     {

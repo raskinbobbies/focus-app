@@ -84,6 +84,8 @@
     <Compile Include="..\..\src\Focus\Tasks\ActiveTaskState.cs" Link="Rules\ActiveTaskState.cs" />
     <Compile Include="..\..\src\Focus\Tasks\TaskProtocol.cs" Link="Rules\TaskProtocol.cs" />
     <Compile Include="..\..\src\Focus\Tasks\TaskCreateRules.cs" Link="Rules\TaskCreateRules.cs" />
+    <Compile Include="..\..\src\Focus\Tasks\TaskReplyFilesRules.cs" Link="Rules\TaskReplyFilesRules.cs" />
+    <Compile Include="..\..\src\Focus\Tasks\OneDrivePathMapper.cs" Link="Rules\OneDrivePathMapper.cs" />
     <Compile Include="..\..\src\Focus\Tasks\TaskViewNamingRules.cs" Link="Rules\TaskViewNamingRules.cs" />
     <Compile Include="..\..\src\Focus\Tasks\TaskLinks.cs" Link="Rules\TaskLinks.cs" />
     <Compile Include="..\..\src\Focus\Tasks\TaskMailRules.cs" Link="Rules\TaskMailRules.cs" />

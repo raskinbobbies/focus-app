@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace FocusApp.Tasks;
@@ -32,8 +33,8 @@ public sealed record TaskReopenedRequest(string TaskId) : TaskIncomingRequest;
 /// A parsed "set-theme" request from Task (Step 2d).
 public sealed record SetThemeRequest(Appearance Appearance) : TaskIncomingRequest;
 
-/// A parsed reply from Task's local pipe (Step 2a/3).
-public sealed record TaskReply(bool Ok, string? Result = null, string? Error = null, string? TaskId = null, string? Name = null);
+/// A parsed reply from Task's local pipe (Step 2a/3/reply-with-attachments).
+public sealed record TaskReply(bool Ok, string? Result = null, string? Error = null, string? TaskId = null, string? Name = null, int? Attached = null);
 
 /// The messages between Task and Focus (Steps 1–2a). Read and written by hand, property by property:
 /// nothing is deserialised into objects, and anything outside the spec is refused without reply.
@@ -50,9 +51,19 @@ public static class TaskProtocol
     public const int MaxTitles = 600;
     /// Maximum AI-suggested view name length in Unicode text elements.
     public const int MaxSuggestedName = 40;
+    /// Maximum number of local files sent in one reply-with-attachments request.
+    public const int MaxReplyFiles = 10;
+    /// Maximum length in characters of a single local file path sent over the Task pipe.
+    public const int MaxLocalPathLength = 1024;
     public const string FallbackTitle = "Task";
 
     static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+    static readonly JsonWriterOptions RelaxedJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    static readonly char[] InvalidPathChars = Path.GetInvalidPathChars();
+
+    /// Thrown when a reply-with-attachments request exceeds MaxRequest bytes even with valid paths.
+    public sealed class ReplyPayloadTooLargeException(string message, string? paramName = null)
+        : ArgumentException(message, paramName);
     static readonly string[] UtcIsoFormats =
     [
         "yyyy-MM-dd'T'HH:mm:ss'Z'",
@@ -221,6 +232,8 @@ public static class TaskProtocol
             if (!root.TryGetProperty("v", out var v) || Whole(v) is not { } version) return null;
             bool? ok = null;
             string? result = null, error = null, task = null, rawName = null;
+            int? attached = null;
+            var hasResult = false;
             var hasName = false;
             foreach (var p in root.EnumerateObject())
                 switch (p.Name)
@@ -230,7 +243,10 @@ public static class TaskProtocol
                         ok = p.Value.GetBoolean();
                         break;
                     case "result" when p.Value.ValueKind == JsonValueKind.Null: break;
-                    case "result" when p.Value.ValueKind == JsonValueKind.String: result = p.Value.GetString(); break;
+                    case "result" when p.Value.ValueKind == JsonValueKind.String:
+                        hasResult = true;
+                        result = p.Value.GetString();
+                        break;
                     case "error" when p.Value.ValueKind == JsonValueKind.Null: break;
                     case "error" when p.Value.ValueKind == JsonValueKind.String: error = p.Value.GetString(); break;
                     case "task" when p.Value.ValueKind == JsonValueKind.Null: break;
@@ -243,19 +259,24 @@ public static class TaskProtocol
                         hasName = true;
                         rawName = p.Value.GetString();
                         break;
+                    case "attached" when p.Value.ValueKind == JsonValueKind.Null: break;
+                    case "attached":
+                        if (Whole(p.Value) is not { } count || count < 0) return null;
+                        attached = count;
+                        break;
                     default: return null;
                 }
             if (ok is not { } isOk) return null;
             if (version != Version)
-                return !isOk && error == "version" && result == null && task == null && !hasName
-                    ? new TaskReply(false, null, "version", null, null)
+                return !isOk && error == "version" && !hasResult && result == null && task == null && !hasName && attached == null
+                    ? new TaskReply(false, null, "version", null, null, null)
                     : null;
             var valid = isOk
-                ? !string.IsNullOrEmpty(result) && error == null
-                : !string.IsNullOrEmpty(error) && result == null && task == null && !hasName;
+                ? error == null && (hasResult ? !string.IsNullOrEmpty(result) : attached != null)
+                : !string.IsNullOrEmpty(error) && !hasResult && result == null && task == null && !hasName && attached == null;
             if (!valid) return null;
             var name = isOk && hasName ? TaskViewNamingRules.CleanSuggestedName(rawName) : null;
-            return new TaskReply(isOk, result, error, task, name);
+            return new TaskReply(isOk, result, error, task, name, attached);
         }
         catch (Exception ex) when (ex is JsonException or DecoderFallbackException or InvalidOperationException) { return null; }
     }
@@ -349,6 +370,55 @@ public static class TaskProtocol
     public static byte[] SetTheme(Appearance appearance) =>
         WriteRequest("set-theme", w => w.WriteString("theme", ThemeRule.ToWireTheme(appearance)));
 
+    public static byte[] WriteReplyWithAttachmentsRequest(string taskId, bool replyAll, IReadOnlyList<string> paths)
+    {
+        var id = RequireTaskId(taskId);
+        if (paths == null || paths.Count < 1 || paths.Count > MaxReplyFiles)
+            throw new ArgumentOutOfRangeException(nameof(paths), paths?.Count ?? 0,
+                $"Paths must contain between 1 and {MaxReplyFiles} local file paths.");
+
+        var validated = new string[paths.Count];
+        for (var i = 0; i < paths.Count; i++)
+        {
+            var path = paths[i];
+            if (!IsValidRootedLocalPath(path))
+                throw new ArgumentException($"Path at index {i} must be a rooted local file path.", nameof(paths));
+            validated[i] = path;
+        }
+
+        var payload = WriteRequest("reply-with-attachments", w =>
+        {
+            w.WriteString("task", id);
+            w.WriteBoolean("replyAll", replyAll);
+            w.WriteStartArray("paths");
+            foreach (var path in validated)
+                w.WriteStringValue(path);
+            w.WriteEndArray();
+        }, RelaxedJson);
+
+        if (payload.Length > MaxRequest)
+            throw new ReplyPayloadTooLargeException("Reply-with-attachments request exceeds protocol size limit.", nameof(paths));
+        return payload;
+    }
+
+    /// Strict drive-letter local path check matching Task's IsLocalFullPath:
+    /// requires X:\... or X:/..., length 3..1024, no control chars, no invalid path chars,
+    /// and rejects http(s)://, UNC (\\server\share\...), and device/extended-length (\\?\...) paths.
+    internal static bool IsValidRootedLocalPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        if (path.Length < 3 || path.Length > MaxLocalPathLength) return false;
+        if (path.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (!char.IsAsciiLetter(path[0]) || path[1] != ':' || (path[2] != '\\' && path[2] != '/'))
+            return false;
+        foreach (var c in path)
+            if (c is '\0' or '\r' or '\n' || char.IsControl(c)) return false;
+        if (path.IndexOfAny(InvalidPathChars) >= 0) return false;
+        return true;
+    }
+
     public static byte[] SuggestViewName(string titles, bool auto = false)
     {
         if (string.IsNullOrWhiteSpace(titles))
@@ -423,10 +493,10 @@ public static class TaskProtocol
         return to.ToArray();
     }
 
-    static byte[] WriteRequest(string op, Action<Utf8JsonWriter> body)
+    static byte[] WriteRequest(string op, Action<Utf8JsonWriter> body, JsonWriterOptions options = default)
     {
         using var to = new MemoryStream();
-        using (var w = new Utf8JsonWriter(to))
+        using (var w = new Utf8JsonWriter(to, options))
         {
             w.WriteStartObject();
             w.WriteNumber("v", Version);

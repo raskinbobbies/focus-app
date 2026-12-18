@@ -126,8 +126,8 @@
         <DockPanel x:Name="TopRow" Grid.Row="0" Background="{DynamicResource Surface}" LastChildFill="True">
             <!-- The view pill: click = view menu, double-click or F2 = rename, right-click = rename, colour, split, park, or close. -->
             <!-- Tab order (KeyboardNavigation.TabIndex, one window-wide group, left-to-right across TopRow then Row 1):
-                 pill 1 · tabs 2 (TabBar.xaml; top, then bottom area) · + 3 · email strip 4 · task actions 5..8 ·
-                 update pill 9 · pop out 10 · overview 11 · minimise 12, maximise 13, close 14 · address bar 15 · reload 16 ·
+                 pill 1 · tabs 2 (TabBar.xaml; top, then bottom area) · + 3 · email strip 4 · task actions 5..9 ·
+                 update pill 10 · pop out 11 · overview 12 · minimise 13, maximise 14, close 15 · address bar 16 · reload 17 ·
                  then the empty state's buttons, the pane dividers (split view), the page and the toast.
                  The sidebar is an overlay window of its own: F6 moves into it and back. -->
             <!-- 4 + 28 + 4: no higher than the tab strip (37.3), so the row keeps its height. -->
@@ -197,11 +197,11 @@
             <!-- Minimise, maximise / restore, close: the window's own, at the very top right. Close hides
                  the window to the tray (OnClosing). Maximise's glyph and name are set in code. -->
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Stretch">
-                <Button Style="{StaticResource CaptionBtn}" Content="&#xE921;" Click="Minimize_Click" MouseEnter="MinimizeHover" KeyboardNavigation.TabIndex="12"
+                <Button Style="{StaticResource CaptionBtn}" Content="&#xE921;" Click="Minimize_Click" MouseEnter="MinimizeHover" KeyboardNavigation.TabIndex="13"
                         ToolTip="Minimise" AutomationProperties.Name="Minimise"/>
                 <Button x:Name="MaxButton" Style="{StaticResource CaptionBtn}" Content="&#xE922;" Click="Maximize_Click"
-                        KeyboardNavigation.TabIndex="13" AutomationProperties.Name="Maximise"/>
-                <Button Style="{StaticResource CaptionCloseBtn}" Click="Close_Click" KeyboardNavigation.TabIndex="14"
+                        KeyboardNavigation.TabIndex="14" AutomationProperties.Name="Maximise"/>
+                <Button Style="{StaticResource CaptionCloseBtn}" Click="Close_Click" KeyboardNavigation.TabIndex="15"
                         ToolTip="Close" AutomationProperties.Name="Close"
                         AutomationProperties.HelpText="Hides the window; Focus keeps running in the tray"/>
             </StackPanel>
@@ -211,11 +211,11 @@
             <StackPanel x:Name="ChromeCluster" DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,0" VerticalAlignment="Center">
                 <!-- Pop out (main window) or Pop back in (a popped-out view's own window); set in code. -->
                 <Button x:Name="PopButton" Style="{StaticResource IconBtn}" Margin="0,0,2,0"
-                        VerticalAlignment="Center" Click="Pop_Click" KeyboardNavigation.TabIndex="10"/>
+                        VerticalAlignment="Center" Click="Pop_Click" KeyboardNavigation.TabIndex="11"/>
                 <!-- The tooltip names Alt+Q only while the shortcut is on (ToolTipOpening, OverviewKeys.Tip). -->
                 <Button x:Name="OverviewButton" Style="{StaticResource IconBtn}" Content="&#xE80A;" Click="Overview_Click"
                         ToolTip="Overview of all views" ToolTipOpening="OverviewButton_ToolTipOpening"
-                        AutomationProperties.Name="Overview" KeyboardNavigation.TabIndex="11"/>
+                        AutomationProperties.Name="Overview" KeyboardNavigation.TabIndex="12"/>
             </StackPanel>
             <!-- Persistent cobalt Update pill: visible whenever UpdateService reports a newer release. -->
             <Button x:Name="UpdatePillButton" DockPanel.Dock="Right" Visibility="Collapsed"
@@ -223,7 +223,7 @@
                     Background="{DynamicResource Accent}" Foreground="{DynamicResource AccentFg}"
                     FontSize="12" FontWeight="SemiBold" Cursor="Hand"
                     FocusVisualStyle="{StaticResource FocusRingPill}"
-                    Click="UpdatePill_Click" KeyboardNavigation.TabIndex="9"
+                    Click="UpdatePill_Click" KeyboardNavigation.TabIndex="10"
                     AutomationProperties.Name="Update available">
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
@@ -290,9 +290,19 @@
                     </StackPanel>
                 </Button>
                 <Button x:Name="TaskNoteButton" Content="Note" Style="{StaticResource Btn}"
-                        Height="24" Padding="8,0" FontSize="12"
+                        Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0"
                         Click="TaskNote_Click" ToolTip="Add or edit a next-step note"
                         AutomationProperties.Name="Note" KeyboardNavigation.TabIndex="8"/>
+                <Button x:Name="TaskReplyFilesButton" Style="{StaticResource Btn}"
+                        Height="24" Padding="7,0" FontSize="12" Margin="0,0,4,0"
+                        Click="TaskReplyFiles_Click" ToolTip="Reply to this task's email with open files…"
+                        AutomationProperties.Name="Reply with files" KeyboardNavigation.TabIndex="9">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="&#xE723;" FontFamily="{StaticResource Glyphs}" FontSize="11"
+                                   Margin="0,0,4,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Reply" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
                 <Border Width="1" Height="16" Background="{DynamicResource Stroke}" Margin="6,0,2,0" VerticalAlignment="Center"/>
             </StackPanel>
             <!-- Compact icon-only email tabs on the right side of TopRow, separated from ordinary tabs by a hairline divider. -->
@@ -351,9 +361,9 @@
                         <Button DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Content="&#xE72C;" FontSize="14"
                                 Width="28" Height="28" Margin="0,0,2,0" local:Ui.Radius="14" Click="Refresh_Click"
                                 BorderBrush="{DynamicResource SubtleDeep}" FocusVisualStyle="{StaticResource FocusRingRound}"
-                                ToolTip="Reload" KeyboardNavigation.TabIndex="16"/>
+                                ToolTip="Reload" KeyboardNavigation.TabIndex="17"/>
                         <TextBox x:Name="AddressBar" Style="{StaticResource BareField}" Visibility="Collapsed"
-                                 AutomationProperties.Name="Address" KeyDown="AddressBar_KeyDown" KeyboardNavigation.TabIndex="15"
+                                 AutomationProperties.Name="Address" KeyDown="AddressBar_KeyDown" KeyboardNavigation.TabIndex="16"
                                  TextChanged="AddressBar_TextChanged"/>
                     </DockPanel>
                 </Border>

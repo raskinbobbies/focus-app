@@ -13,7 +13,8 @@ public sealed record TaskCallResult(
     string? Result = null,
     string? Error = null,
     string? TaskId = null,
-    string? Name = null);
+    string? Name = null,
+    int? Attached = null);
 
 /// Abstraction over Focus → Task local pipe calls for unit testing.
 public interface ITaskPipeClient
@@ -28,6 +29,7 @@ public sealed class TaskPipeClient : ITaskPipeClient
     public const int ConnectTimeoutMs = 500;
     public const int ExchangeTimeoutMs = 2_000;
     public const int SuggestNameTimeoutMs = 10_000;
+    public const int ReplyWithAttachmentsTimeoutMs = 18_000;
 
     readonly int _connectTimeoutMs;
     readonly int _exchangeTimeoutMs;
@@ -88,7 +90,7 @@ public sealed class TaskPipeClient : ITaskPipeClient
             if (reply == null) return new TaskCallResult(TaskCallStatus.NoAnswer);
 
             if (reply.Ok)
-                return new TaskCallResult(TaskCallStatus.Ok, reply.Result, null, reply.TaskId, reply.Name);
+                return new TaskCallResult(TaskCallStatus.Ok, reply.Result, null, reply.TaskId, reply.Name, reply.Attached);
 
             return reply.Error switch
             {
