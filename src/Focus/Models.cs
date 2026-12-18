@@ -291,8 +291,9 @@ public sealed class Workspace : INotifyPropertyChanged
     /// together, e.g. the taskbar's "Close all windows"), so it's hidden now but saved as open and
     /// reopens at the next start (Decision 10). In memory; only the saved IsOpen reflects it.
     public bool ReopenAtStart { get; set; }
+    bool _poppedOut;
     /// The view has its own window instead of sharing the main one (Decision 6). Saved; default false.
-    public bool PoppedOut { get; set; }
+    public bool PoppedOut { get => _poppedOut; set { if (_poppedOut == value) return; _poppedOut = value; OnChanged(); } }
     /// Where the view's own window was (popped out), so it reopens there. Null: let the window pick.
     public ViewPlacement? Placement { get; set; }
     /// Show the title bars of this view's app windows. Kept for workspaces.json backwards compatibility; held windows

@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -27,6 +28,8 @@ public partial class ViewWindow
     bool _previewBusy;
     (int W, int H)? _thumbWanted;     // DWM asked for a thumbnail no larger than this
     bool _peekWanted;
+    (Workspace Ws, IntPtr Hwnd, int W, int H, Func<bool> IsAlive)? _proxyThumbWanted;
+    (Workspace Ws, IntPtr Hwnd, Func<bool> IsAlive)? _proxyPeekWanted;
     long _previewInvalidAt;
     readonly DispatcherTimer _previewTimer = new();
     // After an answer: hovering doesn't move the foreground, so typing in the app and then hovering would keep
@@ -41,6 +44,8 @@ public partial class ViewWindow
     sealed record Composed(object Key, BitmapSource Image);
     Composed? _thumbComposed, _peekComposed;
     int _layoutEpoch;                 // bumped by every InvalidatePreviews: the chrome may have changed
+    // Cached per-view preview thumbnails for inactive docked views (TaskbarTabs), keyed by Workspace.Id.
+    readonly Dictionary<Guid, BitmapSource> _viewPreviews = [];
 
     void InitThumbnails()
     {
@@ -50,15 +55,40 @@ public partial class ViewWindow
         _reaskTimer.Tick += (_, _) => { _reaskTimer.Stop(); InvalidatePreviews(changed: false); };
         _views.ForegroundChanged += ForegroundLeft;
         // Light/Dark switched: the kept composites still wear the old colours.
-        void Themed() => InvalidatePreviews();
+        void Themed() { _viewPreviews.Clear(); InvalidatePreviews(); }
         Theme.Changed += Themed;
+        // Hands-Off list changed: evict all cached view previews immediately so newly-listed apps are never shown.
+        void EvictForHandsOff()
+        {
+            if (_closed) return;
+            _viewPreviews.Clear();
+            _thumbComposed = _peekComposed = null;
+            InvalidatePreviews();
+            _taskbarTabs?.InvalidateAll();
+        }
+        void OnHandsOffChanged()
+        {
+            if (Dispatcher.CheckAccess()) EvictForHandsOff();
+            else Dispatcher.BeginInvoke(EvictForHandsOff);
+        }
+        Settings.Current.HandsOffApps.Changed += OnHandsOffChanged;
+        void OnViewsReset(object? _, NotifyCollectionChangedEventArgs e)
+        {
+            if (e.Action == NotifyCollectionChangedAction.Reset) _viewPreviews.Clear();
+        }
+        _views.Views.CollectionChanged += OnViewsReset;
         Closed += (_, _) =>
         {
             Theme.Changed -= Themed;
+            Settings.Current.HandsOffApps.Changed -= OnHandsOffChanged;
+            _views.Views.CollectionChanged -= OnViewsReset;
             _closed = true;
             _previewTimer.Stop();
             _reaskTimer.Stop();
             _thumbComposed = _peekComposed = null;
+            _proxyThumbWanted = null;
+            _proxyPeekWanted = null;
+            _viewPreviews.Clear();
             _views.ForegroundChanged -= ForegroundLeft;
         };
     }
@@ -113,6 +143,7 @@ public partial class ViewWindow
     {
         _frames.Remove(tab);
         if (tab is WebTab web) _webCapturing.Remove(web);
+        if (_ws != null) _viewPreviews.Remove(_ws.Id);
     }
 
     /// Why the shown app window gets the icon card instead of a picture; null when it can be captured.
@@ -145,7 +176,7 @@ public partial class ViewWindow
     /// Tell DWM the picture changed (tab or view switch, rename, resize): it asks again when it next shows
     /// one. At most one per InvalidateEveryMs; the last change within that time still gets through.
     /// changed false: only a re-ask (the app may have drawn), so composed pictures of the same frame stay good.
-    void InvalidatePreviews(bool changed = true)
+    internal void InvalidatePreviews(bool changed = true)
     {
         if (_hwnd == IntPtr.Zero || _closed) return;
         if (changed) { _layoutEpoch++; _thumbComposed = _peekComposed = null; }
@@ -155,6 +186,7 @@ public partial class ViewWindow
             _previewTimer.Stop();
             _previewInvalidAt = Environment.TickCount64;
             IconicBitmaps.Invalidate(_hwnd);
+            if (_taskbarTabs is { HasTabs: true }) _taskbarTabs.InvalidateActive();
         }
         else if (!_previewTimer.IsEnabled)
         {
@@ -168,29 +200,48 @@ public partial class ViewWindow
         _previewBusy = true;
         try
         {
-            while (_thumbWanted != null || _peekWanted)
+            while (_thumbWanted != null || _peekWanted || _proxyThumbWanted != null || _proxyPeekWanted != null)
             {
                 var thumb = _thumbWanted;
                 var peek = _peekWanted;
+                var proxyThumb = _proxyThumbWanted;
+                var proxyPeek = _proxyPeekWanted;
                 _thumbWanted = null;
                 _peekWanted = false;
+                _proxyThumbWanted = null;
+                _proxyPeekWanted = null;
                 // Thumbnail and Peek asked one after the other: one capture serves both.
                 if (!Fresh(RecaptureMs)) await RefreshFrame();
                 if (_closed || _ws == null) return; // closing, or nothing to show: DWM keeps its own
                 if (thumb is { } size && CachedCompose(ref _thumbComposed, size.W, size.H) is { } t) IconicBitmaps.SetThumbnail(_hwnd, t);
                 if (peek && CachedCompose(ref _peekComposed, int.MaxValue, int.MaxValue) is { } p)
                 {
-                    if (WindowState != WindowState.Minimized && Native.GetWindowRect(_hwnd, out var wr))
-                    {
-                        var o = new Native.POINT();
-                        if (Native.ClientToScreen(_hwnd, ref o)) _peekAt = new Native.POINT { X = o.X - wr.Left, Y = o.Y - wr.Top };
-                    }
+                    UpdatePeekOffset();
                     IconicBitmaps.SetLivePreview(_hwnd, p, _peekAt);
+                }
+                var reask = thumb != null;
+                if (proxyThumb is { } pt && _ws == pt.Ws && pt.IsAlive())
+                {
+                    var bmp = CachedCompose(ref _thumbComposed, pt.W, pt.H) ?? RenderFallbackViewCard(pt.Ws, pt.W, pt.H);
+                    if (bmp != null) IconicBitmaps.SetThumbnail(pt.Hwnd, bmp);
+                    reask = true;
+                }
+                if (proxyPeek is { } pp && _ws == pp.Ws && pp.IsAlive())
+                {
+                    var (maxW, maxH) = LivePreviewPixelSize();
+                    var bmp = CachedCompose(ref _peekComposed, int.MaxValue, int.MaxValue) ?? RenderFallbackViewCard(pp.Ws, maxW, maxH);
+                    if (bmp != null)
+                    {
+                        UpdatePeekOffset();
+                        IconicBitmaps.SetLivePreview(pp.Hwnd, bmp, _peekAt);
+                        if (!pp.Ws.Parked && HasComposedContent() && !HasHandsOffTab(pp.Ws))
+                            _viewPreviews[pp.Ws.Id] = bmp;
+                    }
                 }
                 // One re-ask later, while the app can still change; minimised, nothing new can be captured.
                 // Only for the thumbnail: DWM asks for Peek again with it while Peek shows, and Peek alone
                 // (the full-size picture) isn't worth a timer of its own.
-                if (thumb != null && WindowState != WindowState.Minimized && !_closed) { _reaskTimer.Stop(); _reaskTimer.Start(); }
+                if (reask && WindowState != WindowState.Minimized && !_closed) { _reaskTimer.Stop(); _reaskTimer.Start(); }
             }
         }
         catch (Exception ex) { Store.Log($"taskbar preview failed: {ex.Message}"); }
@@ -434,5 +485,277 @@ public partial class ViewWindow
         dc.PushOpacity(0.7);
         dc.DrawText(why, new Point(host.X + 24, y + title.Height + 6));
         dc.Pop();
+    }
+
+    // ───────────── Multi-view taskbar tab thumbnails (TaskbarTabs) ─────────────
+
+    void UpdatePeekOffset()
+    {
+        if (WindowState != WindowState.Minimized && Native.GetWindowRect(_hwnd, out var wr))
+        {
+            var o = new Native.POINT();
+            if (Native.ClientToScreen(_hwnd, ref o))
+                _peekAt = new Native.POINT { X = o.X - wr.Left, Y = o.Y - wr.Top };
+        }
+    }
+
+    /// Drops the cached preview for a closed, parked, or modified view.
+    internal void ForgetViewPreview(Guid viewId)
+    {
+        _viewPreviews.Remove(viewId);
+        if (_ws?.Id == viewId) { _thumbComposed = _peekComposed = null; }
+    }
+
+    /// Drops all cached per-view previews (e.g. on Views Reset).
+    internal void ForgetAllViewPreviews()
+    {
+        _viewPreviews.Clear();
+        _thumbComposed = _peekComposed = null;
+    }
+
+    /// True when the active view has at least one captured frame for its own currently shown tabs
+    /// (or no WindowTabs that still need LastSeen). Never counts stale _frames from a previous view.
+    bool HasComposedContent()
+    {
+        var shown = ShownTabs();
+        return shown.Any(s => _frames.ContainsKey(s.Tab)) || shown.All(s => s.Tab is not WindowTab);
+    }
+
+    /// True when ws currently holds a non-released app window whose exe is on the Hands off list
+    /// (or unreadable while the list is non-empty), so a cached composite must never be returned.
+    static bool HasHandsOffTab(Workspace ws)
+    {
+        var list = Settings.Current.HandsOffApps;
+        if (!list.Any) return false;
+        foreach (var tab in ws.Tabs.OfType<WindowTab>())
+        {
+            if (tab.Released) continue;
+            if (list.MatchesOrUnknown(tab.ExeFile)) return true;
+            if (!string.IsNullOrEmpty(tab.Process) && list.Matches(HandsOffList.Entry(tab.Process))) return true;
+        }
+        return false;
+    }
+
+    /// Snapshots the outgoing view's composed preview before switching views so its taskbar preview card
+    /// stays accurate without blocking on any window capture. Uses a medium/full preview (never DWM's small
+    /// ~200x120 thumbnail) so Aero Peek never upscales a tiny image.
+    void CacheViewPreview(Workspace ws)
+    {
+        if (_closed || ws.Parked) return;
+        if (HasHandsOffTab(ws)) { _viewPreviews.Remove(ws.Id); return; }
+        if (!HasComposedContent()) return;
+        if (Content is not FrameworkElement root || root.ActualWidth < 1 || root.ActualHeight < 1) return;
+        try
+        {
+            var bmp = _peekComposed?.Image ?? Compose(480, 300);
+            if (bmp == null) return;
+            _viewPreviews[ws.Id] = bmp;
+            _taskbarTabs?.InvalidateView(ws);
+        }
+        catch (Exception ex) { Store.Log($"taskbar tab cache failed: {ex.Message}"); }
+    }
+
+    /// Answers DWM's WM_DWMSENDICONICTHUMBNAIL for a docked view's taskbar tab proxy.
+    internal void SendViewThumbnail(Workspace ws, IntPtr proxyHwnd, int maxW, int maxH, Func<bool> isAlive)
+    {
+        if (_closed || !isAlive()) return;
+        if (ws == _ws)
+        {
+            _proxyThumbWanted = (ws, proxyHwnd, maxW, maxH, isAlive);
+            if (!_previewBusy) _ = SendPreviews();
+            return;
+        }
+        try
+        {
+            var bmp = RenderInactiveViewBitmap(ws, maxW, maxH, allowUpscale: false);
+            if (bmp != null && isAlive()) IconicBitmaps.SetThumbnail(proxyHwnd, bmp);
+        }
+        catch (Exception ex) { Store.Log($"taskbar tab thumbnail failed: {ex.Message}"); }
+    }
+
+    /// Answers DWM's WM_DWMSENDICONICLIVEPREVIEWBITMAP (Aero Peek) for a docked view's taskbar tab proxy.
+    internal void SendViewLivePreview(Workspace ws, IntPtr proxyHwnd, Func<bool> isAlive)
+    {
+        if (_closed || !isAlive()) return;
+        if (ws == _ws)
+        {
+            _proxyPeekWanted = (ws, proxyHwnd, isAlive);
+            if (!_previewBusy) _ = SendPreviews();
+            return;
+        }
+        try
+        {
+            var (maxW, maxH) = LivePreviewPixelSize();
+            UpdatePeekOffset();
+            var bmp = RenderInactiveViewBitmap(ws, maxW, maxH, allowUpscale: true);
+            if (bmp != null && isAlive()) IconicBitmaps.SetLivePreview(proxyHwnd, bmp, _peekAt);
+        }
+        catch (Exception ex) { Store.Log($"taskbar tab live preview failed: {ex.Message}"); }
+    }
+
+    (int W, int H) LivePreviewPixelSize()
+    {
+        var px = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        if (Content is FrameworkElement root && root.ActualWidth >= 1 && root.ActualHeight >= 1)
+            return (Math.Max(1, (int)Math.Floor(root.ActualWidth * px)), Math.Max(1, (int)Math.Floor(root.ActualHeight * px)));
+        if (Native.GetClientRect(_hwnd, out var cr) && cr.Width >= 1 && cr.Height >= 1)
+            return (cr.Width, cr.Height);
+        return (480, 300);
+    }
+
+    /// Preview bitmap for an inactive docked view: cached view composite (only when no Hands off tab is present),
+    /// else LastSeen snapshot (behind the Hands off gate), else a crisp themed Fluent fallback card.
+    BitmapSource RenderInactiveViewBitmap(Workspace ws, int maxW, int maxH, bool allowUpscale)
+    {
+        if (!ws.Parked)
+        {
+            if (_viewPreviews.TryGetValue(ws.Id, out var cached))
+            {
+                if (HasHandsOffTab(ws))
+                    _viewPreviews.Remove(ws.Id);
+                else
+                    return ScaleBitmap(cached, maxW, maxH, allowUpscale);
+            }
+            if (CachedLastSeenFor(ws) is { } lastSeen)
+                return ScaleBitmap(lastSeen, maxW, maxH, allowUpscale);
+        }
+        return RenderFallbackViewCard(ws, maxW, maxH);
+    }
+
+    /// Looks up a LastSeen snapshot for ws's active or shown app window, strictly behind OverviewRules.Preview
+    /// so Hands off, elevated, or released windows are never shown.
+    static BitmapSource? CachedLastSeenFor(Workspace ws)
+    {
+        foreach (var tab in CandidateWindowTabs(ws))
+        {
+            var facts = new PreviewFacts(tab.ExeFile, PreviewKind.App, tab.GivenBack, tab.Saved.ViaHelper, tab.HelperStopped, Shown: false);
+            if (OverviewRules.Preview(facts, Settings.Current.HandsOffApps) != Preview.LastSeen) continue;
+            if (LastSeen.Of(tab) is { } img) return img;
+        }
+        return null;
+    }
+
+    static IEnumerable<WindowTab> CandidateWindowTabs(Workspace ws)
+    {
+        var seen = new HashSet<WindowTab>();
+        if (ws.ActiveTab is WindowTab { PoppedOut: false } active && seen.Add(active)) yield return active;
+        foreach (var tab in ws.PaneShown.Values.OfType<WindowTab>())
+            if (!tab.PoppedOut && seen.Add(tab)) yield return tab;
+        foreach (var tab in ws.Tabs.OfType<WindowTab>())
+            if (!tab.PoppedOut && seen.Add(tab)) yield return tab;
+    }
+
+    static BitmapSource ScaleBitmap(BitmapSource source, int maxW, int maxH, bool allowUpscale)
+    {
+        var (w, h) = TaskbarTabsRule.FitSize(source.PixelWidth, source.PixelHeight, maxW, maxH, allowUpscale);
+        if (w == source.PixelWidth && h == source.PixelHeight && source.Format == PixelFormats.Pbgra32)
+            return source;
+        var dv = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.HighQuality);
+        using (var dc = dv.RenderOpen())
+            dc.DrawImage(source, new Rect(0, 0, w, h));
+        var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(dv);
+        rtb.Freeze();
+        return rtb;
+    }
+
+    /// Fast, crisp themed Fluent fallback card for an inactive view without a cached screenshot:
+    /// Content background, subtle view-colour top accent stripe, view name, and tab count / app names.
+    BitmapSource RenderFallbackViewCard(Workspace ws, int maxW, int maxH)
+    {
+        var (aspectW, aspectH) = Content is FrameworkElement root && root.ActualWidth >= 1 && root.ActualHeight >= 1
+            ? ((int)Math.Round(root.ActualWidth), (int)Math.Round(root.ActualHeight))
+            : (16, 10);
+        var (w, h) = TaskbarTabsRule.FitSize(aspectW, aspectH, maxW, maxH, allowUpscale: true);
+
+        var bg = TryFindResource("Content") as Brush ?? Brushes.Black;
+        var fg = TryFindResource("Fg") as Brush ?? Brushes.White;
+        var muted = TryFindResource("Muted") as Brush ?? Brushes.Gray;
+        var stroke = TryFindResource("Stroke") as Brush ?? Brushes.Gray;
+        var accent = ParseColourBrush(ws.Colour) ?? TryFindResource("Accent") as Brush ?? Brushes.DodgerBlue;
+
+        var scale = Math.Clamp(Math.Min(w / 240.0, h / 150.0), 0.65, 2.2);
+        var pad = Math.Round(12 * scale);
+        var stripeH = Math.Max(3, Math.Round(4 * scale));
+        var textW = Math.Max(1, w - 2 * pad);
+        var boldFace = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+        var regularFace = new Typeface("Segoe UI");
+
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            dc.DrawRectangle(bg, null, new Rect(0, 0, w, h));
+            dc.DrawRectangle(accent, null, new Rect(0, 0, w, stripeH));
+
+            dc.PushOpacity(0.35);
+            dc.DrawRectangle(null, new Pen(stroke, 1), new Rect(0.5, 0.5, Math.Max(0, w - 1), Math.Max(0, h - 1)));
+            dc.Pop();
+
+            var y = stripeH + pad;
+            var title = new FormattedText(TaskbarTabsRule.TabTitle(ws), CultureInfo.CurrentUICulture,
+                FlowDirection.LeftToRight, boldFace, Math.Round(15 * scale), fg, 1.0)
+            {
+                MaxTextWidth = textW,
+                MaxLineCount = 2,
+                Trimming = TextTrimming.CharacterEllipsis,
+            };
+            dc.DrawText(title, new Point(pad, y));
+            y += title.Height + Math.Round(3 * scale);
+
+            var sub = new FormattedText(TaskbarTabsRule.FallbackSubtitle(ws.TabCount, ws.Parked), CultureInfo.CurrentUICulture,
+                FlowDirection.LeftToRight, regularFace, Math.Round(11.5 * scale), muted, 1.0)
+            {
+                MaxTextWidth = textW,
+                MaxLineCount = 1,
+                Trimming = TextTrimming.CharacterEllipsis,
+            };
+            if (y + sub.Height <= h - pad)
+            {
+                dc.DrawText(sub, new Point(pad, y));
+                y += sub.Height + Math.Round(8 * scale);
+            }
+
+            // Up to 4 tab titles when vertical room allows, so unvisited views still identify their apps.
+            var lineSize = Math.Round(11 * scale);
+            var dotR = Math.Max(2, Math.Round(2.2 * scale));
+            var drawn = 0;
+            foreach (var tab in ws.Tabs)
+            {
+                if (drawn >= 4) break;
+                var label = string.IsNullOrWhiteSpace(tab.Title) ? "Tab" : tab.Title;
+                var line = new FormattedText(label, CultureInfo.CurrentUICulture,
+                    FlowDirection.LeftToRight, regularFace, lineSize, fg, 1.0)
+                {
+                    MaxTextWidth = Math.Max(1, textW - dotR * 4 - 4),
+                    MaxLineCount = 1,
+                    Trimming = TextTrimming.CharacterEllipsis,
+                };
+                if (y + line.Height > h - pad) break;
+                dc.PushOpacity(0.75);
+                dc.DrawEllipse(accent, null, new Point(pad + dotR, y + line.Height / 2), dotR, dotR);
+                dc.DrawText(line, new Point(pad + dotR * 2 + Math.Round(6 * scale), y));
+                dc.Pop();
+                y += line.Height + Math.Round(3 * scale);
+                drawn++;
+            }
+        }
+
+        var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(dv);
+        rtb.Freeze();
+        return rtb;
+    }
+
+    static Brush? ParseColourBrush(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return null;
+        try
+        {
+            var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+            b.Freeze();
+            return b;
+        }
+        catch { return null; }
     }
 }

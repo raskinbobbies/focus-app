@@ -78,6 +78,8 @@
     <Compile Include="..\..\src\Focus\CloseAsk.cs" Link="Rules\CloseAsk.cs" />
     <Compile Include="..\..\src\Focus\TabShowRules.cs" Link="Rules\TabShowRules.cs" />
     <Compile Include="..\..\src\Focus\TabSearch.cs" Link="Rules\TabSearch.cs" />
+    <Compile Include="..\..\src\Focus\TaskbarRules.cs" Link="Rules\TaskbarRules.cs" />
+    <Compile Include="..\..\src\Focus\TaskbarTabsRule.cs" Link="Rules\TaskbarTabsRule.cs" />
     <Compile Include="..\..\src\Focus\SortRules.cs" Link="Rules\SortRules.cs" />
     <Compile Include="..\..\src\Focus\Browser\*.cs" Link="Rules\%(Filename).cs" />
     <Compile Include="..\..\src\Focus\Tasks\ActiveTaskDisplay.cs" Link="Rules\ActiveTaskDisplay.cs" />

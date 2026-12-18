@@ -387,7 +387,7 @@ public class LastSeenRulesTests
         int suspend = switchTo.IndexOf("Suspend(old);", StringComparison.Ordinal);
         Assert.True(cap > 0 && cap < suspend, "SwitchTo must capture outgoing view before Suspend hides it");
 
-        var hideView = viewWin[viewWin.IndexOf("public void HideView()", StringComparison.Ordinal)..];
+        var hideView = viewWin[viewWin.IndexOf("public void HideView(", StringComparison.Ordinal)..];
         hideView = hideView[..hideView.IndexOf("public void Destroy()", StringComparison.Ordinal)];
         int hideCap = hideView.IndexOf("_views.CaptureLeaving(_ws);", StringComparison.Ordinal);
         int hideSuspend = hideView.IndexOf("Suspend(_ws);", StringComparison.Ordinal);

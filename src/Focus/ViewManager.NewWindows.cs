@@ -434,8 +434,14 @@ public sealed partial class ViewManager
     /// unknown name, is fg or comes before it in the chain.
     ViewWindow? HostInFront(IntPtr fg) => HostIn(Chain(fg));
 
-    ViewWindow? HostIn(FocusApp.OwnerChain.Chain chain) =>
-        ViewCyclePress.HostInChain(chain.Windows, AllWindows.Select(w => (((IViewHost)w).Handle, w)));
+    ViewWindow? HostIn(FocusApp.OwnerChain.Chain chain)
+    {
+        if (ViewCyclePress.HostInChain(chain.Windows, AllWindows.Select(w => (((IViewHost)w).Handle, w))) is { } host)
+            return host;
+        if (_main is { } main && chain.Windows.Any(main.OwnsTaskbarProxy))
+            return main;
+        return null;
+    }
 
     /// fg, then each owner up its chain (GW_OWNER), each checked against the Hands off list first (Decision 18).
     FocusApp.OwnerChain.Chain Chain(IntPtr fg)

@@ -63,13 +63,25 @@ public class EmptyStateTests
     {
         var body = SourceText.Body(SourceText.Read("ViewWindow.xaml.cs"), "void UpdateEmpty()");
         Assert.Contains("_ws == null", body);
-        Assert.Contains("\"No views yet\"", body);
-        Assert.Contains("\"This view is empty\"", body);
+        Assert.Contains("TaskbarRules.DescribeEmptyState(!unbound, _views.Views.Count)", body);
         Assert.Contains("NoViewsButtons.Visibility =", body);
+        Assert.Contains("UnboundViewsButtons.Visibility =", body);
         Assert.Contains("EmptyButtons.Visibility =", body);
-        Assert.Contains("AddButton.IsEnabled = !noViews;", body);
-        Assert.Contains("PopButton.IsEnabled = !noViews;", body);
-        Assert.Contains("OverviewButton.IsEnabled = !noViews;", body);
+        Assert.Contains("AddButton.IsEnabled = !unbound;", body);
+        Assert.Contains("PopButton.IsEnabled = !unbound;", body);
+        Assert.Contains("OverviewButton.IsEnabled = state.OverviewEnabled;", body);
+
+        var noViews = TaskbarRules.DescribeEmptyState(hasBoundView: false, totalViews: 0);
+        Assert.Equal("No views yet", noViews.Title);
+        Assert.False(noViews.OverviewEnabled);
+
+        var emptyView = TaskbarRules.DescribeEmptyState(hasBoundView: true, totalViews: 1);
+        Assert.Equal("This view is empty", emptyView.Title);
+        Assert.True(emptyView.OverviewEnabled);
+
+        var unbound = TaskbarRules.DescribeEmptyState(hasBoundView: false, totalViews: 2);
+        Assert.Equal("All views are popped out or parked", unbound.Title);
+        Assert.True(unbound.OverviewEnabled);
     }
 
     [Fact]
@@ -110,10 +122,12 @@ public class EmptyStateTests
         RestoreListedTests.InOrder(closeUndo,
             "var hasOther = Views.Any(Other);",
             "if (nextShared != null) w.SwitchTo(nextShared);",
-            "else if (hasOther) { KeepToast(w); w.Unbind(); w.HideView(); }",
+            "else if (hasOther) w.Unbind();",
             "else { w.Unbind(); w.EnterCompactEmpty(); }",
             "host = shown",
             "w is { Shared: true } ? w : OpenEmptyMain()",
+            "if (onScreen && w!.Shared && w.View == null && hasOther)",
+            "HideMainIfOtherVisible(w, \"delete view left no docked view\", keepToast: true);",
             "host.ShowToast(text, \"Undo\", () => Restore(closed));");
 
         var vw = SourceText.Read("ViewWindow.xaml.cs");

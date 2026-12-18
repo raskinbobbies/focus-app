@@ -126,7 +126,7 @@ public class SmoothSwitchTests
         var vw = Read("ViewWindow.xaml.cs");
         Assert.Contains("_placedBySwitch = null;", Body(vw, "void Activate(TabBase tab)"));
         Assert.Contains("_placedBySwitch = null;", Body(vw, "public void Unbind()"));
-        Assert.Contains("_placedBySwitch = null;", Body(vw, "public void HideView()"));
+        Assert.Contains("_placedBySwitch = null;", Body(vw, "public void HideView("));
         Assert.Contains("_placedBySwitch = null;", Body(vw, "void IViewHost.TabGone("));
         Assert.Contains("internal void ClearPlacedBySwitch() => _placedBySwitch = null;", vw);
 

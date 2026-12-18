@@ -32,16 +32,22 @@ public partial class ViewWindow : Window, IViewHost
     Workspace? _ws;
     IntPtr _hwnd;
     bool _destroying;
+    bool _closeFromButton;
+    bool _closeFromSysCommand;
     bool _inShowView;
     WindowTab? _placedBySwitch;
     bool _compactEmpty;
     bool _pendingCompactCenter;
     ViewWheel? _pillWheel;
     bool _pillWheelClosed;
+    TaskbarTabs? _taskbarTabs;
+    bool _taskbarButtonReady;
 
     /// The shared main window (switches views, placement in ViewManager.MainPlacement), not a popped-out one.
     public bool Shared { get; }
     public Workspace? View => _ws;
+    internal bool IsTaskbarButtonReady => _taskbarButtonReady;
+    internal bool OwnsTaskbarProxy(IntPtr hwnd) => _taskbarTabs?.OwnsProxy(hwnd) == true;
 
     public ViewWindow(ViewManager views, Workspace? ws, bool shared)
     {
@@ -77,6 +83,8 @@ public partial class ViewWindow : Window, IViewHost
         PopButton.ToolTip = shared ? "Pop out this view: give it its own window" : "Pop back in this view: show it in the main window";
         AutomationProperties.SetName(PopButton, shared ? "Pop out this view" : "Pop back in this view");
         AutomationProperties.SetHelpText(PopButton, shared ? "Give this view its own window" : "Show this view in the main window");
+        CloseButton.ToolTip = TaskbarRules.CloseTooltip(shared);
+        AutomationProperties.SetHelpText(CloseButton, TaskbarRules.CloseHelpText(shared));
         if (ws != null) SwitchTo(ws);
         else
         {
@@ -108,6 +116,9 @@ public partial class ViewWindow : Window, IViewHost
             if (Pill.ContextMenu is { } ctx)
                 ctx.PreviewMouseWheel += (_, we) => DismissMenuOnWheel(ctx, we);
             Closed += (_, _) => { closed = _pillWheelClosed = true; wheel.Stop(); };
+            void OnViewsChangedForEmpty(object? _, NotifyCollectionChangedEventArgs __) { if (_ws == null) UpdateEmpty(); }
+            _views.Views.CollectionChanged += OnViewsChangedForEmpty;
+            Closed += (_, _) => _views.Views.CollectionChanged -= OnViewsChangedForEmpty;
         }
         ShowStepOut();
     }
@@ -164,10 +175,39 @@ public partial class ViewWindow : Window, IViewHost
         HwndSource.FromHwnd(_hwnd).AddHook(WndProc);
         RemoveCaption(); // after the hook: it answers the frame change
         InitThumbnails(); // taskbar thumbnail and Peek show the view (ViewWindow.Thumbnail.cs)
+        if (Shared) _taskbarTabs = new TaskbarTabs(this, _views, _hwnd);
     }
 
-    const int WM_SYSCOMMAND = 0x0112, SC_MINIMIZE = 0xF020, WM_EXITSIZEMOVE = 0x0232, WM_SIZING = 0x0214;
+    const int WM_SYSCOMMAND = 0x0112, SC_MINIMIZE = 0xF020, SC_CLOSE = 0xF060, WM_EXITSIZEMOVE = 0x0232, WM_SIZING = 0x0214;
+    static readonly int WM_TASKBARCREATED = Native.RegisterWindowMessage("TaskbarCreated");
+    static readonly int WM_TASKBARBUTTONCREATED = Native.RegisterWindowMessage("TaskbarButtonCreated");
     readonly SizingGuard _sizing = new();
+
+    /// Raised after Explorer restarts (TaskbarCreated) while this window is visible.
+    internal event Action? TaskbarCreated;
+
+    /// Raised when Explorer creates this window's taskbar button (MSDN contract before ITaskbarList3 tab calls).
+    internal event Action? TaskbarButtonCreated;
+
+    /// Explorer restarted (TaskbarCreated): mark taskbar button not ready and notify listeners to drop
+    /// stale COM interfaces and proxies until Explorer sends TaskbarButtonCreated for this window.
+    protected virtual void OnTaskbarCreated()
+    {
+        _taskbarButtonReady = false;
+        Store.Log($"view window ({(Shared ? "main" : "popped out")}) TaskbarCreated: waiting for TaskbarButtonCreated");
+        TaskbarCreated?.Invoke();
+    }
+
+    /// Explorer created this window's taskbar button (TaskbarButtonCreated): re-enable DWM iconic bitmaps,
+    /// invalidate previews, and notify listeners (e.g. tabbed taskbar thumbnails) to register tabs in order.
+    protected virtual void OnTaskbarButtonCreated()
+    {
+        _taskbarButtonReady = true;
+        IconicBitmaps.Enable(_hwnd);
+        InvalidatePreviews();
+        Store.Log($"view window ({(Shared ? "main" : "popped out")}) TaskbarButtonCreated");
+        TaskbarButtonCreated?.Invoke();
+    }
 
     /// An exception here would end Focus (during teardown or a display change, say): it is logged, once
     /// per message kind (WndProcFailures), and the message goes on to WPF and Windows as if not handled.
@@ -175,8 +215,14 @@ public partial class ViewWindow : Window, IViewHost
     {
         try
         {
+            if (TaskbarRules.ShouldHandleTaskbarCreated(WM_TASKBARCREATED, msg, IsVisible, _hwnd))
+                OnTaskbarCreated();
+            if (TaskbarRules.ShouldHandleTaskbarButtonCreated(WM_TASKBARBUTTONCREATED, msg, IsVisible, _hwnd))
+                OnTaskbarButtonCreated();
             if (CaptionMessage(msg, wParam, lParam, out var result)) { handled = true; return result; }
             if (ThumbnailMessage(msg, lParam)) { handled = true; return IntPtr.Zero; }
+            // Track SC_CLOSE (Alt+F4, system menu, taskbar close) so OnClosing logs the close source accurately.
+            if (msg == WM_SYSCOMMAND && (wParam.ToInt64() & 0xFFF0) == SC_CLOSE) _closeFromSysCommand = true;
             // Clear pending closes before the minimize hides our owned windows (StateChanged comes after), and
             // capture the shown app for the minimised window's taskbar preview while it is still on screen.
             if (msg == WM_SYSCOMMAND && (wParam.ToInt64() & 0xFFF0) == SC_MINIMIZE)
@@ -225,6 +271,7 @@ public partial class ViewWindow : Window, IViewHost
         {
             old.ActiveTab = _active;
             _views.CaptureLeaving(old);
+            CacheViewPreview(old);
             old.PropertyChanged -= ViewPropertyChanged;
             old.Tabs.CollectionChanged -= TabsChanged;
         }
@@ -262,6 +309,7 @@ public partial class ViewWindow : Window, IViewHost
         ShowPoppedWindows();
         CheckTopmost(); // the old view's always-on-top app is hidden now
         InvalidatePreviews();
+        _taskbarTabs?.SetActive(_ws);
     }
 
     /// What a tab list's clicks do: the three areas and each pane's strip (ViewWindow.PaneStrips.cs).
@@ -326,6 +374,7 @@ public partial class ViewWindow : Window, IViewHost
         WatchEmailTabs(null);
         UpdateEmpty();
         ApplySidePinned();
+        _taskbarTabs?.SetActive(null);
     }
 
     /// The window's handle, made now if it isn't yet (before the first show), so windows can be re-owned
@@ -390,10 +439,13 @@ public partial class ViewWindow : Window, IViewHost
         finally { _inShowView = false; }
     }
 
-    /// ✕: hide its app windows, freeze its pages, hide the window. It stays alive
+    /// ✕ (popped-out view) or unbound main window while another Focus window is visible:
+    /// hide its app windows, freeze its pages, hide the window. It stays alive
     /// so the windows it owns are never orphaned.
-    public void HideView()
+    public void HideView(string reason = "")
     {
+        Store.Log($"view window ({(Shared ? "main" : "popped out")}) hide: {reason}");
+        _taskbarButtonReady = false;
         _placedBySwitch = null;
         _views.EndShowAll(); // Suspend hides this view's windows: leave "Not focused" for every view
         if (_ws != null)
@@ -404,6 +456,37 @@ public partial class ViewWindow : Window, IViewHost
         }
         Hide();
     }
+
+    /// Show this window minimized on the taskbar without stealing focus (used before hiding the last visible
+    /// popped-out window while main is hidden so Focus never has zero taskbar windows).
+    internal void ShowMinimizedOnTaskbar(string reason)
+    {
+        if (IsVisible) return;
+        Store.Log($"view window ({(Shared ? "main" : "popped out")}) show minimized on taskbar: {reason}");
+        EnsureHandle();
+        if (Shared && _ws == null) UpdateEmpty();
+        var prevActivated = ShowActivated;
+        ShowActivated = false;
+        try
+        {
+            WindowState = WindowState.Minimized;
+            Show();
+        }
+        finally { ShowActivated = prevActivated; }
+    }
+
+    /// Main window ✕ / WM_CLOSE: minimize to the taskbar instead of hiding to the tray,
+    /// matching the — button (capture preview, remember popped-out windows, suspend on minimize).
+    internal void MinimizeFromClose()
+    {
+        if (!IsVisible || WindowState == WindowState.Minimized) return;
+        CaptureBeforeMinimize();
+        _views.RememberPopped();
+        WindowState = WindowState.Minimized;
+    }
+
+    /// Suspend ws's app windows and web pages (e.g. when parking the last docked view while keeping main on the taskbar).
+    internal void SuspendView(Workspace ws) => _ = Suspend(ws);
 
     /// Delete a popped-out view: its tabs are already released. Never the main window, which hosts other views.
     public void Destroy()
@@ -1129,6 +1212,8 @@ public partial class ViewWindow : Window, IViewHost
         // The crop watch forgets a window that left, the active one too (review-287 N5).
         if (e.OldItems != null)
             foreach (var old in e.OldItems.OfType<WindowTab>().Where(t => !ws.Tabs.Contains(t))) ForgetWatched(old.Hwnd);
+        ForgetViewPreview(ws.Id);
+        _taskbarTabs?.InvalidateView(ws);
     }
 
     /// What the tab menu acts on: the selection when the right-clicked tab is in it, else that tab alone.
@@ -2000,17 +2085,17 @@ public partial class ViewWindow : Window, IViewHost
     {
         EmptyHint.Visibility = _ws?.Tabs.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
         ClosedPane.Show(_active is ClosedTab c && _ws?.Tabs.Contains(c) == true ? c : null);
-        // No view at all (the last one closed): offer "Create new view" instead of tab-add actions.
-        var noViews = _ws == null;
-        EmptyTitle.Text = noViews ? "No views yet" : "This view is empty";
-        EmptyLine.Text = noViews
-            ? "Create a view to group your tabs, apps, and emails — or drag any window onto the drop strip."
-            : "Add a web tab or open window, or drag any window onto the drop strip.";
-        NoViewsButtons.Visibility = noViews ? Visibility.Visible : Visibility.Collapsed;
-        EmptyButtons.Visibility = noViews ? Visibility.Collapsed : Visibility.Visible;
-        AddButton.IsEnabled = !noViews;
-        PopButton.IsEnabled = !noViews;
-        OverviewButton.IsEnabled = !noViews;
+        // Distinguish truly 0 views from an unbound main window while other views are popped out or parked.
+        var unbound = _ws == null;
+        var state = TaskbarRules.DescribeEmptyState(!unbound, _views.Views.Count);
+        EmptyTitle.Text = state.Title;
+        EmptyLine.Text = state.Line;
+        NoViewsButtons.Visibility = state.Kind == EmptyStateKind.NoViews ? Visibility.Visible : Visibility.Collapsed;
+        UnboundViewsButtons.Visibility = state.Kind == EmptyStateKind.AllPoppedOrParked ? Visibility.Visible : Visibility.Collapsed;
+        EmptyButtons.Visibility = state.Kind == EmptyStateKind.HasView ? Visibility.Visible : Visibility.Collapsed;
+        AddButton.IsEnabled = !unbound;
+        PopButton.IsEnabled = !unbound;
+        OverviewButton.IsEnabled = state.OverviewEnabled;
         if (_ws?.Tabs.Count is 0 or null) AddressBar.Visibility = Visibility.Collapsed;
     }
 
@@ -2966,15 +3051,20 @@ public partial class ViewWindow : Window, IViewHost
         base.OnPreviewKeyDown(e);
     }
 
-    /// ✕ hides the window to the tray; it's only really closed by Delete or Quit, both of which give its
-    /// windows back first (or by a logoff, after SessionEnding gave them back).
+    /// Shared main window ✕ / WM_CLOSE minimizes to the taskbar; popped-out view ✕ hides it to the tray.
+    /// Windows are only really closed by Delete or Quit, both of which give their windows back first
+    /// (or by a logoff, after SessionEnding gave them back).
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
+        var source = TaskbarRules.CloseSource(_closeFromButton, _closeFromSysCommand);
+        _closeFromButton = false;
+        _closeFromSysCommand = false;
         base.OnClosing(e);
         if (e.Cancel) return;
         // Really closing (delete, Quit, logoff): free the pages while their windows still exist.
         if (_destroying || _views.Quitting) { DisposeWebViews(); return; }
         e.Cancel = true;
+        Store.Log($"view window ({(Shared ? "main" : "popped out")}) close ({source}) -> {(Shared ? "minimize" : "hide to tray")}");
         SavePlacement();
         _views.CloseView(this);
     }

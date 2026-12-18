@@ -312,10 +312,15 @@ public class CloseRuleTests
     [Fact]
     public void OnlyCloseAskCanSendAClose()
     {
-        var sends = new Regex(@"WM_CLOSE|SC_CLOSE|0xF060|\bPostMessage[AW]?\b|\bSendMessage[AW]?\b|SendMessageCallback|SendNotifyMessage"
+        var sendApis = new Regex(@"\bPostMessage[AW]?\b|\bSendMessage[AW]?\b|SendMessageCallback|SendNotifyMessage"
             + @"|SendMessageTimeout[AW]?\([^,]+,\s*(0x0*10|16)\b|EndTask|CloseMainWindow|\.Kill\(");
+        var closeMsgs = new Regex(@"WM_CLOSE|SC_CLOSE|0xF060");
         var src = Source();
-        Assert.Equal(["CloseAsk.Calls.cs"], src.Where(f => sends.IsMatch(f.Value)).Select(f => f.Key));
+        Assert.Equal(["CloseAsk.Calls.cs"], src.Where(f => sendApis.IsMatch(f.Value)).Select(f => f.Key));
+        // ViewWindow.xaml.cs, TaskbarRules.cs, TaskbarTabs.cs, and TaskbarTabsRule.cs only observe/handle incoming closes
+        // on Focus's own ViewWindow or taskbar tab proxy windows (never send).
+        Assert.Equal(["CloseAsk.Calls.cs", "TaskbarRules.cs", "TaskbarTabs.cs", "TaskbarTabsRule.cs", "ViewWindow.xaml.cs"],
+            src.Where(f => closeMsgs.IsMatch(f.Value)).Select(f => f.Key).Order(StringComparer.Ordinal));
         Assert.Equal(1, Regex.Count(src["CloseAsk.Calls.cs"], @"WM_CLOSE, IntPtr\.Zero"));
         Assert.Equal(2, Regex.Count(src["CloseAsk.Calls.cs"], @"PostMessage\(")); // the import, and Calls
         Assert.Equal(["CloseAsk.Calls.cs", "CloseAsk.cs"], // no more parts of it that the checks here would miss

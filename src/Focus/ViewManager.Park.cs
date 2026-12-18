@@ -37,9 +37,13 @@ public sealed partial class ViewManager
         var w = HostWindowOf(ws);
         if (w != null && w.View == ws)
         {
-            if (!w.Shared) w.HideView(); // its own window goes to the tray (IsOpen false), as a ✕ would
+            if (!w.Shared)
+            {
+                if (!HasOtherVisibleWindow(w)) EnsureMainOnTaskbarMinimized("last popped-out view parked");
+                w.HideView("park popped-out view"); // its own window goes to the tray (IsOpen false), as a ✕ would
+            }
             else if (NextShared(ws) is { } next) { if (w.IsVisible) Open(next); else w.SwitchTo(next); }
-            else { KeepToast(w); w.Unbind(); w.HideView(); } // every other view is popped out
+            else { w.SuspendView(ws); w.Unbind(); HideMainIfOtherVisible(w, "park left no docked view", keepToast: true); } // every other view is popped out
         }
         SaveNow(); // written before any file is closed
         var (unsaved, unsent, failed) = (0, 0, 0);
@@ -89,7 +93,7 @@ public sealed partial class ViewManager
         Store.Log($"park view \"{ws.Name}\": {asks.Count} to close; kept {unsaved} unsaved, {unsent} unsent, {failed} unanswered");
         if (!Current()) return;
         var text = ParkRule.Toast(ws.Name, unsaved, unsent, failed);
-        if (FrontWindow is { } host) host.ShowToast(text, "Undo", () => Open(ws));
+        if (FrontWindow is { } host && ((IViewHost)host).IsShown) host.ShowToast(text, "Undo", () => Open(ws));
         else _tray?.Notify(text, "to undo", () => Open(ws), TimeSpan.FromSeconds(10));
     }
 

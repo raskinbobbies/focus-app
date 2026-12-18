@@ -110,9 +110,13 @@ public static class TaskbarButtons
     static long _posted;
     static Job? _lastJob;
     static ITaskbarList? _list; // the worker's only
+    static int _resetList;
     /// The worker's only: per window, _posted when its last AddTab that added a button started, and its note. A job
     /// posted before that AddTab started is covered by it (the same window queued twice).
     static readonly Dictionary<IntPtr, (long At, string Note)> _lastAdd = [];
+
+    /// Explorer restarted (TaskbarCreated): drop the cached ITaskbarList on the worker so the next AddTab binds to the new taskbar.
+    public static void Reset() => Interlocked.Exchange(ref _resetList, 1);
 
     /// At startup: start the worker and make the COM object there, so the first give-back doesn't pay
     /// for CoCreateInstance and HrInit.
@@ -188,6 +192,7 @@ public static class TaskbarButtons
             if (owner != IntPtr.Zero && Native.GetPid(owner) == OurPid) return "taskbar: none (Focus holds it again)";
             if (!Qualifies(h, mustBeVisible: false)) return "taskbar: none (owned or a tool window now)";
             if (!Native.IsWindowVisible(h)) return WhenShown;
+            if (Interlocked.Exchange(ref _resetList, 0) != 0) Drop();
             string? why = null;
             if (EnsureList(note => why = note) is not { } list) return why ?? "taskbar: re-add failed";
             var hr = list.AddTab(h);

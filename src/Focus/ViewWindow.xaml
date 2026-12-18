@@ -194,16 +194,17 @@
                                VerticalAlignment="Center"/>
                 </StackPanel>
             </Border>
-            <!-- Minimise, maximise / restore, close: the window's own, at the very top right. Close hides
-                 the window to the tray (OnClosing). Maximise's glyph and name are set in code. -->
+            <!-- Minimise, maximise / restore, close: the window's own, at the very top right. Close minimises
+                 the main window to the taskbar (or hides a popped-out view to the tray). Maximise's glyph and
+                 Close's tooltip are set in code. -->
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Stretch">
                 <Button Style="{StaticResource CaptionBtn}" Content="&#xE921;" Click="Minimize_Click" MouseEnter="MinimizeHover" KeyboardNavigation.TabIndex="13"
                         ToolTip="Minimise" AutomationProperties.Name="Minimise"/>
                 <Button x:Name="MaxButton" Style="{StaticResource CaptionBtn}" Content="&#xE922;" Click="Maximize_Click"
                         KeyboardNavigation.TabIndex="14" AutomationProperties.Name="Maximise"/>
-                <Button Style="{StaticResource CaptionCloseBtn}" Click="Close_Click" KeyboardNavigation.TabIndex="15"
-                        ToolTip="Close" AutomationProperties.Name="Close"
-                        AutomationProperties.HelpText="Hides the window; Focus keeps running in the tray"/>
+                <Button x:Name="CloseButton" Style="{StaticResource CaptionCloseBtn}" Click="Close_Click" KeyboardNavigation.TabIndex="15"
+                        ToolTip="Minimize to taskbar (Quit from tray)" AutomationProperties.Name="Close"
+                        AutomationProperties.HelpText="Minimizes Focus to the taskbar; quit Focus from the tray"/>
             </StackPanel>
             <!-- Window chrome cluster: Pop out / Pop back in + Overview, right beside caption buttons. -->
             <!-- No vertical margins on the 32 px buttons: the pill and the tabs set the row's height,
@@ -391,6 +392,20 @@
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE710;" FontFamily="{StaticResource Glyphs}" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                     <TextBlock Text="Create new view" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                        <StackPanel x:Name="UnboundViewsButtons" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,24,0,0" Visibility="Collapsed">
+                            <Button Style="{StaticResource Btn}" Click="Overview_Click" AutomationProperties.Name="Show all views">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE80A;" FontFamily="{StaticResource Glyphs}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Show all views" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource Btn}" Margin="8,0,0,0" Click="NewViewEmpty_Click" AutomationProperties.Name="New view">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE710;" FontFamily="{StaticResource Glyphs}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="New view" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
                         </StackPanel>

@@ -459,12 +459,9 @@ public sealed partial class ViewManager
         var w = _popped[ws] = new ViewWindow(this, ws, shared: false);
         w.EnsureHandle(); // places it; the owner handle must exist before the windows move
         MoveTabs(ws, main, w);
-        if (main.View == null)
-        {
-            if (NextShared(ws) is { } next) main.SwitchTo(next);
-            else main.HideView(); // nothing left to show; the next Open of a docked view shows it again
-        }
+        if (main.View == null && NextShared(ws) is { } next) main.SwitchTo(next);
         Open(ws);
+        if (main.View == null) HideMainIfOtherVisible(main, "pop out left no docked view");
         if (!main.IsVisible) main.HandToastTo(w); // a pending Undo stays reachable
     }
 
@@ -658,13 +655,52 @@ public sealed partial class ViewManager
         if (moved) RecentChanged?.Invoke();
     }
 
-    /// A view window's ✕ hides it to the tray, the last one too (Decision 5). Only the tray's Quit ends Focus.
+    bool HasOtherVisibleWindow(ViewWindow exclude) => AllWindows.Any(v => v != exclude && v.IsVisible);
+
+    /// Hide an unbound shared main window only when another Focus view window is visible on the taskbar;
+    /// otherwise keep main visible/minimized so Focus never disappears from the taskbar.
+    void HideMainIfOtherVisible(ViewWindow main, string reason, bool keepToast = false)
+    {
+        if (TaskbarRules.ShouldHideMainWhenUnbound(HasOtherVisibleWindow(main)))
+        {
+            if (keepToast) KeepToast(main);
+            main.HideView(reason);
+        }
+        else
+        {
+            Store.Log($"view window (main) kept on taskbar ({reason}): no other Focus window is visible");
+        }
+    }
+
+    /// Ensures the shared main window is visible (minimized) on the taskbar before hiding or destroying
+    /// the last visible popped-out window so Focus never disappears from the Windows taskbar.
+    void EnsureMainOnTaskbarMinimized(string reason)
+    {
+        if (Quitting) return;
+        var main = _main ??= new ViewWindow(this, null, shared: true);
+        if (!main.IsVisible) main.ShowMinimizedOnTaskbar(reason);
+    }
+
+    /// The main window's ✕ minimizes to the taskbar so Focus stays reachable there; a popped-out view's ✕
+    /// hides it to the tray (Decision 5). Only the tray's Quit ends Focus.
     public void CloseView(ViewWindow w)
     {
-        var last = !AllWindows.Any(v => v != w && v.IsVisible);
         var batch = w.IsVisible && DateTime.UtcNow - _lastCloseDone < CloseAllGap;
         if (!batch) _closeBatch.Clear();
-        w.HideView(); // sets a popped-out view's IsOpen = false (and clears ReopenAtStart)
+        if (TaskbarRules.CloseAction(w.Shared) == MainCloseAction.Minimize)
+        {
+            ClearPendingCloses(w);
+            w.MinimizeFromClose();
+            if (batch)
+                foreach (var v in _closeBatch)
+                    if (Views.Contains(v) && v.PoppedOut && !v.IsOpen) v.ReopenAtStart = true;
+            Save();
+            _lastCloseDone = DateTime.UtcNow;
+            return;
+        }
+        var last = !AllWindows.Any(v => v != w && v.IsVisible);
+        if (last) EnsureMainOnTaskbarMinimized("last popped-out window closed");
+        w.HideView("popped-out window close"); // sets a popped-out view's IsOpen = false (and clears ReopenAtStart)
         if (!w.Shared && w.View is { } ws) _closeBatch.Add(ws);
         // Part of a close-all: every popped-out view closed in it reopens at the next start.
         if (batch) foreach (var v in _closeBatch) if (Views.Contains(v) && v.PoppedOut && !v.IsOpen) v.ReopenAtStart = true;
@@ -704,6 +740,7 @@ public sealed partial class ViewManager
     {
         KeepToast(w);
         ForgetView(ws);
+        if (!HasOtherVisibleWindow(w)) EnsureMainOnTaskbarMinimized("last popped-out view deleted");
         DestroyPopped(ws, w);
         Save();
     }
@@ -1420,7 +1457,7 @@ public sealed partial class ViewManager
         void UndoOpen()
         {
             if (!made || HostWindowOf(target) is not { Shared: false } w) return;
-            w.HideView();
+            w.HideView("attach failed undo open");
             target.IsOpen = wasOpen;
             Save();
         }
@@ -1659,29 +1696,33 @@ public sealed partial class ViewManager
         bool Other(Workspace v) => v != ws && Views.Contains(v);
         var hasOther = Views.Any(Other);
         // The main window switches to another view it hosts; when other views exist and are all popped out
-        // it hides (Open of a docked view, a new view or Undo shows it again). When closing the last view
-        // (no other views remain), keep the main window visible and unbound in its "No views yet" empty state.
+        // it unbinds and hides only after Open(next) has made another window visible (matching PopOutNow and Restore).
+        // When closing the last view (no other views remain), keep the main window visible and unbound in its "No views yet" empty state.
         var nextShared = NextShared(ws);
+        var next = _recent.FirstOrDefault(v => Other(v) && !v.Parked) ?? _recent.FirstOrDefault(Other) ?? Views.FirstOrDefault(Other);
         if (onScreen && w!.Shared)
         {
             if (nextShared != null) w.SwitchTo(nextShared);
-            else if (hasOther) { KeepToast(w); w.Unbind(); w.HideView(); }
+            else if (hasOther) w.Unbind();
             else { w.Unbind(); w.EnterCompactEmpty(); }
         }
-        var next = _recent.FirstOrDefault(v => Other(v) && !v.Parked) ?? _recent.FirstOrDefault(Other) ?? Views.FirstOrDefault(Other);
         ViewWindow? host;
         if (next != null)
         {
             host = shown ? Open(w!.Shared && nextShared != null ? nextShared : next)
-                : _recent.Where(Other).Select(HostWindowOf).FirstOrDefault(v => v is { IsVisible: true })
-                  ?? AllWindows.FirstOrDefault(v => v.IsVisible && v.View != ws);
+                : TaskbarRules.PickUndoHost(
+                    _recent.Where(Other).Select(HostWindowOf).OfType<ViewWindow>()
+                        .Concat(AllWindows.Where(v => v.View != ws)),
+                    v => ((IViewHost)v).IsShown);
         }
         else
         {
             host = shown
                 ? (w is { Shared: true } ? w : OpenEmptyMain())
-                : (_main is { IsVisible: true } ? _main : null);
+                : (_main is IViewHost { IsShown: true } ? _main : null);
         }
+        if (onScreen && w!.Shared && w.View == null && hasOther)
+            HideMainIfOtherVisible(w, "delete view left no docked view", keepToast: true);
         if (w != null && !w.Shared) DeletePopped(ws, w);
         else { ws.Tabs.Clear(); ForgetView(ws); Save(); } // its tabs are gone (or it never had a window this run)
         if (host != null) host.ShowToast(text, "Undo", () => Restore(closed));
@@ -1717,8 +1758,8 @@ public sealed partial class ViewManager
         if (c.EmailPanel != null || c.SidebarExpanded != null) Settings.Current.Save();
         Views.Insert(Math.Min(c.Index, Views.Count), ws);
         if (ws.PoppedOut && !ws.IsOpen) { Save(); return; } // back in the tray and menu only
-        if (ws.PoppedOut && _main is { IsVisible: true, View: null }) _main.HideView();
         Open(ws); // in front: the main window switches to it, or its own window opens; saves
+        if (ws.PoppedOut && _main is { IsVisible: true, View: null }) HideMainIfOtherVisible(_main, "restore popped-out view");
     }
 
     // ───────────── System window events (drag & drop, closed windows) ─────────────

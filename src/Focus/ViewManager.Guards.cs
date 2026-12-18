@@ -289,7 +289,7 @@ public sealed partial class ViewManager
         {
             if (!w.Shared) { DeletePopped(ws, w); return; }
             if (NextShared(ws) is { } next) w.SwitchTo(next);
-            else { KeepToast(w); w.Unbind(); w.HideView(); }
+            else { w.Unbind(); HideMainIfOtherVisible(w, "drop unused view left no docked view", keepToast: true); }
         }
         ForgetView(ws);
         Save();

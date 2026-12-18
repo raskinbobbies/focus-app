@@ -249,7 +249,11 @@ public partial class ViewWindow
     // Through WM_SYSCOMMAND, like Windows' own buttons: SC_MINIMIZE clears pending closes first (WndProc).
     void Minimize_Click(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
     void Maximize_Click(object sender, RoutedEventArgs e) => ToggleMaximize();
-    void Close_Click(object sender, RoutedEventArgs e) => SystemCommands.CloseWindow(this); // OnClosing: hides to the tray
+    void Close_Click(object sender, RoutedEventArgs e)
+    {
+        _closeFromButton = true;
+        SystemCommands.CloseWindow(this); // OnClosing: minimizes main window, or hides popped-out view to tray
+    }
 
     const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_FRAMECHANGED = 0x20;
     const uint TME_LEAVE = 0x2, TME_NONCLIENT = 0x10;
