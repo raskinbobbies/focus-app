@@ -34,6 +34,8 @@ public sealed partial class ViewManager
         public TabBase? Opener { get; init; }
         /// True for an Office document process (Excel/Word/PowerPoint): uses OfficeLaunchGraceMs for show/readiness waits.
         public bool IsOffice { get; init; }
+        /// Normalized Office process name ("EXCEL", "WINWORD", "POWERPNT") when IsOffice is true.
+        public string? OfficeProcess { get; init; }
         /// Set by NoteCreated when an active Office cross-process claim exists: NoteShown tries NoteShownByOther first,
         /// keeping this Born entry as a fallback if the claim breaks before the window shows.
         public bool PreferCross { get; init; }
@@ -71,7 +73,14 @@ public sealed partial class ViewManager
         if (BrowserLaunchPending(hwnd)) return; // New web tab takes its own window into the view that asked (Decision 15)
         if (((long)Native.GetWindowLongPtr(hwnd, Native.GWL_STYLE) & Native.WS_CHILD) != 0) return;
         var now = Environment.TickCount64;
-        var isOffice = HoldsOfficeProcess(pid);
+        var officeProcess = HeldOfficeProcess(pid);
+        var isOffice = officeProcess != null;
+        if (isOffice && _officeCrash.IsSuppressed(officeProcess, now))
+        {
+            LogOfficeCrashSuppressed(hwnd, officeProcess);
+            _born.Remove(hwnd);
+            return;
+        }
         // An active-view launch of an Office document beats the same-app rule: prefer NoteShownByOther so it
         // joins the launching view with its opener, while still keeping a fallback Born entry so a late-broken
         // claim doesn't drop the window into nowhere.
@@ -86,6 +95,7 @@ public sealed partial class ViewManager
         {
             Opener = OpenerIn(front, pid),
             IsOffice = isOffice,
+            OfficeProcess = officeProcess,
             PreferCross = claimFront != null
         };
     }
@@ -102,14 +112,16 @@ public sealed partial class ViewManager
         return false;
     }
 
-    bool HoldsOfficeProcess(uint pid)
+    string? HeldOfficeProcess(uint pid)
     {
         foreach (var ws in Views)
             foreach (var t in ws.Tabs)
-                if (t is WindowTab { Released: false } w && w.Saved.Pid == pid && NewWindowRule.IsOfficeProcess(w.Process))
-                    return true;
-        return false;
+                if (t is WindowTab { Released: false } w && w.Saved.Pid == pid && NewWindowRule.IsOfficeProcess(w.ExeFile ?? w.Process))
+                    return OfficeCrashRule.NormalizeProcess(w.ExeFile ?? w.Process);
+        return null;
     }
+
+    bool HoldsOfficeProcess(uint pid) => HeldOfficeProcess(pid) != null;
 
     static bool Holds(Workspace ws, uint pid)
     {
@@ -120,9 +132,13 @@ public sealed partial class ViewManager
 
     /// Built-in WebView2 tab triggered a navigation or Office protocol launch: arm the cross-process tracker
     /// for its view so the launched desktop app joins that view (and isn't rejected for having no held tab).
-    internal void NoteWebLaunch(Workspace view, TabBase tab, bool officeLaunch)
+    /// officeProcess: set only for actual Office protocol launches ("EXCEL", "WINWORD", "POWERPNT"), so
+    /// ordinary SharePoint HTTP navigations never clear an active Office crash-suppression window.
+    internal void NoteWebLaunch(Workspace view, TabBase tab, bool officeLaunch, string? officeProcess = null)
     {
         if (!Views.Contains(view) || !IsShowing(view)) return;
+        if (officeProcess != null)
+            ClearOfficeCrashSuppression(officeProcess);
         _crossOpener = tab;
         _cross.ClaimLaunch(view, view.Name, tab.Title, Environment.TickCount64, officeLaunch);
     }
@@ -164,6 +180,13 @@ public sealed partial class ViewManager
         else if (_frontLeftAt == long.MaxValue) _frontLeftAt = now;
         // A Hands off window, or an unknown name, counts as another app: it ends the held tab's claim.
         var held = HeldTabAt(chain, out var heldTab);
+        // A tab being closed by the red ✕ (SelectWindowForClose brings it forward before posting close)
+        // must not re-arm _cross after CloseWindow cleared the claim.
+        if (heldTab is WindowTab closingTab && IsClosePending(closingTab.Hwnd))
+        {
+            held = null;
+            heldTab = null;
+        }
         var fromBrowser = heldTab is WindowTab wt && NewWindowRule.IsBrowserProcess(wt.Process);
         // When Focus's own host window is in front with an active built-in WebView2 tab, treat that web tab
         // as the active browser tab so external/Office launches from it can claim their new window.
@@ -185,8 +208,8 @@ public sealed partial class ViewManager
             var explicitOfficeLaunch = _cross.HasExplicitOfficeLaunch(now);
             var createdRecently = (_born.TryGetValue(hwnd, out var born) && now - born.At <= NewWindowRule.OfficeLaunchGraceMs)
                 || _cross.IsNew(hwnd, now, NewWindowRule.OfficeLaunchGraceMs);
-            keepClaimForOffice = NewWindowRule.IsNonBreakingOfficeForeground(
-                proc, cls, explicitOfficeLaunch, createdRecently);
+            keepClaimForOffice = !_officeCrash.IsSuppressed(proc, now)
+                && NewWindowRule.IsNonBreakingOfficeForeground(proc, cls, explicitOfficeLaunch, createdRecently);
         }
         _cross.Foreground(hwnd, held, host != null, now, fromBrowser, keepClaimForOffice);
     }
@@ -196,6 +219,15 @@ public sealed partial class ViewManager
 
     // ── Windows of other processes (NewWindowRule, NewWindowTracker) ──
     readonly NewWindowTracker<Workspace> _cross = new();
+    readonly OfficeCrashGuard _officeCrash = new();
+    readonly HashSet<IntPtr> _crashSuppressLogged = new();
+
+    void LogOfficeCrashSuppressed(IntPtr hwnd, string? process)
+    {
+        if (_crashSuppressLogged.Count > 128) _crashSuppressLogged.Clear();
+        if (_crashSuppressLogged.Add(hwnd))
+            Store.Log($"new window 0x{hwnd.ToInt64():X} [{process}] not joined: Office crash recovery in progress");
+    }
 
     /// The held tab whose window is the one in front or owns it (chain), if its view is the one on screen in its window.
     (Workspace View, string Name, string Tab)? HeldTabAt(FocusApp.OwnerChain.Chain chain, out TabBase? tab)
@@ -240,11 +272,18 @@ public sealed partial class ViewManager
         // process age, and never join as tabs themselves.
         if (NewWindowRule.IsOfficeChainWindow(process, cls))
         {
+            if (_officeCrash.IsSuppressed(process, now)) { _born.Remove(hwnd); return; }
             _cross.Shown(hwnd, Native.GetForegroundWindow(), now, Native.LastInputAt(), splash: true, process, cls);
             _born.Remove(hwnd);
             return;
         }
         if (hasOwner) return; // menus, tooltips, dialogs
+        if (_officeCrash.IsSuppressed(process, now))
+        {
+            LogOfficeCrashSuppressed(hwnd, process);
+            _born.Remove(hwnd);
+            return;
+        }
         // A held app's own windows follow the same-app rule (NoteCreated), except an Office document launched
         // from an active showing view (which joins the launching view instead of another view).
         if (HoldsProcess(pid) && !(_cross.HasOfficeLaunchClaim(now, hwnd) && HoldsOfficeProcess(pid))) return;
@@ -272,7 +311,14 @@ public sealed partial class ViewManager
         if (_born.Count > 32)
             foreach (var old in _born.Where(b => now - b.Value.At > BornMaxAgeMs).Select(b => b.Key).ToList())
                 _born.Remove(old);
-        _born[hwnd] = new Born(pid, view, now) { Cross = snap, InputAt = input, Opener = _crossOpener, IsOffice = isOffice };
+        _born[hwnd] = new Born(pid, view, now)
+        {
+            Cross = snap,
+            InputAt = input,
+            Opener = _crossOpener,
+            IsOffice = isOffice,
+            OfficeProcess = isOffice ? OfficeCrashRule.NormalizeProcess(process) : null
+        };
         NoteShown(hwnd);
     }
 
@@ -311,6 +357,12 @@ public sealed partial class ViewManager
         var pid = Native.GetPid(hwnd);
         var process = Native.GetProcessName(hwnd);
         var cls = Native.GetClass(hwnd);
+        if (_officeCrash.IsSuppressed(process, Environment.TickCount64))
+        {
+            LogOfficeCrashSuppressed(hwnd, process);
+            RefuseCross(hwnd, process, cls);
+            return;
+        }
         if (NewWindowRule.IsOfficeChainWindow(process, cls) || NewWindowRule.IsOfficeDialog(process, cls))
             return;
         var refusal = WindowOps.NeedsHelper(hwnd) ? "runs as administrator (drag it onto the strip yourself)"
@@ -405,8 +457,19 @@ public sealed partial class ViewManager
     void NoteShown(IntPtr hwnd)
     {
         var b = _born[hwnd];
+        var now = Environment.TickCount64;
         var showWithin = b.IsOffice ? NewWindowRule.OfficeLaunchGraceMs : ShowWithinMs;
-        if (Environment.TickCount64 - b.At > showWithin) { _born.Remove(hwnd); return; }
+        if (now - b.At > showWithin) { _born.Remove(hwnd); return; }
+        if (!b.RuleOnly && b.IsOffice)
+        {
+            var proc = b.OfficeProcess ?? (HandsOff.Pid(b.Pid, ExeNameCache.NewWindowAgeMs) ? null : Native.GetProcessName(hwnd));
+            if (_officeCrash.IsSuppressed(proc, now))
+            {
+                LogOfficeCrashSuppressed(hwnd, proc);
+                _born.Remove(hwnd);
+                return;
+            }
+        }
         if (b.PreferCross && b.Cross == null && !b.Queued)
         {
             NoteShownByOther(hwnd);
@@ -428,6 +491,17 @@ public sealed partial class ViewManager
         if (!_born.TryGetValue(hwnd, out var b) || b.Queued) return;
         // Decision 18, before any title or state is read (sweep 2 #4): an app listed since it was noted.
         if (HandsOff.Pid(b.Pid)) { _born.Remove(hwnd); _cross.Refused(hwnd); return; }
+        if (!b.RuleOnly && b.IsOffice)
+        {
+            var proc = b.OfficeProcess ?? (StillThere(hwnd, ExeNameCache.MaxAgeMs) ? Native.GetProcessName(hwnd) : null);
+            if (_officeCrash.IsSuppressed(proc, Environment.TickCount64))
+            {
+                LogOfficeCrashSuppressed(hwnd, proc);
+                _born.Remove(hwnd);
+                RefuseCross(hwnd, proc);
+                return;
+            }
+        }
         b.Queued = true;
         try
         {
@@ -446,10 +520,14 @@ public sealed partial class ViewManager
                         if (b.Cross != null)
                         {
                             RefuseCross(hwnd);
-                            Store.Log($"new window 0x{hwnd.ToInt64():X} [{Native.GetProcessName(hwnd)}] not joined: no title or foreground in time");
+                            var procName = StillThere(hwnd, ExeNameCache.MaxAgeMs) ? Native.GetProcessName(hwnd) : "?";
+                            Store.Log($"new window 0x{hwnd.ToInt64():X} [{procName}] not joined: no title or foreground in time");
                         }
                         else if (b.RuleOnly)
-                            Store.Log($"new window 0x{hwnd.ToInt64():X} [{Native.GetProcessName(hwnd)}] not sorted: no title or foreground in time");
+                        {
+                            var procName = StillThere(hwnd, ExeNameCache.MaxAgeMs) ? Native.GetProcessName(hwnd) : "?";
+                            Store.Log($"new window 0x{hwnd.ToInt64():X} [{procName}] not sorted: no title or foreground in time");
+                        }
                         return;
                     }
                     await Task.Delay((int)Math.Min(delay, remaining)); // resumes on the UI thread (started from a dispatcher callback)
@@ -479,6 +557,13 @@ public sealed partial class ViewManager
             // An auto-sort rule beats Decision 7 (Decision 20).
             if (await SortByRule(hwnd, b) || b.RuleOnly) return;
             if (Quitting || !StillThere(hwnd, ExeNameCache.NewWindowAgeMs) || _attached.Contains(hwnd)) return; // gone while a rule asked its file
+            var joinProcess = b.OfficeProcess ?? Native.GetProcessName(hwnd);
+            if (_officeCrash.IsSuppressed(joinProcess, Environment.TickCount64))
+            {
+                LogOfficeCrashSuppressed(hwnd, joinProcess);
+                RefuseCross(hwnd, joinProcess);
+                return;
+            }
             if (b.Cross != null) { await JoinCross(hwnd, b); return; }
             // "Not focused" (Show all windows): no view is in use, so a new window joins none.
             if (ShowingAll) return;

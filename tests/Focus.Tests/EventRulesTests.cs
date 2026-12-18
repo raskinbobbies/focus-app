@@ -52,7 +52,7 @@ public class EventRulesTests
         return answer;
     }
 
-    EventGo Go(uint evt, IntPtr h, bool closing = true) => Decide(evt, h, closing, Seen, x => Ask(x, x == Child));
+    EventGo Go(uint evt, IntPtr h, bool closing = true, bool attached = true) => Decide(evt, h, closing, Seen, x => Ask(x, x == Child), attached);
 
     public static TheoryData<int> MayNotBeAsked =>
         [(int)Game, (int)Unknown, (int)Gone, (int)HeldReused, (int)HeldUnknownReused, (int)HeldListed, (int)HeldGone];
@@ -62,17 +62,17 @@ public class EventRulesTests
     [MemberData(nameof(MayNotBeAsked))]
     public void ABlockedWindowIsNeverAskedAnything(int h)
     {
-        foreach (var evt in new[] { CaptureStart, MoveSizeStart, Create, Show, Hide }) Assert.Equal(EventGo.Skip, Go(evt, h));
+        foreach (var evt in new[] { CaptureStart, MoveSizeStart, Create, Show, Hide, NameChange }) Assert.Equal(EventGo.Skip, Go(evt, h));
         Assert.Equal(EventGo.Front, Go(Foreground, h)); // it's still noted as the one in front
         Assert.Equal(EventGo.DragOver, Go(MoveSizeEnd, h)); // Focus's drag of it ends, so the strip can't stay up
-        Assert.Equal(Enumerable.Repeat("name", 7), _asked);
+        Assert.Equal(Enumerable.Repeat("name", 8), _asked);
     }
 
     [Theory]
     [MemberData(nameof(MayBeAsked))]
     public void AnyOtherWindowIsHandledOnceItsNameIsRead(int h)
     {
-        foreach (var evt in new[] { Foreground, CaptureStart, MoveSizeStart, MoveSizeEnd })
+        foreach (var evt in new[] { Foreground, CaptureStart, MoveSizeStart, MoveSizeEnd, NameChange })
         {
             _asked.Clear();
             Assert.Equal(EventGo.Ask, Go(evt, h));
@@ -102,8 +102,23 @@ public class EventRulesTests
     {
         foreach (var h in new[] { Game, Ordinary, Held, Child, HeldReused }) Assert.Equal(EventGo.Skip, Go(Hide, h, closing: false));
         Assert.Empty(_asked);
-        foreach (var evt in new[] { Foreground, CaptureStart, MoveSizeStart, MoveSizeEnd, Create, Show })
+        foreach (var evt in new[] { Foreground, CaptureStart, MoveSizeStart, MoveSizeEnd, Create, Show, NameChange })
             Assert.Equal(EventGo.Ask, Go(evt, Held, closing: false));
+    }
+
+    [Fact]
+    public void ANameChangeNeedsAnAttachedWindow_AndChecksHandsOffWhenAttached()
+    {
+        foreach (var h in new[] { Game, Ordinary, Held, Child, HeldReused, Unknown })
+            Assert.Equal(EventGo.Skip, Go(NameChange, h, attached: false));
+        Assert.Empty(_asked); // zero lookups for non-attached windows
+
+        Assert.Equal(EventGo.Skip, Go(NameChange, HeldReused, attached: true)); // reused by Hands off game
+        Assert.Equal(["name"], _asked);
+
+        _asked.Clear();
+        Assert.Equal(EventGo.Ask, Go(NameChange, Held, attached: true));
+        Assert.Equal(["name"], _asked);
     }
 
     [Fact]
@@ -117,6 +132,7 @@ public class EventRulesTests
     [InlineData(Create, ExeNameCache.NewWindowAgeMs)]
     [InlineData(Show, ExeNameCache.NewWindowAgeMs)]
     [InlineData(Hide, ExeNameCache.MaxAgeMs)]
+    [InlineData(NameChange, ExeNameCache.MaxAgeMs)]
     [InlineData(Foreground, ExeNameCache.MaxAgeMs)]
     [InlineData(CaptureStart, ExeNameCache.MaxAgeMs)]
     [InlineData(MoveSizeEnd, ExeNameCache.MaxAgeMs)]

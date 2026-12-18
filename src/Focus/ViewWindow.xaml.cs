@@ -1600,7 +1600,7 @@ public partial class ViewWindow : Window, IViewHost
             return;
         }
         stamp.At = now;
-        _views.NoteWebLaunch(ws, tab, officeLaunch: true);
+        _views.NoteWebLaunch(ws, tab, officeLaunch: true, officeProcess: OfficeCrashRule.ProcessForProtocolUri(uri));
         try
         {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
@@ -1983,8 +1983,8 @@ public partial class ViewWindow : Window, IViewHost
     /// A message bar floating over the bottom of this window's content area (e.g. the auto-close Undo); it
     /// resizes nothing. Default duration 10 s.
     public void ShowToast(string text, string? action = null, Action? onAction = null, TimeSpan? duration = null,
-        (string Label, Action Run)? second = null) =>
-        ToastBar.Show(text, action, onAction, duration, second);
+        (string Label, Action Run)? second = null, bool prominent = false, System.Windows.Media.Color? dotColor = null) =>
+        ToastBar.Show(text, action, onAction, duration, second, prominent, dotColor);
 
     /// An "Outlook categories are off" toast, with a link to the switch.
     public void ShowCategoryOffToast(string text) =>

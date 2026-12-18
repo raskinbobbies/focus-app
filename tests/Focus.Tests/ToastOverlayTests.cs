@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using FocusApp;
 using Xunit;
 using static Focus.Tests.SourceText;
@@ -47,11 +48,27 @@ public class ToastOverlayTests
     }
 
     [Theory]
-    [InlineData(1280, 1248)]
-    [InlineData(400, 368)]
+    [InlineData(1280, 1244)]
+    [InlineData(400, 364)]
     [InlineData(150, 160)] // very narrow: the minimum
     public void CardWidth_LeavesTheSidesClear(double host, double expected) =>
         Assert.Equal(expected, ToastPlace.MaxWidth(host));
+
+    [Fact]
+    public void ShadowMargins_KeepDropShadowInsideOverlayWindow_AndCardAboveBottom()
+    {
+        Assert.True(ToastPlace.ShadowSideDips >= 16);
+        Assert.True(ToastPlace.ShadowTopDips >= 12);
+        Assert.True(ToastPlace.BelowDips >= 20);
+        Assert.True(ToastPlace.SideDips >= ToastPlace.ShadowSideDips);
+        Assert.True(ToastPlace.GapDips >= ToastPlace.BelowDips);
+
+        // Using the real GapDips and BelowDips constants, the overlay window stays within Host.Bottom
+        // while the card sits GapDips above Host.Bottom.
+        var b = ToastPlace.At(Host, 400, 80, (int)ToastPlace.GapDips, (int)ToastPlace.BelowDips);
+        Assert.True(b.Bottom <= Host.Bottom);
+        Assert.Equal(Host.Bottom - (int)ToastPlace.GapDips, b.Bottom - (int)ToastPlace.BelowDips);
+    }
 
     [Theory]
     [InlineData(true, true, false, true, true)]
@@ -110,13 +127,64 @@ public class ToastOverlayTests
     {
         var toast = Read("Toast.cs");
         Assert.Contains("public event Action? Changed;", toast);
-        var show = Squash(Body(toast, "void Show(string text, string? action, Action? onAction, TimeSpan? duration, (string Label, Action Run)? second, bool announce)"));
+        var show = Squash(Body(toast, "void Show(string text, string? action, Action? onAction, TimeSpan? duration, (string Label, Action Run)? second,"));
         int changed = show.IndexOf("Changed?.Invoke();", StringComparison.Ordinal),
             later = show.IndexOf("Dispatcher.BeginInvoke(DispatcherPriority.Loaded,", StringComparison.Ordinal),
             raise = show.IndexOf("AutomationEvents.LiveRegionChanged", StringComparison.Ordinal);
         Assert.True(changed >= 0 && changed < later && later < raise, "window first, then the announcement, at Loaded priority");
         Assert.Contains("if(was)Changed?.Invoke();", Squash(toast));
         Assert.Contains("CornerRadius=newCornerRadius(12);", Squash(toast));
+    }
+
+    [Fact]
+    public void ProminentToast_WiresShadowAccentBorderFilledCtaViewDotAndThemeResources()
+    {
+        var xaml = XDocument.Parse(Read("Theme/Controls.xaml"));
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var accentBtn = xaml.Descendants().Single(e => e.Name.LocalName == "Style" && (string?)e.Attribute(x + "Key") == "AccentBtn");
+        string? Setter(string prop) => accentBtn.Elements().FirstOrDefault(e => e.Name.LocalName == "Setter" && (string?)e.Attribute("Property") == prop)?.Attribute("Value")?.Value;
+        Assert.Equal("{DynamicResource Accent}", Setter("Background"));
+        Assert.Equal("{DynamicResource AccentFg}", Setter("Foreground"));
+        Assert.Equal("SemiBold", Setter("FontWeight"));
+        var controlsText = accentBtn.ToString();
+        Assert.Contains("local:Ui.Animate", controlsText);
+        Assert.Contains("SystemParameters.HighContrast", controlsText);
+        Assert.Contains("DynamicResource Fg", controlsText);
+
+        var toastSrc = Read("Toast.cs");
+        Assert.Contains("MakeShadow(blur: 12, depth: 3, opacity: 0.16)", toastSrc);
+        Assert.Contains("MakeShadow(blur: 18, depth: 4, opacity: 0.28)", toastSrc);
+        Assert.Contains("Margin = new Thickness(ToastPlace.ShadowSideDips, ToastPlace.ShadowTopDips, ToastPlace.ShadowSideDips, ToastPlace.BelowDips);", toastSrc);
+        Assert.Contains("Width = 8, Height = 8", toastSrc);
+        Assert.Contains("SystemParameters.ClientAreaAnimationKey", toastSrc);
+
+        var apply = Body(toastSrc, "void ApplyStyle(bool prominent, Color? dotColor)");
+        Assert.Contains("Padding = new Thickness(16, 10, 10, 10);", apply);
+        Assert.Contains("BorderThickness = new Thickness(1.5);", apply);
+        Assert.Contains("SetResourceReference(BackgroundProperty, \"Content\");", apply);
+        Assert.Contains("SetResourceReference(BorderBrushProperty, \"Accent\");", apply);
+        Assert.Contains("Effect = ProminentShadow;", apply);
+        Assert.Contains("_text.FontSize = 13.5;", apply);
+        Assert.Contains("_text.FontWeight = FontWeights.SemiBold;", apply);
+        Assert.Contains("_action.SetResourceReference(StyleProperty, \"AccentBtn\");", apply);
+        Assert.Contains("_action.Padding = new Thickness(12, 5, 12, 5);", apply);
+        Assert.Contains("Padding = new Thickness(12, 6, 8, 6);", apply);
+        Assert.Contains("BorderThickness = new Thickness(1);", apply);
+        Assert.Contains("SetResourceReference(BackgroundProperty, \"Surface\");", apply);
+        Assert.Contains("SetResourceReference(BorderBrushProperty, \"Stroke\");", apply);
+        Assert.Contains("Effect = SubtleShadow;", apply);
+        Assert.Contains("_action.SetResourceReference(StyleProperty, \"AccentTextBtn\");", apply);
+
+        // MoveTo preserves prominent styling and view colour dot.
+        var moveTo = Body(toastSrc, "public void MoveTo(Toast other)");
+        Assert.Contains("_prominent", moveTo);
+        Assert.Contains("_dotColor", moveTo);
+
+        // ViewWindow.ShowToast forwards prominent and dotColor to ToastBar.Show.
+        var showToast = Body(Read("ViewWindow.xaml.cs"), "public void ShowToast(");
+        Assert.Contains("bool prominent = false", showToast);
+        Assert.Contains("dotColor = null", showToast);
+        Assert.Contains("ToastBar.Show(text, action, onAction, duration, second, prominent, dotColor);", showToast);
     }
 
     /// Source with every run of whitespace removed, so a reformat doesn't break a pin.

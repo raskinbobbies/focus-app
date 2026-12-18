@@ -5,11 +5,15 @@ namespace FocusApp;
 public static class ToastPlace
 {
     /// The gap (DIPs) between the card and the content area's bottom edge, which is the bottom tab area's top.
-    public const double GapDips = 12;
-    /// Transparent room (DIPs) under the card in the toast's window, so its 8 px slide-up while appearing isn't clipped.
-    public const double BelowDips = 8;
-    /// The room (DIPs) kept clear on each side of the card.
-    public const double SideDips = 16;
+    public const double GapDips = 22;
+    /// Transparent room (DIPs) under the card in the toast's window, so its drop shadow and 8 px slide-up aren't clipped.
+    public const double BelowDips = 22;
+    /// Transparent room (DIPs) on each side of the card in the toast's window, so its drop shadow isn't clipped.
+    public const double ShadowSideDips = 18;
+    /// Transparent room (DIPs) above the card in the toast's window, so its drop shadow isn't clipped.
+    public const double ShadowTopDips = 14;
+    /// The room (DIPs) kept clear on each side of the card (at least ShadowSideDips so the shadow stays inside host).
+    public const double SideDips = 18;
 
     /// The widest the card may be (DIPs) in a content area hostDips wide; never below min, so a very narrow area still
     /// gets a readable card (the window is then clamped to the area).

@@ -259,6 +259,24 @@ public sealed class NewWindowTracker<TView> where TView : class
         }
     }
 
+    /// Clears any active held-tab or Office launch claim (e.g. when the user explicitly closes a tab or an
+    /// Office app crashes) while preserving _created/_givenBack history.
+    public void ClearClaim()
+    {
+        View = null;
+        _viewName = "";
+        _tab = "";
+        _leftAt = long.MaxValue;
+        _broken = false;
+        _brokenBy = 0;
+        _chainFg = 0;
+        _fromBrowser = false;
+        _officeLaunch = false;
+        _officeLaunchAt = 0;
+        _chain.Clear();
+        _officeChain.Clear();
+    }
+
     /// EVENT_SYSTEM_FOREGROUND. held: fg is (or is owned by) a held window whose view is on screen (or an active
     /// built-in WebView2 tab). focusHost: fg is Focus's own view window (its strip, the sidebar), which opens no
     /// windows of other apps: it neither keeps nor breaks the claim. officeTransientOrApp: fg is an Office process

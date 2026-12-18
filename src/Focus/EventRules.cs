@@ -33,7 +33,7 @@ public enum RecordGo
 public static class EventRules
 {
     public const uint Foreground = 0x3, CaptureStart = 0x8, MoveSizeStart = 0xA, MoveSizeEnd = 0xB,
-        Create = 0x8000, Destroy = 0x8001, Show = 0x8002, Hide = 0x8003;
+        Create = 0x8000, Destroy = 0x8001, Show = 0x8002, Hide = 0x8003, NameChange = 0x800C;
 
     /// The event is about the window itself, not something in it (a caret, scroll bar, menu or accessible child).
     /// A child window's events pass, but with its own handle, so they never read as its top-level window's.
@@ -41,14 +41,16 @@ public static class EventRules
         idObject == 0 /* OBJID_WINDOW */ && idChild == 0 /* CHILDID_SELF */ && hwnd != IntPtr.Zero;
 
     /// For every window event (OfWindow) in the system, so what needs no lookup comes first. closing: the window's
-    /// close is pending, the only reason to look at a hide. seen also gets how old the name may be: a new window's
-    /// pid may have just been reused. child: the handle is a child window's (GetAncestor), which nothing after a
-    /// create, show or hide wants. Not asked for mouse capture: a child window takes that (ManualDrag finds its root).
-    /// Nor for a destroy, as only that handle is looked up in Focus's lists.
-    public static EventGo Decide(uint evt, IntPtr hwnd, bool closing, Func<IntPtr, long, ZSeen?> seen, Func<IntPtr, bool> child)
+    /// close is pending, the only reason to look at a hide. attached: the handle is in Focus's attached set, the only
+    /// reason to look at a name change (zero lookups for every other window). seen also gets how old the name may be:
+    /// a new window's pid may have just been reused. child: the handle is a child window's (GetAncestor), which nothing
+    /// after a create, show or hide wants. Not asked for mouse capture: a child window takes that (ManualDrag finds its
+    /// root). Nor for a destroy, as only that handle is looked up in Focus's lists.
+    public static EventGo Decide(uint evt, IntPtr hwnd, bool closing, Func<IntPtr, long, ZSeen?> seen, Func<IntPtr, bool> child, bool attached = true)
     {
         if (evt == Destroy) return EventGo.Destroyed;
         if (evt == Hide && !closing) return EventGo.Skip;
+        if (evt == NameChange && !attached) return EventGo.Skip;
         if (!AskRules.MayAsk(seen(hwnd, evt is Create or Show ? ExeNameCache.NewWindowAgeMs : ExeNameCache.MaxAgeMs)))
             return evt == Foreground ? EventGo.Front : evt == MoveSizeEnd ? EventGo.DragOver : EventGo.Skip;
         return evt is Create or Show or Hide && child(hwnd) ? EventGo.Skip : EventGo.Ask;

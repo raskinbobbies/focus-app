@@ -26,17 +26,22 @@ public static class HiddenWakeRule
         !string.IsNullOrEmpty(windowClass) && ShellSurfaces.Contains(windowClass);
 
     /// True only when no quiet/full-screen app is in front, no Office launch is in flight for another showing view,
-    /// the wake was foreground- or shell-triggered, the post-hide grace window has elapsed, and real user input
-    /// occurred within InputWindowMs.
+    /// the wake was foreground- or shell-triggered, the post-hide grace window has elapsed, real user input
+    /// occurred within InputWindowMs, and a hidden browser waking without a shell trigger while a Focus view
+    /// window is visible does not hijack-switch views (it re-hides and notifies with a prominent toast instead).
     public static bool ShouldSwitchToView(
         bool quietInFront,
         bool isForegroundOrShellTriggered,
         long nowMs,
         long lastHiddenAtMs,
         long lastInputAgeMs,
-        bool officeLaunchInFlight = false) =>
+        bool officeLaunchInFlight = false,
+        bool isBrowser = false,
+        bool shellTriggered = false,
+        bool focusHostVisible = false) =>
         !quietInFront
         && !officeLaunchInFlight
+        && !(isBrowser && !shellTriggered && focusHostVisible)
         && isForegroundOrShellTriggered
         && (lastHiddenAtMs == HiddenBrowserRule.Never || nowMs - lastHiddenAtMs >= HideGraceMs)
         && lastInputAgeMs >= 0

@@ -112,11 +112,66 @@ public class HiddenWakeRuleTests
     }
 
     [Fact]
+    public void ShouldSwitchToView_HiddenBrowserWithoutShellTriggerDoesNotHijackVisibleFocus()
+    {
+        // Clicking a link while a Focus view window is visible: do not hijack-switch; re-hide and toast instead.
+        Assert.False(HiddenWakeRule.ShouldSwitchToView(
+            quietInFront: false,
+            isForegroundOrShellTriggered: true,
+            nowMs: 20_000,
+            lastHiddenAtMs: HiddenBrowserRule.Never,
+            lastInputAgeMs: 50,
+            officeLaunchInFlight: false,
+            isBrowser: true,
+            shellTriggered: false,
+            focusHostVisible: true));
+
+        // Taskbar / Start / desktop click (shellTriggered: true): still switches directly to the browser's view.
+        Assert.True(HiddenWakeRule.ShouldSwitchToView(
+            quietInFront: false,
+            isForegroundOrShellTriggered: true,
+            nowMs: 20_000,
+            lastHiddenAtMs: HiddenBrowserRule.Never,
+            lastInputAgeMs: 50,
+            officeLaunchInFlight: false,
+            isBrowser: true,
+            shellTriggered: true,
+            focusHostVisible: true));
+
+        // All Focus view windows minimized/hidden: foreground wake may still switch to the browser's view.
+        Assert.True(HiddenWakeRule.ShouldSwitchToView(
+            quietInFront: false,
+            isForegroundOrShellTriggered: true,
+            nowMs: 20_000,
+            lastHiddenAtMs: HiddenBrowserRule.Never,
+            lastInputAgeMs: 50,
+            officeLaunchInFlight: false,
+            isBrowser: true,
+            shellTriggered: false,
+            focusHostVisible: false));
+
+        // Non-browser single-instance apps keep existing wake-to-view behavior even while Focus is visible.
+        Assert.True(HiddenWakeRule.ShouldSwitchToView(
+            quietInFront: false,
+            isForegroundOrShellTriggered: true,
+            nowMs: 20_000,
+            lastHiddenAtMs: HiddenBrowserRule.Never,
+            lastInputAgeMs: 50,
+            officeLaunchInFlight: false,
+            isBrowser: false,
+            shellTriggered: false,
+            focusHostVisible: true));
+    }
+
+    [Fact]
     public void ViewManager_WiresHiddenWakeRuleAndShellTracking()
     {
         var vm = Read("ViewManager.cs");
         var hideIfNotShown = Body(vm, "void HideIfNotShown(IntPtr hwnd)");
         Assert.Contains("HiddenWakeRule.ShouldSwitchToView(", hideIfNotShown);
+        Assert.Contains("isBrowser,", hideIfNotShown);
+        Assert.Contains("shellRecent,", hideIfNotShown);
+        Assert.Contains("focusHostVisible)", hideIfNotShown);
         Assert.Contains("Open(f.Ws);", hideIfNotShown);
         Assert.Contains("HostWindowOf(f.Ws)?.Select(f.Tab, cause: \"app activated\");", hideIfNotShown);
         Assert.Contains("HideWindow(f.Tab, recordHidden: false);", hideIfNotShown);

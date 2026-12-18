@@ -47,6 +47,7 @@
     <Compile Include="..\..\src\Focus\EfficiencyRule.cs" Link="Rules\EfficiencyRule.cs" />
     <Compile Include="..\..\src\Focus\SafeLinks.cs" Link="Rules\SafeLinks.cs" />
     <Compile Include="..\..\src\Focus\OfficeHangRule.cs" Link="Rules\OfficeHangRule.cs" />
+    <Compile Include="..\..\src\Focus\OfficeCrashRule.cs" Link="Rules\OfficeCrashRule.cs" />
     <Compile Include="..\..\src\Focus\OverlayPlace.cs" Link="Rules\OverlayPlace.cs" />
     <Compile Include="..\..\src\Focus\OverlayDismissRule.cs" Link="Rules\OverlayDismissRule.cs" />
     <Compile Include="..\..\src\Focus\FullScreenRule.cs" Link="Rules\FullScreenRule.cs" />

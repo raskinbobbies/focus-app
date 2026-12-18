@@ -354,10 +354,11 @@ public class CloseRuleTests
         Assert.Contains("    void CloseWindow(WindowTab w) => _views.CloseWindow(w, () => Select(w, cause: \"its window is closing\"));\n",
             src["ViewWindow.xaml.cs"]);
         Assert.Contains("""
-                public void CloseWindow(WindowTab w, Action show) => RedX.Close(Held, w, w.Hwnd, w.Process, new(
-                    inView => CloseAsk.Check(w, inView), show, (inView, mark) => CloseAsk.Run(w, inView, mark),
-                    () => Environment.TickCount64, Store.Log,
-                    app => CloseRule.AppListed(Settings.Current.HandsOffApps, app), () => _tray));
+                public void CloseWindow(WindowTab w, Action show) =>
+                    RedX.Close(Held, w, w.Hwnd, w.Process, new(
+                        inView => CloseAsk.Check(w, inView), show, (inView, mark) => CloseAsk.Run(w, inView, () => { mark(); ClearCrossClaimForClose(w); }),
+                        () => Environment.TickCount64, Store.Log,
+                        app => CloseRule.AppListed(Settings.Current.HandsOffApps, app), () => _tray));
 
                 RedXState<Workspace, TabBase> Held => new(Views, v => v.Tabs, _closing, () => Quitting, () => WindowGuard.Releasing);
 

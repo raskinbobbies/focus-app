@@ -291,6 +291,45 @@ public class NewWindowTrackerTests
     }
 
     [Fact]
+    public void ClearClaim_resets_held_claim_explicit_office_launch_and_office_chain_while_keeping_given_back()
+    {
+        const nint SplashWin = 90, ExcelWin = 91, GivenBackWin = 92;
+
+        // Arm a held claim + explicit Office launch + Office splash chain, and record a given-back window.
+        Click();
+        _t.ClaimLaunch("Finance", "Finance", "SharePoint", _now, officeLaunch: true);
+        _t.Created(SplashWin, _now);
+        _t.Foreground(SplashWin, null, focusHost: false, _now, officeTransientOrApp: true);
+        _t.Created(GivenBackWin, _now);
+        _t.GivenBack(GivenBackWin, _now);
+
+        Assert.Equal("Finance", _t.View);
+        Assert.True(_t.HasOfficeLaunchClaim(_now));
+        Assert.True(_t.HasExplicitOfficeLaunch(_now));
+        Assert.True(_t.HasActiveOfficeLaunchEvidence(_now));
+
+        // ClearClaim resets the active claim, explicit Office launch, and Office chain.
+        _t.ClearClaim();
+
+        Assert.Null(_t.View);
+        Assert.False(_t.HasOfficeLaunchClaim(_now));
+        Assert.False(_t.HasExplicitOfficeLaunch(_now));
+        Assert.False(_t.HasActiveOfficeLaunchEvidence(_now));
+
+        // New Office windows cannot join while cleared.
+        At(100);
+        _t.Created(ExcelWin, _now);
+        Assert.Null(_t.Shown(ExcelWin, ExcelWin, _now, _input, splash: false, process: "EXCEL", windowClass: "XLMAIN"));
+
+        // Re-arming on the same view later does not resurrect the old explicit Office launch or chain,
+        // and the previously given-back window is still rejected as not new.
+        _t.Foreground(T3, ("Finance", "Finance", "SharePoint"), focusHost: false, _now);
+        Assert.False(_t.HasExplicitOfficeLaunch(_now));
+        Assert.False(_t.HasActiveOfficeLaunchEvidence(_now));
+        Assert.False(_t.IsNew(GivenBackWin, _now));
+    }
+
+    [Fact]
     public void ViewManager_NewWindows_wires_office_join_improvements()
     {
         var text = SourceText.Read("ViewManager.NewWindows.cs");

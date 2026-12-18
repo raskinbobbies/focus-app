@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using FocusApp.Tasks;
 using FocusApp.Updates;
@@ -120,6 +121,7 @@ public sealed partial class ViewManager
         _dragTimer.Tick += (_, _) => DragTick();
         _manual.Started += BeginManualDrag;
         WindowGuard.ClearFinished = RecropWhenCleared;
+        OfficeDocs.MultiWorkbookClosing += OnOfficeMultiWorkbookClose;
         Views.CollectionChanged += (_, e) =>
         {
             foreach (var w in e.OldItems?.Cast<Workspace>() ?? []) w.PropertyChanged -= ViewChanged;
@@ -881,6 +883,7 @@ public sealed partial class ViewManager
         }
         catch (Exception ex) { Store.Log($"quit: save failed, giving windows back anyway: {ex}"); }
         StopOverlay(); // gone at once: nothing may be picked while the windows are given back
+        OfficeDocs.MultiWorkbookClosing -= OnOfficeMultiWorkbookClose;
         StopBridgeWatcher();
         StopTaskPipe();
         try { _updateCts.Cancel(); } catch { }
@@ -989,6 +992,9 @@ public sealed partial class ViewManager
         _ages.Hooked(_hooks[^1] != IntPtr.Zero);
         _hooks.Add(Native.SetWinEventHook(TabNative.EVENT_OBJECT_SHOW, TabNative.EVENT_OBJECT_HIDE,
             IntPtr.Zero, _onWinEvent, 0, 0, flags));
+        // Silent tab opens in hidden browsers change the window title without SHOW/FOREGROUND.
+        _hooks.Add(Native.SetWinEventHook(TabNative.EVENT_OBJECT_NAMECHANGE, TabNative.EVENT_OBJECT_NAMECHANGE,
+            IntPtr.Zero, _onWinEvent, 0, 0, flags));
         // Our own windows too: which view was in front when an app made a new window.
         _hooks.Add(Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND,
             IntPtr.Zero, _onWinEvent, 0, 0, Native.WINEVENT_OUTOFCONTEXT));
@@ -1059,14 +1065,26 @@ public sealed partial class ViewManager
     /// it isn't asked: its tab and _closing stay as they are, and a tray balloon says so. Not a toast, which can
     /// resize the content area and so move the very window that failed. A click can run a newer balloon's action.
     /// show: shows its tab, only once a first check has passed. RedX has the steps.
-    public void CloseWindow(WindowTab w, Action show) => RedX.Close(Held, w, w.Hwnd, w.Process, new(
-        inView => CloseAsk.Check(w, inView), show, (inView, mark) => CloseAsk.Run(w, inView, mark),
-        () => Environment.TickCount64, Store.Log,
-        app => CloseRule.AppListed(Settings.Current.HandsOffApps, app), () => _tray));
+    public void CloseWindow(WindowTab w, Action show) =>
+        RedX.Close(Held, w, w.Hwnd, w.Process, new(
+            inView => CloseAsk.Check(w, inView), show, (inView, mark) => CloseAsk.Run(w, inView, () => { mark(); ClearCrossClaimForClose(w); }),
+            () => Environment.TickCount64, Store.Log,
+            app => CloseRule.AppListed(Settings.Current.HandsOffApps, app), () => _tray));
 
     RedXState<Workspace, TabBase> Held => new(Views, v => v.Tabs, _closing, () => Quitting, () => WindowGuard.Releasing);
 
     bool Holds(Workspace? ws, WindowTab w) => Held.Holds(ws, w);
+
+    void ClearCrossClaimForClose(WindowTab w)
+    {
+        _officeProbes.ClearMultiWorkbookClose(w.Hwnd);
+        var closingView = Views.FirstOrDefault(v => v.Tabs.Contains(w));
+        if ((closingView != null && ReferenceEquals(_cross.View, closingView)) || ReferenceEquals(_crossOpener, w))
+        {
+            _cross.ClearClaim();
+            _crossOpener = null;
+        }
+    }
 
     /// The red ✕ asked this window to close within the last ClosePendingMs, and its view's host
     /// isn't minimized (then Windows hides our owned windows itself). Stale entries are dropped.
@@ -1091,6 +1109,9 @@ public sealed partial class ViewManager
     {
         _closing.Remove(t.Hwnd);
         if (recordHidden) _lastHiddenAt[t.Hwnd] = Environment.TickCount64;
+        if (recordHidden && !t.GivenBack && !t.Saved.ViaHelper
+            && HiddenBrowserRule.IsBrowserProcess(t.ExeFile ?? t.Process) && StillThere(t.Hwnd))
+            t.RefreshTitle();
         return t.Hide();
     }
 
@@ -1148,15 +1169,201 @@ public sealed partial class ViewManager
         catch (Exception ex) { Store.Log($"{what}: taskbar recheck failed: {ex.Message}"); }
     }
 
+    // Tracks Excel multi-workbook COM closes (keyed by HWND), per-PID follow-up probe generations,
+    // and per-Office-process invalidation epochs.
+    readonly OfficeCrashProbeTracker _officeProbes = new();
+    readonly Dictionary<long, Native.ProcessExitWatch> _officeCrashWatches = new();
+
+    void DisposeOfficeWatch(OfficeProbeToken? token)
+    {
+        if (token is { Gen: not 0 } t && _officeCrashWatches.Remove(t.Gen, out var watch))
+            watch.Dispose();
+    }
+
+    void CancelOfficeCrashProbeForPid(uint pid) =>
+        DisposeOfficeWatch(_officeProbes.CancelPid(pid));
+
+    void ClearOfficeCrashSuppression(string officeProcess)
+    {
+        _officeCrash.Clear(officeProcess);
+        foreach (var token in _officeProbes.CancelProcess(officeProcess))
+            DisposeOfficeWatch(token);
+        _crashSuppressLogged.Clear();
+    }
+
+    void DisposeAllOfficeCrashProbes()
+    {
+        foreach (var token in _officeProbes.CancelAll())
+            DisposeOfficeWatch(token);
+        foreach (var watch in _officeCrashWatches.Values)
+            watch.Dispose();
+        _officeCrashWatches.Clear();
+    }
+
+    void OnOfficeMultiWorkbookClose(uint pid, IntPtr hwnd)
+    {
+        if (pid == 0 || hwnd == IntPtr.Zero) return;
+        var at = Environment.TickCount64;
+        var epoch = _officeProbes.NoteMultiWorkbookClose(pid, hwnd, at);
+        Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (Quitting) return;
+            if (!_officeProbes.HasMultiWorkbookClose(hwnd, pid, at, epoch, Environment.TickCount64)) return;
+            CheckOfficeCrash("EXCEL", pid, SavedStartForPid(pid), expectedAlive: true);
+        }, DispatcherPriority.Background);
+    }
+
+    long SavedStartForPid(uint pid)
+    {
+        foreach (var v in Views)
+            foreach (var t in v.Tabs)
+                if (t is WindowTab { Released: false } w && w.Saved.Pid == pid && w.Saved.ProcessStart != 0)
+                    return w.Saved.ProcessStart;
+        return 0;
+    }
+
+    bool HasOtherAttachedSamePid(uint pid, IntPtr excludeHwnd)
+    {
+        if (pid == 0) return false;
+        foreach (var v in Views)
+            foreach (var t in v.Tabs)
+                if (t is WindowTab { Released: false, ParkClosing: false } w
+                    && w.Hwnd != excludeHwnd
+                    && w.Saved.Pid == pid
+                    && _attached.Contains(w.Hwnd)
+                    && !_closing.ContainsKey(w.Hwnd))
+                    return true;
+        return false;
+    }
+
+    static (ProcessExitKind Exit, Native.ProcessExitWatch? Watch) ProbeOfficeProcessExit(
+        uint pid, long savedStart, Native.ProcessExitWatch? existingWatch = null)
+    {
+        if (pid == 0) return (ProcessExitKind.StillRunning, existingWatch);
+        if (existingWatch != null)
+            return (existingWatch.Probe(), existingWatch);
+        var seen = HandsOff.LookPid(pid, pid, 0);
+        if (seen == ZSeen.Fine)
+        {
+            var watch = Native.OpenProcessExitWatch(pid, savedStart);
+            if (watch == null) return (ProcessExitKind.Gone, null);
+            return (watch.Probe(), watch);
+        }
+        if (seen == ZSeen.Listed)
+            return (ProcessExitKind.Gone, null);
+        if (seen == ZSeen.HeldUnknown && HandsOff.ExeName((uint)Environment.ProcessId) != null)
+            return (ProcessExitKind.Gone, null);
+        return (ProcessExitKind.StillRunning, null);
+    }
+
+    void CheckOfficeCrash(string? process, uint pid, long savedStart, bool expectedAlive)
+    {
+        if (Quitting || pid == 0 || !NewWindowRule.IsOfficeProcess(process)) return;
+        // Preserve expectedAlive when an uncancelled earlier probe for this PID already knew the process should
+        // stay alive (e.g. a second tab of a crashing process destroyed unintentionally right after the first).
+        // Consult any active retained watch handle first so an already-exited process reports CleanExit/AbnormalExit
+        // instead of Gone from a fresh PID lookup.
+        var active = _officeProbes.ActiveProbe(pid);
+        Native.ProcessExitWatch? existingWatch = active != null && _officeCrashWatches.TryGetValue(active.Value.Gen, out var activeWatch)
+            ? activeWatch : null;
+        var effectiveExpectedAlive = expectedAlive || active?.ExpectedAlive == true;
+        var (exit, watch) = ProbeOfficeProcessExit(pid, savedStart, existingWatch);
+        var ownsWatch = watch != null && !ReferenceEquals(watch, existingWatch);
+        if (HandleOfficeProcessExit(process, pid, exit, effectiveExpectedAlive))
+        {
+            if (ownsWatch) watch!.Dispose();
+            CancelOfficeCrashProbeForPid(pid);
+            return;
+        }
+        if (exit != ProcessExitKind.StillRunning)
+        {
+            if (ownsWatch) watch!.Dispose();
+            if (exit == ProcessExitKind.CleanExit) CancelOfficeCrashProbeForPid(pid);
+            return;
+        }
+
+        // Process is still running: open a fresh independent watch for the new generation if we only consulted
+        // the superseded generation's watch, so the old generation can dispose its own handle cleanly.
+        if (!ownsWatch)
+            (_, watch) = ProbeOfficeProcessExit(pid, savedStart);
+        var (token, superseded) = _officeProbes.StartProbe(process, pid, effectiveExpectedAlive);
+        DisposeOfficeWatch(superseded);
+        if (watch != null) _officeCrashWatches[token.Gen] = watch;
+        _ = FollowUpOfficeCrashAsync(token, savedStart, watch);
+    }
+
+    async Task FollowUpOfficeCrashAsync(OfficeProbeToken token, long savedStart, Native.ProcessExitWatch? watch)
+    {
+        try
+        {
+            foreach (var delayMs in new[] { 500, 1000 }) // 500 ms and 1500 ms after the initial check
+            {
+                await Task.Delay(delayMs);
+                if (Quitting || !_officeProbes.IsProbeCurrent(token)) return;
+                var (exit, nextWatch) = ProbeOfficeProcessExit(token.Pid, savedStart, watch);
+                if (nextWatch != null && !ReferenceEquals(nextWatch, watch))
+                {
+                    watch = nextWatch;
+                    _officeCrashWatches[token.Gen] = watch;
+                }
+                if (HandleOfficeProcessExit(token.Process, token.Pid, exit, token.ExpectedAlive))
+                {
+                    CancelOfficeCrashProbeForPid(token.Pid);
+                    return;
+                }
+                if (exit != ProcessExitKind.StillRunning) return;
+            }
+        }
+        catch (Exception ex) { Store.Log($"office crash probe failed: {ex.Message}"); }
+        finally
+        {
+            _officeCrashWatches.Remove(token.Gen);
+            watch?.Dispose();
+            _officeProbes.FinishProbe(token);
+        }
+    }
+
+    bool HandleOfficeProcessExit(string? process, uint pid, ProcessExitKind exit, bool expectedAlive)
+    {
+        var now = Environment.TickCount64;
+        if (!_officeCrash.NoteProcessExit(process, pid, exit, expectedAlive, now)) return false;
+        var norm = OfficeCrashRule.NormalizeProcess(process);
+        Store.Log($"office crash detected [{norm ?? process}] pid={pid} exit={exit} expectedAlive={expectedAlive}: suppressing auto-join for {OfficeCrashRule.SuppressionMs / 1000} s");
+        _cross.ClearClaim();
+        _crossOpener = null;
+        foreach (var h in _born.Where(e => !e.Value.RuleOnly && e.Value.IsOffice && !_attached.Contains(e.Key)
+            && (e.Value.OfficeProcess == null || _officeCrash.IsSuppressed(e.Value.OfficeProcess, now))).Select(e => e.Key).ToList())
+            _born.Remove(h);
+        return true;
+    }
+
+    void CheckOfficeCrashForTab(WindowTab tab, bool wasClosing, bool hadOtherAttachedSamePid, long now)
+    {
+        var pid = tab.Saved.Pid;
+        var proc = tab.ExeFile ?? tab.Process;
+        if (pid == 0 || !NewWindowRule.IsOfficeProcess(proc)) return;
+        var isExcel = OfficeCrashRule.NormalizeProcess(proc) == "EXCEL";
+        var excelHadMultipleWorkbooks = isExcel && _officeProbes.ConsumeMultiWorkbookClose(tab.Hwnd, pid, now);
+        var expectedAlive = hadOtherAttachedSamePid || excelHadMultipleWorkbooks;
+        if (wasClosing && !expectedAlive)
+            CancelOfficeCrashProbeForPid(pid);
+        CheckOfficeCrash(proc, pid, tab.Saved.ProcessStart, expectedAlive);
+    }
+
     /// The window is gone (destroyed, or hidden after the red ✕): drop its tab.
     /// destroyed: from a destroy event, so its handle is checked before the guard record's clean-up can use it.
     void ForgetWindow(Workspace ws, WindowTab tab, bool destroyed = false)
     {
+        var now = Environment.TickCount64;
+        var wasClosing = _closing.ContainsKey(tab.Hwnd) || tab.ParkClosing;
+        var hadOtherAttachedSamePid = HasOtherAttachedSamePid(tab.Saved.Pid, tab.Hwnd);
         _attached.Remove(tab.Hwnd);
         _closing.Remove(tab.Hwnd);
         _born.Remove(tab.Hwnd);
         ForgetReshow(tab.Hwnd);
-        _cross.GivenBack(tab.Hwnd, Environment.TickCount64);
+        _cross.GivenBack(tab.Hwnd, now);
+        if (destroyed)
+            CheckOfficeCrashForTab(tab, wasClosing, hadOtherAttachedSamePid, now);
         if (ParkedWindowGone(ws, tab)) { ForgetRecord(); return; } // Park closed it: a greyed tab stays
         if (HostOf(ws) is { } host) host.TabGone(ws, tab);
         else ws.Tabs.Remove(tab);
@@ -1527,6 +1734,8 @@ public sealed partial class ViewManager
     {
         if (!EventRules.OfWindow(hwnd, idObject, idChild)) return;
         _ages.Arrived(evt, hwnd); // first, so nothing below can skip it
+        // High-frequency system-wide event: skip non-attached windows before any Win32 lookup.
+        if (evt == TabNative.EVENT_OBJECT_NAMECHANGE && !_attached.Contains(hwnd)) return;
         // On every event, before Decide can skip it: a stale record could block SaveGivenBack, and the first event
         // of a window that reuses a handle is rarely a destroy. At most the handle's pid is looked up.
         ForgetLeftJoin(hwnd, evt == Native.EVENT_OBJECT_DESTROY ? LeftLook.Destroyed : LeftLook.Look);
@@ -1534,7 +1743,7 @@ public sealed partial class ViewManager
         // Focus holds the window or not (_attached can be stale). Its coming to the front is still noted, as Focus's
         // own views lost the front: whatever gets the handle then only compares it, or checks it first. No lambdas
         // here: each would be allocated on every event.
-        var go = EventRules.Decide(evt, hwnd, _closing.ContainsKey(hwnd), _seen ??= Seen, Native.IsChildWindow);
+        var go = EventRules.Decide(evt, hwnd, _closing.ContainsKey(hwnd), _seen ??= Seen, Native.IsChildWindow, _attached.Contains(hwnd));
         _ages.Decided(evt, hwnd, go);
         switch (go)
         {
@@ -1584,6 +1793,15 @@ public sealed partial class ViewManager
                     && !OnScreen(fgTab.Ws, fgTab.Tab) && _reshown.Add(hwnd))
                     Application.Current.Dispatcher.BeginInvoke(() => HideIfNotShown(hwnd), DispatcherPriority.Background);
                 break;
+            // A hidden browser tab's title changed (e.g. a silent link open into an existing SW_HIDE browser window
+            // without EVENT_OBJECT_SHOW / EVENT_SYSTEM_FOREGROUND): coalesce a check on the UI dispatcher.
+            case TabNative.EVENT_OBJECT_NAMECHANGE when _attached.Contains(hwnd) && !ShowingAll
+                && FindWindowTab(hwnd) is { Tab.GivenBack: false } namedTab
+                && !OnScreen(namedTab.Ws, namedTab.Tab)
+                && HiddenBrowserRule.IsBrowserProcess(namedTab.Tab.ExeFile ?? namedTab.Tab.Process)
+                && _nameChanged.Add(hwnd):
+                Application.Current.Dispatcher.BeginInvoke(() => CheckHiddenTitleChange(hwnd), DispatcherPriority.Background);
+                break;
             case ManualDrag.EVENT_SYSTEM_CAPTURESTART:
                 ArmManualDrag(hwnd);
                 break;
@@ -1594,7 +1812,12 @@ public sealed partial class ViewManager
                 {
                     // Hidden by the app, so give it back hidden. An admin window with no helper stays a tab:
                     // only the helper can give it back.
-                    if (hidden.Tab.Saved.ReleaseHidden()) ForgetWindow(hidden.Ws, hidden.Tab);
+                    if (hidden.Tab.Saved.ReleaseHidden())
+                    {
+                        var hadOther = HasOtherAttachedSamePid(hidden.Tab.Saved.Pid, hidden.Tab.Hwnd);
+                        ForgetWindow(hidden.Ws, hidden.Tab);
+                        CheckOfficeCrashForTab(hidden.Tab, wasClosing: true, hadOther, Environment.TickCount64);
+                    }
                     else { _closing.Remove(hwnd); Store.Log($"closed to the tray 0x{hwnd.ToInt64():X} [{hidden.Tab.Process}]: no admin helper, tab kept"); }
                 }
                 else _closing.Remove(hwnd);
@@ -1657,6 +1880,7 @@ public sealed partial class ViewManager
         if (_attached.Contains(hwnd) && FindWindowTab(hwnd) is { } f) ForgetWindow(f.Ws, f.Tab, destroyed: true);
         _born.Remove(hwnd);
         _ruleCreated.Remove(hwnd);
+        _crashSuppressLogged.Remove(hwnd);
         _cross.Destroyed(hwnd);
     }
 
@@ -1762,17 +1986,27 @@ public sealed partial class ViewManager
         if (_stripShown) { _stripShown = false; _strip.Hide(); }
     }
 
-    // Windows with a re-hide check queued, so an app showing a window over and over queues one check.
+    // Windows with a re-hide or title-change check queued, coalescing bursts into one UI-thread check.
     readonly HashSet<IntPtr> _reshown = new();
+    readonly HashSet<IntPtr> _nameChanged = new();
     readonly Dictionary<IntPtr, long> _lastHiddenAt = new();
     readonly Dictionary<IntPtr, long> _lastReshowToastAt = new();
+    readonly Dictionary<IntPtr, string> _lastNotifiedTitle = new();
+    readonly Dictionary<IntPtr, long> _lastTrayNotifyUntil = new();
     long _lastShellFocusAt;
 
     void ForgetReshow(IntPtr hwnd)
     {
+        _nameChanged.Remove(hwnd);
         _lastHiddenAt.Remove(hwnd);
         _lastReshowToastAt.Remove(hwnd);
+        _lastNotifiedTitle.Remove(hwnd);
+        _lastTrayNotifyUntil.Remove(hwnd);
     }
+
+    ViewWindow? ShownHost() =>
+        FrontWindow is { IsVisible: true } front && ((IViewHost)front).IsShown ? front
+        : AllWindows.FirstOrDefault(v => v.IsVisible && ((IViewHost)v).IsShown);
 
     void HideIfNotShown(IntPtr hwnd)
     {
@@ -1788,9 +2022,21 @@ public sealed partial class ViewManager
         var fg = Native.GetForegroundWindow();
         var shellRecent = _lastShellFocusAt != 0 && now - _lastShellFocusAt <= HiddenWakeRule.InputWindowMs;
         var userTriggered = fg == hwnd || shellRecent;
-        var officeLaunchInFlight = NewWindowRule.IsOfficeProcess(f.Tab.ExeFile ?? f.Tab.Process)
+        var proc = f.Tab.ExeFile ?? f.Tab.Process;
+        var isBrowser = HiddenBrowserRule.IsBrowserProcess(proc);
+        var officeLaunchInFlight = NewWindowRule.IsOfficeProcess(proc)
             && HasActiveOfficeLaunchForOtherView(f.Ws);
-        if (HiddenWakeRule.ShouldSwitchToView(_hotkeys?.IsQuietInFront() == true, userTriggered, now, lastHiddenAt, lastInputAge, officeLaunchInFlight))
+        var focusHostVisible = ShownHost() != null;
+        if (HiddenWakeRule.ShouldSwitchToView(
+                _hotkeys?.IsQuietInFront() == true,
+                userTriggered,
+                now,
+                lastHiddenAt,
+                lastInputAge,
+                officeLaunchInFlight,
+                isBrowser,
+                shellRecent,
+                focusHostVisible))
         {
             Store.Log($"wake hidden window 0x{hwnd.ToInt64():X} [{f.Tab.Process}] -> switch to view \"{f.Ws.Name}\"");
             Open(f.Ws);
@@ -1805,30 +2051,91 @@ public sealed partial class ViewManager
     void NotifyHiddenBrowser((Workspace Ws, WindowTab Tab) f)
     {
         var proc = f.Tab.ExeFile ?? f.Tab.Process;
-        var host = FrontWindow is { IsVisible: true } w && ((IViewHost)w).IsShown ? w : null;
+        var host = ShownHost();
         var now = Environment.TickCount64;
         var lastHiddenAt = _lastHiddenAt.GetValueOrDefault(f.Tab.Hwnd, HiddenBrowserRule.Never);
         var lastNotifiedAt = _lastReshowToastAt.GetValueOrDefault(f.Tab.Hwnd, HiddenBrowserRule.Never);
         if (!HiddenBrowserRule.ShouldNotify(
                 HiddenBrowserRule.IsBrowserProcess(proc),
                 _hotkeys?.IsQuietInFront() == true,
-                host != null,
+                host != null || _tray != null,
                 now,
                 lastHiddenAt,
                 lastNotifiedAt))
             return;
+        if (StillThere(f.Tab.Hwnd)) f.Tab.RefreshTitle();
         _lastReshowToastAt[f.Tab.Hwnd] = now;
-        var sameView = host!.View == f.Ws;
+        if (!string.IsNullOrWhiteSpace(f.Tab.Title)) _lastNotifiedTitle[f.Tab.Hwnd] = f.Tab.Title.Trim();
+        ShowHiddenBrowserNotification(f, host, now);
+    }
+
+    void CheckHiddenTitleChange(IntPtr hwnd)
+    {
+        _nameChanged.Remove(hwnd);
+        if (Quitting || !_attached.Contains(hwnd) || FindWindowTab(hwnd) is not { } f || f.Tab.GivenBack) return;
+        if (f.Tab.Saved.ViaHelper) return; // admin windows are never hidden (WindowOps.Hide)
+        if (!StillThere(hwnd)) return;
+        if (ShowingAll || OnScreen(f.Ws, f.Tab)) return;
+        var proc = f.Tab.ExeFile ?? f.Tab.Process;
+        if (!HiddenBrowserRule.IsBrowserProcess(proc)) return;
+        var previousTitle = f.Tab.Title;
+        var newTitle = Native.GetTitle(hwnd);
+        if (!string.IsNullOrWhiteSpace(newTitle)) f.Tab.Title = newTitle;
+        var lastInputAt = Native.LastInputAt();
+        var now = Environment.TickCount64;
+        var lastInputAge = now - lastInputAt;
+        var host = ShownHost();
+        var lastNotifiedAt = _lastReshowToastAt.GetValueOrDefault(f.Tab.Hwnd, HiddenBrowserRule.Never);
+        var lastNotifiedTitle = _lastNotifiedTitle.GetValueOrDefault(f.Tab.Hwnd);
+        if (!HiddenBrowserRule.ShouldNotifyTitleChange(
+                isBrowser: true,
+                quietInFront: _hotkeys?.IsQuietInFront() == true,
+                hostOrTrayAvailable: host != null || _tray != null,
+                previousTitle: previousTitle,
+                currentTitle: newTitle,
+                lastInputAgeMs: lastInputAge,
+                nowMs: now,
+                lastNotifiedAtMs: lastNotifiedAt,
+                lastNotifiedTitle: lastNotifiedTitle))
+            return;
+        _lastReshowToastAt[f.Tab.Hwnd] = now;
+        _lastNotifiedTitle[f.Tab.Hwnd] = newTitle.Trim();
+        ShowHiddenBrowserNotification(f, host, now);
+    }
+
+    void ShowHiddenBrowserNotification((Workspace Ws, WindowTab Tab) f, ViewWindow? host, long now)
+    {
+        var sameView = host != null && host.View == f.Ws;
+        var proc = f.Tab.ExeFile ?? f.Tab.Process;
         var name = HiddenBrowserRule.FriendlyName(proc);
         var msg = HiddenBrowserRule.ToastMessage(name, f.Ws.Name, sameView);
         var action = HiddenBrowserRule.ActionLabel(sameView);
         var targetWs = f.Ws;
         var targetTab = f.Tab;
-        host.ShowToast(msg, action, () =>
+        var dotColor = ParseViewColour(targetWs.Colour);
+        Action switchAction = null!;
+        switchAction = () =>
         {
+            _lastTrayNotifyUntil.Remove(targetTab.Hwnd);
+            host?.HideToast(switchAction);
             if (Quitting || !Views.Contains(targetWs) || !targetWs.Tabs.Contains(targetTab) || targetTab.GivenBack) return;
             if (Open(targetWs, "hidden browser toast") is IViewHost h) h.ShowTab(targetWs, targetTab, "hidden browser toast");
-        }, TimeSpan.FromSeconds(6));
+        };
+        if (host != null)
+            host.ShowToast(msg, action, switchAction, HiddenBrowserRule.ToastDuration, prominent: true, dotColor: dotColor);
+        if ((host == null || HostInFront(Native.GetForegroundWindow()) == null)
+            && _tray != null
+            && (!_lastTrayNotifyUntil.TryGetValue(f.Tab.Hwnd, out var until) || now > until))
+        {
+            if (_tray.Notify(msg, HiddenBrowserRule.TrayClickTo(sameView), switchAction, HiddenBrowserRule.ToastDuration))
+                _lastTrayNotifyUntil[f.Tab.Hwnd] = now + (long)HiddenBrowserRule.ToastDuration.TotalMilliseconds;
+        }
+    }
+
+    static Color? ParseViewColour(string? hex)
+    {
+        try { return hex != null && ColorConverter.ConvertFromString(hex) is Color c ? c : null; }
+        catch { return null; }
     }
 
     /// Every 33 ms during a drag. An exception escaping a timer tick would take Focus down (dropping a
@@ -1900,6 +2207,7 @@ public sealed partial class ViewManager
         // Unhook first so EVENT_OBJECT_DESTROY can't change the tab lists while we walk them.
         foreach (var h in _hooks) Native.UnhookWinEvent(h);
         _hooks.Clear();
+        DisposeAllOfficeCrashProbes();
         _manual.Disarm();
         _dragTimer.Stop();
         // Title-bar crops come off on threads of their own, so a busy app can't hold up Quit or logoff.

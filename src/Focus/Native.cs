@@ -11,6 +11,7 @@ public static class Native
         SW_SHOWMINNOACTIVE = 7, SW_SHOWNA = 8;
     public const uint WPF_ASYNCWINDOWPLACEMENT = 0x4;
     const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    const uint STILL_ACTIVE = 259;
     public const int GWL_EXSTYLE = -20, GWLP_HWNDPARENT = -8;
     public const long WS_EX_TOOLWINDOW = 0x80, WS_EX_APPWINDOW = 0x40000;
     public const uint SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40, SWP_NOOWNERZORDER = 0x200;
@@ -54,6 +55,7 @@ public static class Native
     [DllImport("user32.dll")] public static extern bool SetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT wp);
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
     [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);
+    [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process, out uint exitCode);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc cb, uint pid, uint thread, uint flags);
     [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
@@ -187,6 +189,65 @@ public static class Native
         if (h == IntPtr.Zero) return 0;
         try { return GetProcessTimes(h, out var created, out _, out _, out _) ? created : 0; }
         finally { CloseHandle(h); }
+    }
+
+    /// Opens a validated PROCESS_QUERY_LIMITED_INFORMATION handle for pid (matching expectedStartTime when non-zero),
+    /// or returns null if the process is hands-off/unknown (Decision 18, fail-closed), gone, or its PID was reused.
+    public static ProcessExitWatch? OpenProcessExitWatch(uint pid, long expectedStartTime)
+    {
+        if (pid == 0 || HandsOff.PidOrUnknown(pid)) return null;
+        var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (h == IntPtr.Zero) return null;
+        if (expectedStartTime != 0 && (!GetProcessTimes(h, out var created, out _, out _, out _) || created != expectedStartTime))
+        {
+            CloseHandle(h);
+            return null;
+        }
+        return new ProcessExitWatch(h);
+    }
+
+    /// Exit status of an already-opened, validated process handle.
+    public static ProcessExitKind GetProcessExitStatus(IntPtr handle)
+    {
+        if (handle == IntPtr.Zero) return ProcessExitKind.Gone;
+        if (!GetExitCodeProcess(handle, out var code)) return ProcessExitKind.Gone;
+        if (code == STILL_ACTIVE) return ProcessExitKind.StillRunning;
+        return code == 0 ? ProcessExitKind.CleanExit : ProcessExitKind.AbnormalExit;
+    }
+
+    internal static void CloseProcessHandle(IntPtr handle)
+    {
+        if (handle != IntPtr.Zero) CloseHandle(handle);
+    }
+
+    /// Exit status of pid (matching expectedStartTime when non-zero), using only PROCESS_QUERY_LIMITED_INFORMATION.
+    /// A hands-off or unknown-name process (Decision 18, fail-closed) is never opened.
+    public static ProcessExitKind GetProcessExitStatus(uint pid, long expectedStartTime)
+    {
+        using var watch = OpenProcessExitWatch(pid, expectedStartTime);
+        return watch?.Probe() ?? ProcessExitKind.Gone;
+    }
+
+    /// Retains a validated PROCESS_QUERY_LIMITED_INFORMATION handle across follow-up probes so Windows keeps
+    /// the process exit code in the kernel object even if the process terminates between probes.
+    public sealed class ProcessExitWatch : IDisposable
+    {
+        IntPtr _handle;
+
+        internal ProcessExitWatch(IntPtr handle) => _handle = handle;
+
+        /// Queries exit status on the retained handle without re-opening by PID.
+        public ProcessExitKind Probe()
+        {
+            var h = Volatile.Read(ref _handle);
+            return h == IntPtr.Zero ? ProcessExitKind.Gone : GetProcessExitStatus(h);
+        }
+
+        public void Dispose()
+        {
+            var h = Interlocked.Exchange(ref _handle, IntPtr.Zero);
+            if (h != IntPtr.Zero) CloseProcessHandle(h);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint cbSize, dwTime; }

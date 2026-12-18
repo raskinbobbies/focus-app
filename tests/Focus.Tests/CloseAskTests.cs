@@ -387,22 +387,55 @@ namespace Focus.Tests
             Assert.Contains("var hung = outcome == ExcelTimeoutOutcome.RunningTimeout;", asyncBody);
             Assert.Contains("return true;", asyncBody);
 
-            var comBody = SourceText.Body(code, "static bool TryCloseWorkbookOnCom(IntPtr hwnd, Func<bool> mayStillClose, ExcelCloseClaim claim)");
+            var releaseHelper = SourceText.Body(code, "static void ReleaseCom(ref object? o)");
+            Assert.Contains("Marshal.ReleaseComObject(", releaseHelper);
+            Assert.DoesNotContain("FinalReleaseComObject", releaseHelper);
+
+            var comBody = SourceText.Body(code, "static bool TryCloseWorkbookOnCom(IntPtr hwnd, uint pid, Func<bool> mayStillClose, ExcelCloseClaim claim)");
             var firstCheck = comBody.IndexOf("if (!mayStillClose()) return true;", StringComparison.Ordinal);
             var isWindow = comBody.IndexOf("Native.IsWindow(hwnd)", StringComparison.Ordinal);
             var secondCheck = comBody.LastIndexOf("if (!mayStillClose()) return true;", StringComparison.Ordinal);
             var claimCall = comBody.IndexOf("if (!claim.TryClaimComClose()) return true;", StringComparison.Ordinal);
-            var closeCall = comBody.IndexOf("w.Close();", StringComparison.Ordinal);
+            var notifyCall = comBody.IndexOf("MultiWorkbookClosing?.Invoke(pid, hwnd);", StringComparison.Ordinal);
+            var releaseWorkbooks = comBody.IndexOf("ReleaseCom(ref workbooksObj);", StringComparison.Ordinal);
+            var releaseApp = comBody.IndexOf("ReleaseCom(ref appObj);", StringComparison.Ordinal);
+            var releaseWin = comBody.IndexOf("ReleaseCom(ref win);", StringComparison.Ordinal);
+            var releaseWbBeforeCheck = comBody.IndexOf("ReleaseCom(ref wbObj);", releaseApp, StringComparison.Ordinal);
+            var wbCloseCall = comBody.IndexOf("((dynamic)wbObj!).Close();", StringComparison.Ordinal);
+            var winCloseCall = comBody.IndexOf("((dynamic)win!).Close();", StringComparison.Ordinal);
+
             Assert.True(firstCheck > 0 && firstCheck < isWindow, "must revalidate before accessing Office");
-            Assert.True(secondCheck > firstCheck && secondCheck < claimCall && claimCall < closeCall,
-                "must revalidate and atomically claim immediately before w.Close()");
+            Assert.True(releaseWorkbooks > 0 && releaseWorkbooks < secondCheck,
+                "must release workbooksObj before final mayStillClose() and TryClaimComClose()");
+            Assert.True(releaseApp > 0 && releaseApp < secondCheck,
+                "must release appObj before final mayStillClose() and TryClaimComClose()");
+            Assert.True(releaseWin > releaseApp && releaseWin < secondCheck,
+                "must release OBJID_NATIVEOM win proxy before final mayStillClose() and TryClaimComClose()");
+            Assert.True(releaseWbBeforeCheck > releaseApp && releaseWbBeforeCheck < secondCheck,
+                "must release wbObj before final mayStillClose() and TryClaimComClose()");
+            Assert.True(secondCheck > firstCheck && secondCheck < claimCall && claimCall < notifyCall && notifyCall < wbCloseCall && wbCloseCall < winCloseCall,
+                "must revalidate, atomically claim, notify multi-workbook close, and immediately invoke Close() with no intervening ReleaseCom");
+            var betweenClaimAndClose = comBody[claimCall..wbCloseCall];
+            Assert.DoesNotContain("ReleaseCom(", betweenClaimAndClose);
             Assert.Contains("app.Workbooks", comBody);
             Assert.Contains("wb.IsAddin", comBody);
             Assert.Contains("CloseRule.IsRealExcelWorkbook(isAddin, name)", comBody);
             Assert.Contains("if (realCount <= 1) return false;", comBody);
-            Assert.Contains("OutlookCom.FinalRelease(itemObj);", comBody);
+            Assert.Contains("wbObj = w.Parent;", comBody);
+            Assert.Contains("if (wbObj != null && !ReferenceEquals(wbObj, appObj))", comBody);
+            Assert.Contains("wbWindowsObj = wb.Windows;", comBody);
+            Assert.Contains("if (wbWindowsCount > 1) closeWindowDirectly = true;", comBody);
+            Assert.Contains("inspecting workbook parent failed", comBody);
+            Assert.Contains("ReleaseCom(ref itemObj);", comBody);
+            Assert.DoesNotContain("FinalRelease", comBody);
+            Assert.DoesNotContain("w.Close()", comBody);
             Assert.DoesNotContain("app.Windows", comBody);
             Assert.DoesNotContain(".Visible", comBody);
+
+            var withDocBody = SourceText.Body(code, "static T? WithDoc<T>(IntPtr hwnd, string process, Func<dynamic, T> f)");
+            Assert.Contains("ReleaseCom(ref doc);", withDocBody);
+            Assert.Contains("ReleaseCom(ref win);", withDocBody);
+            Assert.DoesNotContain("FinalRelease", withDocBody);
         }
     }
 }

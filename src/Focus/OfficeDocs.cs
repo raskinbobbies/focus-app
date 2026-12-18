@@ -12,7 +12,13 @@ namespace FocusApp;
 public static class OfficeDocs
 {
     const uint OBJID_NATIVEOM = 0xFFFFFFF0;
+    const int DISP_E_MEMBERNOTFOUND = unchecked((int)0x80020003);
+    const int DISP_E_UNKNOWNNAME = unchecked((int)0x80020006);
     static readonly Guid IID_IDispatch = new("00020400-0000-0000-C000-000000000046");
+
+    /// Raised on the Office COM thread when TryCloseWorkbookOnCom saw >1 real workbook and claimed COM close
+    /// for that Excel (pid, hwnd), so ViewManager knows Excel is expected to stay alive for that window's close.
+    public static event Action<uint, IntPtr>? MultiWorkbookClosing;
 
     [DllImport("oleacc.dll")]
     static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id, ref Guid iid,
@@ -102,7 +108,7 @@ public static class OfficeDocs
         _ = com.BeginInvoke(() =>
         {
             if (!claim.TryStart()) { tcs.TrySetResult(true); return; }
-            try { tcs.TrySetResult(TryCloseWorkbookOnCom(hwnd, mayStillClose, claim)); }
+            try { tcs.TrySetResult(TryCloseWorkbookOnCom(hwnd, pid, mayStillClose, claim)); }
             catch (Exception ex)
             {
                 Store.Log($"[office] close of {hwnd}: {ex.GetType().Name}: {ex.Message}");
@@ -124,7 +130,15 @@ public static class OfficeDocs
         }
     }
 
-    static bool TryCloseWorkbookOnCom(IntPtr hwnd, Func<bool> mayStillClose, ExcelCloseClaim claim)
+    static void ReleaseCom(ref object? o)
+    {
+        if (o == null) return;
+        var target = o;
+        o = null;
+        if (Marshal.IsComObject(target)) Marshal.ReleaseComObject(target);
+    }
+
+    static bool TryCloseWorkbookOnCom(IntPtr hwnd, uint pid, Func<bool> mayStillClose, ExcelCloseClaim claim)
     {
         if (!mayStillClose()) return true;
         if (!Native.IsWindow(hwnd)) return false;
@@ -132,7 +146,7 @@ public static class OfficeDocs
         if (pane == IntPtr.Zero) return false;
         var iid = IID_IDispatch;
         if (AccessibleObjectFromWindow(pane, OBJID_NATIVEOM, ref iid, out var win) != 0 || win == null) return false;
-        object? appObj = null, workbooksObj = null;
+        object? appObj = null, workbooksObj = null, wbObj = null, wbWindowsObj = null;
         try
         {
             dynamic w = win;
@@ -160,15 +174,78 @@ public static class OfficeDocs
                 }
                 finally
                 {
-                    if (itemObj != null) OutlookCom.FinalRelease(itemObj);
+                    ReleaseCom(ref itemObj);
                 }
             }
             if (realCount <= 1) return false;
-            if (!mayStillClose()) return true;
-            if (!claim.TryClaimComClose()) return true;
+
+            bool closeWindowDirectly = false;
+            int wbWindowsCount = 0;
             try
             {
-                w.Close();
+                wbObj = w.Parent;
+                if (wbObj != null && !ReferenceEquals(wbObj, appObj))
+                {
+                    dynamic wb = wbObj;
+                    wbWindowsObj = wb.Windows;
+                    if (wbWindowsObj != null)
+                    {
+                        wbWindowsCount = (int)((dynamic)wbWindowsObj).Count;
+                        if (wbWindowsCount > 1) closeWindowDirectly = true;
+                    }
+                    else
+                    {
+                        ReleaseCom(ref wbObj);
+                        closeWindowDirectly = true;
+                    }
+                }
+                else
+                {
+                    // Protected View or application-parented window: no distinct Workbook parent.
+                    ReleaseCom(ref wbObj);
+                    closeWindowDirectly = true;
+                }
+            }
+            catch (Exception ex) when (ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException
+                or MissingMemberException
+                || (ex is COMException comEx && comEx.HResult is DISP_E_MEMBERNOTFOUND or DISP_E_UNKNOWNNAME))
+            {
+                // Protected View or non-workbook parent does not expose Workbook.Windows: fall back to win.Close().
+                ReleaseCom(ref wbObj);
+                closeWindowDirectly = true;
+            }
+            catch (Exception ex)
+            {
+                // Unexpected COM/RPC error while inspecting parent/windows: abort safely without win.Close() or posting a window close.
+                Store.Log($"[office] close of {hwnd}: inspecting workbook parent failed ({ex.GetType().Name}: {ex.Message}); aborting safely");
+                return true;
+            }
+            finally
+            {
+                ReleaseCom(ref wbWindowsObj);
+            }
+
+            var closeWorkbook = !closeWindowDirectly && wbObj != null && wbWindowsCount <= 1;
+
+            // Release all COM proxies not needed for Close() BEFORE the final mayStillClose() check and
+            // TryClaimComClose(), so once COM close is claimed the very next COM call is Close() with zero
+            // intervening releases that could stall or hold cross-process references during SDI teardown.
+            ReleaseCom(ref workbooksObj);
+            ReleaseCom(ref appObj);
+            if (closeWorkbook)
+                ReleaseCom(ref win);
+            else
+                ReleaseCom(ref wbObj);
+
+            if (!mayStillClose()) return true;
+            if (!claim.TryClaimComClose()) return true;
+            try { MultiWorkbookClosing?.Invoke(pid, hwnd); } catch { }
+            try
+            {
+                if (closeWorkbook)
+                    ((dynamic)wbObj!).Close();
+                else
+                    ((dynamic)win!).Close();
             }
             catch (COMException ex)
             {
@@ -180,9 +257,11 @@ public static class OfficeDocs
         }
         finally
         {
-            OutlookCom.FinalRelease(workbooksObj);
-            OutlookCom.FinalRelease(appObj);
-            OutlookCom.FinalRelease(win);
+            ReleaseCom(ref wbWindowsObj);
+            ReleaseCom(ref wbObj);
+            ReleaseCom(ref workbooksObj);
+            ReleaseCom(ref appObj);
+            ReleaseCom(ref win);
         }
     }
 
@@ -258,8 +337,8 @@ public static class OfficeDocs
         }
         finally
         {
-            OutlookCom.FinalRelease(doc);
-            OutlookCom.FinalRelease(win);
+            ReleaseCom(ref doc);
+            ReleaseCom(ref win);
         }
     }
 
