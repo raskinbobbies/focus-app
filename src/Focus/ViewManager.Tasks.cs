@@ -607,19 +607,7 @@ public sealed partial class ViewManager
         {
             Store.Log($"task pipe: opening linked view \"{ws.Name}\" for task {req.TaskId[..8]}");
             if (Open(ws, "task") == null) return TaskProtocol.Failed(TaskError.Quitting);
-            if (!string.IsNullOrWhiteSpace(req.Mail) && _failedTaskMails.IsPendingRetry(req.Mail))
-            {
-                var existing = TaskMailRules.FindExistingMailTab(Views, ws, req.Mail);
-                if (_failedTaskMails.ShouldRetry(req.Mail, existing.Kind))
-                {
-                    Store.Log($"task pipe: retrying previously failed task email for \"{ws.Name}\"");
-                    OpenTaskMail(ws, req.Mail);
-                }
-                else
-                {
-                    _failedTaskMails.Clear(req.Mail);
-                }
-            }
+            if (!string.IsNullOrWhiteSpace(req.Mail)) OpenTaskMail(ws, req.Mail);
             return TaskProtocol.Opened();
         }
         return HandleUnlinkedTask(req);
@@ -662,7 +650,7 @@ public sealed partial class ViewManager
         OnTaskViewLinked(ws, req);
     }
 
-    /// Opens the task's email in ws once when the link is first made (never on subsequent Starts).
+    /// Opens the task's email in ws when the link is first made (subsequent open-task calls also ensure it is open).
     void OnTaskViewLinked(Workspace ws, TaskRequest req)
     {
         if (!string.IsNullOrWhiteSpace(req.Mail)) OpenTaskMail(ws, req.Mail);

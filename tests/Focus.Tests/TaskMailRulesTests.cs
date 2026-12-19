@@ -109,18 +109,16 @@ public class TaskMailRulesTests
     }
 
     [Fact]
-    public void HandleTaskRequest_retries_only_when_failed_and_no_existing_tab()
+    public void HandleTaskRequest_always_ensures_task_mail_is_open_on_linked_views()
     {
         var src = SourceText.Read("ViewManager.Tasks.cs");
         var handle = SourceText.Body(src, "byte[]? HandleTaskRequest(TaskRequest req, long arrivedAt)");
 
-        var pendingAt = handle.IndexOf("_failedTaskMails.IsPendingRetry(req.Mail)", StringComparison.Ordinal);
-        var findAt = handle.IndexOf("TaskMailRules.FindExistingMailTab(Views, ws, req.Mail)", StringComparison.Ordinal);
-        var shouldRetryAt = handle.IndexOf("_failedTaskMails.ShouldRetry(req.Mail, existing.Kind)", StringComparison.Ordinal);
-        var openMailAt = handle.IndexOf("OpenTaskMail(ws, req.Mail);", StringComparison.Ordinal);
-        var clearAt = handle.IndexOf("_failedTaskMails.Clear(req.Mail);", StringComparison.Ordinal);
+        var openViewAt = handle.IndexOf("if (Open(ws, \"task\") == null)", StringComparison.Ordinal);
+        var openMailAt = handle.IndexOf("if (!string.IsNullOrWhiteSpace(req.Mail)) OpenTaskMail(ws, req.Mail);", StringComparison.Ordinal);
 
-        Assert.True(pendingAt > 0 && findAt > pendingAt && shouldRetryAt > findAt && openMailAt > shouldRetryAt && clearAt > openMailAt,
-            "HandleTaskRequest must guard retry with IsPendingRetry -> FindExistingMailTab -> ShouldRetry -> OpenTaskMail, and Clear when an existing tab is found");
+        Assert.True(openViewAt > 0 && openMailAt > openViewAt,
+            "HandleTaskRequest must unconditionally call OpenTaskMail(ws, req.Mail) after opening a linked view whenever req.Mail is present");
+        Assert.DoesNotContain("_failedTaskMails.IsPendingRetry", handle);
     }
 }
