@@ -269,39 +269,17 @@
                     <TextBlock Text="Update" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
-            <!-- Active task action buttons (Step 2a): docked on the right, visually to the left of the window chrome cluster. -->
+            <!-- Active task actions (Step 2a): collapsed into one compact Task dropdown button to keep the top-right clean. -->
             <StackPanel x:Name="TaskActionsPanel" DockPanel.Dock="Right" Orientation="Horizontal"
                         VerticalAlignment="Center" Margin="6,0,0,0" Visibility="Collapsed">
-                <Button x:Name="TaskKeepGoingButton" Content="Keep going" Style="{StaticResource AccentTextBtn}"
-                        Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0" Visibility="Collapsed"
-                        Click="TaskKeepGoing_Click" ToolTip="Keep working on this task in Task"
-                        AutomationProperties.Name="Keep going" KeyboardNavigation.TabIndex="5"/>
-                <Button x:Name="TaskDoneButton" Content="Done" Style="{StaticResource Btn}"
+                <Button x:Name="TaskActionsButton" Style="{StaticResource Btn}"
                         Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0"
-                        Click="TaskDone_Click" ToolTip="Mark the active task done"
-                        AutomationProperties.Name="Done" KeyboardNavigation.TabIndex="6"/>
-                <Button x:Name="TaskSnoozeButton" Style="{StaticResource Btn}"
-                        Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0"
-                        Click="TaskSnooze_Click" ToolTip="Snooze the active task"
-                        AutomationProperties.Name="Snooze" KeyboardNavigation.TabIndex="7">
+                        Click="TaskActions_Click" ToolTip="Task actions (Done, Snooze, Note, Reply with files)"
+                        AutomationProperties.Name="Task actions" KeyboardNavigation.TabIndex="6">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="Snooze" VerticalAlignment="Center"/>
+                        <TextBlock Text="Task" VerticalAlignment="Center"/>
                         <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="9"
                                    Foreground="{DynamicResource Muted}" Margin="5,1,0,0" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-                <Button x:Name="TaskNoteButton" Content="Note" Style="{StaticResource Btn}"
-                        Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0"
-                        Click="TaskNote_Click" ToolTip="Add or edit a next-step note"
-                        AutomationProperties.Name="Note" KeyboardNavigation.TabIndex="8"/>
-                <Button x:Name="TaskReplyFilesButton" Style="{StaticResource Btn}"
-                        Height="24" Padding="7,0" FontSize="12" Margin="0,0,4,0"
-                        Click="TaskReplyFiles_Click" ToolTip="Reply to this task's email with open files…"
-                        AutomationProperties.Name="Reply with files" KeyboardNavigation.TabIndex="9">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="&#xE723;" FontFamily="{StaticResource Glyphs}" FontSize="11"
-                                   Margin="0,0,4,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="Reply" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
                 <Border Width="1" Height="16" Background="{DynamicResource Stroke}" Margin="6,0,2,0" VerticalAlignment="Center"/>
@@ -311,7 +289,7 @@
                         VerticalAlignment="Center" Margin="2,0,4,0" Visibility="Collapsed">
                 <Border Width="1" Height="16" Background="{DynamicResource Stroke}" Margin="4,0,6,0" VerticalAlignment="Center"/>
                 <ListBox x:Name="EmailTabs" MaxWidth="180" Background="Transparent" Foreground="{DynamicResource Fg}" BorderThickness="0" Padding="0"
-                         AutomationProperties.Name="Email tabs" KeyboardNavigation.TabIndex="4"
+                         AutomationProperties.Name="Email tabs" KeyboardNavigation.TabIndex="5"
                          ItemTemplate="{StaticResource EmailTabTemplate}" ItemContainerStyle="{StaticResource EmailTabItemStyle}"
                          IsSynchronizedWithCurrentItem="False"
                          ScrollViewer.CanContentScroll="False"
@@ -322,6 +300,11 @@
                     </ListBox.ItemsPanel>
                 </ListBox>
             </StackPanel>
+            <!-- Launchpad toggle button: quick access to pinned apps & default browser bookmarks at any time. -->
+            <Button x:Name="LaunchpadButton" DockPanel.Dock="Right" Style="{StaticResource RoundIconBtn}" Content="&#xE71D;"
+                    Margin="0,0,4,0" VerticalAlignment="Center"
+                    Click="Launchpad_Click" ToolTip="Launchpad (apps &amp; bookmarks)" KeyboardNavigation.TabIndex="4"
+                    AutomationProperties.Name="Launchpad" AutomationProperties.HelpText="Open Launchpad with apps and browser bookmarks"/>
             <!-- New web tab · Add open window. Docked immediately to the right of TopSlot. -->
             <Button x:Name="AddButton" DockPanel.Dock="Right" Style="{StaticResource RoundIconBtn}" Content="&#xE710;"
                     Margin="4,0,4,0" VerticalAlignment="Center"
@@ -332,6 +315,8 @@
                         <MenuItem Header="New web tab" InputGestureText="Ctrl+T" Click="NewWebTab_Click"/>
                         <MenuItem Header="Add open window…" Click="AddWindow_Click"
                                   ToolTip="Or drag any window onto the drop strip"/>
+                        <Separator/>
+                        <MenuItem Header="Launchpad" Click="Launchpad_Click"/>
                     </ContextMenu>
                 </Button.ContextMenu>
             </Button>

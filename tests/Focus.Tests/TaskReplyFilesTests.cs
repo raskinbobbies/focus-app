@@ -347,15 +347,14 @@ public class TaskReplyFilesTests
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
 
         var actions = doc.Descendants(p + "StackPanel").Single(e => (string?)e.Attribute(x + "Name") == "TaskActionsPanel");
-        var replyBtn = actions.Elements(p + "Button").Single(e => (string?)e.Attribute(x + "Name") == "TaskReplyFilesButton");
-        Assert.Equal("24", (string?)replyBtn.Attribute("Height"));
-        Assert.Equal("7,0", (string?)replyBtn.Attribute("Padding"));
-        Assert.Equal("12", (string?)replyBtn.Attribute("FontSize"));
-        Assert.Equal("0,0,4,0", (string?)replyBtn.Attribute("Margin"));
-        Assert.Equal("Reply to this task's email with open files…", (string?)replyBtn.Attribute("ToolTip"));
-        Assert.Equal("Reply with files", (string?)replyBtn.Attribute(XName.Get("AutomationProperties.Name")));
-        Assert.Contains(replyBtn.Descendants(p + "TextBlock"), t => (string?)t.Attribute("Text") == "\uE723");
-        Assert.Contains(replyBtn.Descendants(p + "TextBlock"), t => (string?)t.Attribute("Text") == "Reply");
+        var taskBtn = actions.Elements(p + "Button").Single(e => (string?)e.Attribute(x + "Name") == "TaskActionsButton");
+        Assert.Equal("24", (string?)taskBtn.Attribute("Height"));
+        Assert.Equal("8,0", (string?)taskBtn.Attribute("Padding"));
+        Assert.Equal("12", (string?)taskBtn.Attribute("FontSize"));
+        Assert.Equal("Task actions", (string?)taskBtn.Attribute(XName.Get("AutomationProperties.Name")));
+        var barCode = SourceText.Read("ViewWindow.TaskBar.cs");
+        Assert.Contains("Header = \"Reply with files…\"", barCode);
+        Assert.Contains("anchor: TaskActionsButton,", barCode);
 
         var vmTasks = SourceText.Read("ViewManager.Tasks.cs");
         var scan = SourceText.Body(vmTasks, "public async Task<IReadOnlyList<ReplyFileItem>> ScanReplyFilesAsync(");

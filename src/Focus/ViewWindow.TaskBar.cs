@@ -76,8 +76,7 @@ public partial class ViewWindow
             return;
         }
 
-        TaskKeepGoingButton.Visibility = active!.Mode == ActiveTaskMode.Ended ? Visibility.Visible : Visibility.Collapsed;
-        StyleTaskTimerBadge(active.Mode == ActiveTaskMode.Ended);
+        StyleTaskTimerBadge(active!.Mode == ActiveTaskMode.Ended);
         TaskTimerBadge.ToolTip = ActiveTaskDisplay.FormatBadgeTooltip(active);
         TaskTimerBadge.Visibility = Visibility.Visible;
         TaskActionsPanel.Visibility = Visibility.Visible;
@@ -116,6 +115,50 @@ public partial class ViewWindow
         if (active!.Mode != ActiveTaskMode.Running) _taskTimer.Stop();
     }
 
+    void TaskActions_Click(object sender, RoutedEventArgs e)
+    {
+        CloseTaskSnoozeMenu();
+        CloseTaskReplyFilesPopover();
+        var active = _views.ActiveTask;
+        if (!ActiveTaskDisplay.ShowBarInView(active, _ws)) return;
+
+        var menu = new ContextMenu { PlacementTarget = TaskActionsButton, Placement = PlacementMode.Bottom };
+        if (active!.Mode == ActiveTaskMode.Ended)
+        {
+            var keepGoing = new MenuItem { Header = "Keep going", ToolTip = "Keep working on this task in Task" };
+            keepGoing.Click += TaskKeepGoing_Click;
+            menu.Items.Add(keepGoing);
+            menu.Items.Add(new Separator());
+        }
+
+        var done = new MenuItem { Header = "Done", ToolTip = "Mark the active task done" };
+        done.Click += TaskDone_Click;
+        menu.Items.Add(done);
+
+        var snooze = new MenuItem { Header = "Snooze", ToolTip = "Snooze the active task" };
+        foreach (var (preset, label) in ActiveTaskDisplay.SnoozePresets)
+        {
+            var wire = preset;
+            var item = new MenuItem { Header = label };
+            item.Click += (_, _) => _ = _views.SnoozeActiveTaskAsync(wire);
+            snooze.Items.Add(item);
+        }
+        menu.Items.Add(snooze);
+
+        var note = new MenuItem { Header = "Note…", ToolTip = "Add or edit a next-step note" };
+        note.Click += TaskNote_Click;
+        menu.Items.Add(note);
+
+        menu.Items.Add(new Separator());
+        var reply = new MenuItem { Header = "Reply with files…", ToolTip = "Reply to this task's email with open files…" };
+        reply.Click += TaskReplyFiles_Click;
+        menu.Items.Add(reply);
+
+        menu.Closed += (_, _) => { if (ReferenceEquals(_taskSnoozeMenu, menu)) _taskSnoozeMenu = null; };
+        _taskSnoozeMenu = menu;
+        menu.IsOpen = true;
+    }
+
     void TaskDone_Click(object sender, RoutedEventArgs e) => _ = _views.CompleteActiveTaskAsync();
 
     void TaskKeepGoing_Click(object sender, RoutedEventArgs e) => _ = _views.KeepGoingActiveTaskAsync();
@@ -138,7 +181,7 @@ public partial class ViewWindow
         var active = _views.ActiveTask;
         var pop = new TaskReplyFilesPopover(
             owner: this,
-            anchor: TaskReplyFilesButton,
+            anchor: TaskActionsButton,
             taskTitle: active?.Title,
             scan: ct => _views.ScanReplyFilesAsync(ws, ct),
             send: (replyAll, paths, ct) => _views.ReplyWithFilesAsync(ws, replyAll, paths, ct),
@@ -157,22 +200,5 @@ public partial class ViewWindow
         _taskReplyPopoverWs = ws;
         _taskReplyPopoverTaskId = active?.TaskId;
         pop.Open();
-    }
-
-    void TaskSnooze_Click(object sender, RoutedEventArgs e)
-    {
-        CloseTaskSnoozeMenu();
-        CloseTaskReplyFilesPopover();
-        var menu = new ContextMenu { PlacementTarget = TaskSnoozeButton, Placement = PlacementMode.Bottom };
-        foreach (var (preset, label) in ActiveTaskDisplay.SnoozePresets)
-        {
-            var wire = preset;
-            var item = new MenuItem { Header = label };
-            item.Click += (_, _) => _ = _views.SnoozeActiveTaskAsync(wire);
-            menu.Items.Add(item);
-        }
-        menu.Closed += (_, _) => { if (ReferenceEquals(_taskSnoozeMenu, menu)) _taskSnoozeMenu = null; };
-        _taskSnoozeMenu = menu;
-        menu.IsOpen = true;
     }
 }

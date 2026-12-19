@@ -58,6 +58,7 @@ public partial class LaunchpadView : UserControl
     public event Action<string>? OpenBookmarkInBrowserRequested;
     public event Action<string>? ToastRequested;
     public event Action? ContentChanged;
+    public event Action? BackRequested;
 
     public LaunchpadView()
     {
@@ -75,9 +76,10 @@ public partial class LaunchpadView : UserControl
     }
 
     /// Binds this Launchpad to ws and refreshes header, apps, and bookmarks.
-    internal void Bind(Workspace ws)
+    internal void Bind(Workspace ws, bool showBack = false)
     {
         if (_disposed) return;
+        BackButton.Visibility = showBack ? Visibility.Visible : Visibility.Collapsed;
         if (!ReferenceEquals(_ws, ws))
         {
             UnbindWorkspace();
@@ -120,6 +122,7 @@ public partial class LaunchpadView : UserControl
     void UnbindWorkspace()
     {
         CancelRename();
+        BackButton.Visibility = Visibility.Collapsed;
         if (_ws == null) return;
         _ws.PropertyChanged -= OnWorkspacePropertyChanged;
         _ws = null;
@@ -822,6 +825,17 @@ public partial class LaunchpadView : UserControl
         else
             RenderBookmarks();
         ContentChanged?.Invoke();
+    }
+
+    void Back_Click(object sender, RoutedEventArgs e) => BackRequested?.Invoke();
+
+    void Root_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && BackButton.Visibility == Visibility.Visible && _renamingAppId == null)
+        {
+            e.Handled = true;
+            BackRequested?.Invoke();
+        }
     }
 
     void NewWebTab_Click(object sender, RoutedEventArgs e) => NewWebTabRequested?.Invoke();

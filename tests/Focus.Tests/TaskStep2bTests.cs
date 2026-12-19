@@ -172,9 +172,10 @@ public class TaskStep2bTests
 
         var viewDoc = XDocument.Parse(File.ReadAllText(Path.Combine(srcDir, "ViewWindow.xaml")));
         var taskActions = viewDoc.Descendants(p + "StackPanel").Single(e => (string?)e.Attribute(x + "Name") == "TaskActionsPanel");
-        var noteBtn = taskActions.Descendants(p + "Button").Single(e => (string?)e.Attribute(x + "Name") == "TaskNoteButton");
-        Assert.Equal("Note", (string?)noteBtn.Attribute("Content"));
-        Assert.Equal("TaskNote_Click", (string?)noteBtn.Attribute("Click"));
+        var taskBtn = taskActions.Descendants(p + "Button").Single(e => (string?)e.Attribute(x + "Name") == "TaskActionsButton");
+        Assert.Equal("TaskActions_Click", (string?)taskBtn.Attribute("Click"));
+        Assert.Contains("Header = \"Note…\"", barCode);
+        Assert.Contains("note.Click += TaskNote_Click;", barCode);
 
         var noteDoc = XDocument.Parse(File.ReadAllText(Path.Combine(srcDir, "Tasks", "TaskNoteWindow.xaml")));
         var win = noteDoc.Root!;

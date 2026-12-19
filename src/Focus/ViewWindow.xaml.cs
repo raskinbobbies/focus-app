@@ -272,6 +272,7 @@ public partial class ViewWindow : Window, IViewHost
     public void SwitchTo(Workspace next, string? cause = null)
     {
         if (next == _ws) return;
+        _launchpadOpen = false;
         CancelSettledPreview();
         _placedBySwitch = null;
         var old = _ws;
@@ -373,6 +374,7 @@ public partial class ViewWindow : Window, IViewHost
         old.Tabs.CollectionChanged -= TabsChanged;
         old.ActiveTab = _active;
         ClearPicks();
+        _launchpadOpen = false;
         _ws = null;
         _active = null;
         foreach (var bar in Bars) bar.Workspace = null;
@@ -525,8 +527,11 @@ public partial class ViewWindow : Window, IViewHost
                     if (t != _active && !(v == _ws && (t.PoppedOut || ShownHere(t)))) HideWindow(t);
                     else if (v == _ws && t.PoppedOut && t.PopHidden) HidePopped(t);
                 }
-        if (_active is WebTab w) _ = ShowWeb(w);
-        else PositionActiveWindow();
+        if (!_launchpadOpen)
+        {
+            if (_active is WebTab w) _ = ShowWeb(w);
+            else PositionActiveWindow();
+        }
         ShowPoppedWindows();
     }
 
@@ -1364,7 +1369,12 @@ public partial class ViewWindow : Window, IViewHost
             FocusPane(tab.PaneId, tab);
             return;
         }
-        if (_active == tab && tab is not WindowTab) return;
+        if (!_launchpadOpen && _active == tab && tab is not WindowTab) return;
+        if (_launchpadOpen)
+        {
+            _launchpadOpen = false;
+            if (_strips.Count > 0) PaneLayer.Visibility = Visibility.Visible;
+        }
         // The old app window is hidden only after the new tab is shown, so the desktop never shows through.
         var was = _active;
         var oldWin = was as WindowTab;
@@ -2128,6 +2138,7 @@ public partial class ViewWindow : Window, IViewHost
                 ShowToast("Couldn't open that bookmark in your browser.");
         };
         Launchpad.ToastRequested += msg => ShowToast(msg);
+        Launchpad.BackRequested += CloseLaunchpadOverlay;
         Launchpad.ContentChanged += () =>
         {
             if (_ws != null) ForgetViewPreview(_ws.Id);
@@ -2136,25 +2147,80 @@ public partial class ViewWindow : Window, IViewHost
         Closed += (_, _) => Launchpad.Dispose();
     }
 
+    bool _launchpadOpen;
+
+    static bool HasDockedContent(Workspace? ws) =>
+        ws?.Tabs.Any(t => t is not WindowTab { PoppedOut: true }) == true;
+
+    void Launchpad_Click(object sender, RoutedEventArgs e)
+    {
+        if (_ws is not { } ws) return;
+        if (!HasDockedContent(ws))
+        {
+            Launchpad.Bind(ws, showBack: false);
+            return;
+        }
+        if (_launchpadOpen) CloseLaunchpadOverlay();
+        else OpenLaunchpadOverlay();
+    }
+
+    void OpenLaunchpadOverlay()
+    {
+        if (_ws is not { } ws || _launchpadOpen) return;
+        _launchpadOpen = true;
+        foreach (var tab in ShownRules.ShownTabs(ws).OfType<WindowTab>())
+            if (!tab.PoppedOut) HideWindow(tab);
+        if (_active is WindowTab activeWin && !activeWin.PoppedOut) HideWindow(activeWin);
+        foreach (var web in ws.Tabs.OfType<WebTab>())
+            if (web.View != null) web.View.Visibility = Visibility.Collapsed;
+        AddressBar.Visibility = Visibility.Collapsed;
+        ClosedPane.Show(null);
+        PaneLayer.Visibility = Visibility.Collapsed;
+        UpdateEmpty();
+        InvalidatePreviews();
+    }
+
+    void CloseLaunchpadOverlay()
+    {
+        if (!_launchpadOpen) return;
+        _launchpadOpen = false;
+        PaneLayer.Visibility = _strips.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateEmpty();
+        if (_ws != null)
+        {
+            if (_active is WebTab w)
+            {
+                AddressBar.Visibility = Visibility.Visible;
+                _ = ShowWeb(w);
+            }
+            if (_active is WindowTab || _strips.Count > 0)
+                PositionActiveWindow(activate: true);
+        }
+        InvalidatePreviews();
+    }
+
     void UpdateEmpty()
     {
-        ClosedPane.Show(_active is ClosedTab c && _ws?.Tabs.Contains(c) == true ? c : null);
         // Distinguish truly 0 views from an unbound main window while other views are popped out or parked.
         var unbound = _ws == null;
-        var hasTabs = _ws?.Tabs.Count > 0;
+        // Popped-out floating windows (like a task's floating Outlook email) don't occupy the main content
+        // area, so show the Launchpad whenever the view has no docked tabs, or when explicitly toggled open.
+        var hasDockedContent = HasDockedContent(_ws);
+        if (!hasDockedContent) _launchpadOpen = false;
         var state = TaskbarRules.DescribeEmptyState(!unbound, _views.Views.Count);
-        var showLaunchpad = !hasTabs && state.Kind == EmptyStateKind.HasView && _ws != null;
+        var showLaunchpad = LaunchpadRules.ShouldShowLaunchpad(state.Kind == EmptyStateKind.HasView && _ws != null, hasDockedContent, _launchpadOpen);
+        ClosedPane.Show(!showLaunchpad && _active is ClosedTab c && _ws?.Tabs.Contains(c) == true ? c : null);
         if (showLaunchpad)
         {
             EmptyHint.Visibility = Visibility.Collapsed;
             Launchpad.Visibility = Visibility.Visible;
-            Launchpad.Bind(_ws!);
+            Launchpad.Bind(_ws!, showBack: _launchpadOpen && hasDockedContent);
         }
         else
         {
             Launchpad.Visibility = Visibility.Collapsed;
             Launchpad.Unbind();
-            EmptyHint.Visibility = hasTabs ? Visibility.Collapsed : Visibility.Visible;
+            EmptyHint.Visibility = hasDockedContent ? Visibility.Collapsed : Visibility.Visible;
         }
         EmptyTitle.Text = state.Title;
         EmptyLine.Text = state.Line;
@@ -2162,9 +2228,14 @@ public partial class ViewWindow : Window, IViewHost
         UnboundViewsButtons.Visibility = state.Kind == EmptyStateKind.AllPoppedOrParked ? Visibility.Visible : Visibility.Collapsed;
         EmptyButtons.Visibility = state.Kind == EmptyStateKind.HasView ? Visibility.Visible : Visibility.Collapsed;
         AddButton.IsEnabled = !unbound;
+        LaunchpadButton.IsEnabled = !unbound;
+        var launchpadToggled = _launchpadOpen && hasDockedContent;
+        LaunchpadButton.ToolTip = launchpadToggled ? "Back to open tab" : "Launchpad (apps & bookmarks)";
+        if (launchpadToggled) LaunchpadButton.SetResourceReference(BackgroundProperty, "SubtleDeep");
+        else LaunchpadButton.ClearValue(BackgroundProperty);
         PopButton.IsEnabled = !unbound;
         OverviewButton.IsEnabled = state.OverviewEnabled;
-        if (_ws?.Tabs.Count is 0 or null) AddressBar.Visibility = Visibility.Collapsed;
+        if (!hasDockedContent || showLaunchpad) AddressBar.Visibility = Visibility.Collapsed;
     }
 
     void NewViewEmpty_Click(object sender, RoutedEventArgs e) => _views.NewView();
@@ -2287,6 +2358,7 @@ public partial class ViewWindow : Window, IViewHost
     /// switch, its own blockers asking again): other panes' windows stay put if nothing about them changed.
     void PositionActiveWindow(bool activate = false, bool focusedOnly = false)
     {
+        if (_launchpadOpen) return;
         if (_noKeyboard) activate = false;
         try
         {

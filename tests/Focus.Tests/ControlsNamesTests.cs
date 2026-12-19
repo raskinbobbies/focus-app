@@ -106,12 +106,10 @@ public class ControlsNamesTests
         Assert.Equal(stops.Count, stops.Distinct().Count());
         int TabOf(string name) => int.Parse((string)Named(row, name).Attribute(Tab)!);
         Assert.True(TabOf("Pill") < TabOf("AddButton"));
-        Assert.True(TabOf("AddButton") < TabOf("EmailTabs"));
-        Assert.True(TabOf("EmailTabs") < TabOf("TaskKeepGoingButton"));
-        Assert.True(TabOf("TaskKeepGoingButton") < TabOf("TaskDoneButton"));
-        Assert.True(TabOf("TaskDoneButton") < TabOf("TaskSnoozeButton"));
-        Assert.True(TabOf("TaskSnoozeButton") < TabOf("TaskNoteButton"));
-        Assert.True(TabOf("TaskNoteButton") < TabOf("UpdatePillButton"));
+        Assert.True(TabOf("AddButton") < TabOf("LaunchpadButton"));
+        Assert.True(TabOf("LaunchpadButton") < TabOf("EmailTabs"));
+        Assert.True(TabOf("EmailTabs") < TabOf("TaskActionsButton"));
+        Assert.True(TabOf("TaskActionsButton") < TabOf("UpdatePillButton"));
         Assert.True(TabOf("UpdatePillButton") < TabOf("PopButton"));
         Assert.True(TabOf("PopButton") < TabOf("OverviewButton"));
         Assert.True(TabOf("OverviewButton") < TabOf("MaxButton"));

@@ -470,6 +470,11 @@ public static class LaunchpadRules
         }
         return list;
     }
+
+    /// True when the view's main content area has no docked tabs (0 tabs, or only popped-out floating
+    /// windows such as a floating task email), or when the user explicitly toggled the Launchpad open.
+    public static bool ShouldShowLaunchpad(bool hasView, bool hasDockedContent, bool userOpened = false) =>
+        hasView && (!hasDockedContent || userOpened);
 }
 
 /// Snapshot of one pending Launchpad app launch awaiting its new top-level window.

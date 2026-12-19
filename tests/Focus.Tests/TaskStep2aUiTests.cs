@@ -150,16 +150,18 @@ public class TaskStep2aUiTests
         var actionsIndex = topChildren.IndexOf(actions);
         var emailStrip = topRow.Elements(p + "StackPanel").Single(e => (string?)e.Attribute(x + "Name") == "EmailStrip");
         var emailStripIndex = topChildren.IndexOf(emailStrip);
+        var launchpadButtonIndex = topChildren.FindIndex(e => (string?)e.Attribute(x + "Name") == "LaunchpadButton");
         var addButtonIndex = topChildren.FindIndex(e => (string?)e.Attribute(x + "Name") == "AddButton");
         var topSlotIndex = topChildren.FindIndex(e => (string?)e.Attribute(x + "Name") == "TopSlot");
         // In WPF DockPanel, right-docked elements appear in reverse XAML order (far right → beside TopSlot):
-        // Caption → ChromeCluster (PopButton + OverviewButton) → UpdatePillButton → TaskActionsPanel → EmailStrip → AddButton → TopSlot.
+        // Caption → ChromeCluster (PopButton + OverviewButton) → UpdatePillButton → TaskActionsPanel → EmailStrip → LaunchpadButton → AddButton → TopSlot.
         Assert.True(captionPanelIndex == badgeIndex + 1
             && chromeClusterIndex == captionPanelIndex + 1
             && updatePillIndex == chromeClusterIndex + 1
             && actionsIndex == updatePillIndex + 1
             && emailStripIndex == actionsIndex + 1
-            && addButtonIndex == emailStripIndex + 1
+            && launchpadButtonIndex == emailStripIndex + 1
+            && addButtonIndex == launchpadButtonIndex + 1
             && topSlotIndex == addButtonIndex + 1);
         Assert.Equal("Right", (string?)chromeCluster.Attribute("DockPanel.Dock"));
         var chromeButtons = chromeCluster.Elements(p + "Button").Select(b => (string?)b.Attribute(x + "Name") ?? "").ToArray();
@@ -176,14 +178,11 @@ public class TaskStep2aUiTests
         Assert.Equal("Center", (string?)actions.Attribute("VerticalAlignment"));
         Assert.Equal("Collapsed", (string?)actions.Attribute("Visibility"));
 
-        foreach (var btnName in new[] { "TaskKeepGoingButton", "TaskDoneButton", "TaskSnoozeButton", "TaskNoteButton" })
-        {
-            var btn = actions.Elements(p + "Button").Single(e => (string?)e.Attribute(x + "Name") == btnName);
-            Assert.Equal("24", (string?)btn.Attribute("Height"));
-            Assert.Equal("8,0", (string?)btn.Attribute("Padding"));
-            Assert.Equal("12", (string?)btn.Attribute("FontSize"));
-            Assert.False(string.IsNullOrWhiteSpace((string?)btn.Attribute("ToolTip")));
-        }
+        var taskBtn = actions.Elements(p + "Button").Single(e => (string?)e.Attribute(x + "Name") == "TaskActionsButton");
+        Assert.Equal("24", (string?)taskBtn.Attribute("Height"));
+        Assert.Equal("8,0", (string?)taskBtn.Attribute("Padding"));
+        Assert.Equal("12", (string?)taskBtn.Attribute("FontSize"));
+        Assert.False(string.IsNullOrWhiteSpace((string?)taskBtn.Attribute("ToolTip")));
 
         var divider = actions.Elements(p + "Border").Single();
         Assert.Equal("1", (string?)divider.Attribute("Width"));

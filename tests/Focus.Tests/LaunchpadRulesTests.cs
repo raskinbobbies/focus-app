@@ -631,5 +631,25 @@ public class LaunchpadRulesTests
         Assert.Contains("ForgetViewPreview(_ws.Id)", viewWindowCs);
         Assert.Contains("WebRuntimeAvailable", viewWindowCs);
         Assert.Contains("DefaultBrowser.OpenBookmark(url)", viewWindowCs);
+        Assert.Contains("t is not WindowTab { PoppedOut: true }", viewWindowCs);
+        var updateEmpty = SourceText.Body(viewWindowCs, "void UpdateEmpty()");
+        Assert.Contains("HasDockedContent(_ws)", updateEmpty);
+        Assert.Contains("LaunchpadRules.ShouldShowLaunchpad(", updateEmpty);
+        Assert.Contains("LaunchpadButton.IsEnabled = !unbound;", updateEmpty);
+        var posActive = SourceText.Body(viewWindowCs, "void PositionActiveWindow(");
+        Assert.Contains("if (_launchpadOpen) return;", posActive);
+    }
+
+    [Theory]
+    [InlineData(true, false, false, true)]   // empty view OR only floating email/popped windows -> show Launchpad
+    [InlineData(true, true, false, false)]   // has at least one docked tab -> hide Launchpad
+    [InlineData(true, true, true, true)]     // user toggled Launchpad open over docked tabs -> show Launchpad
+    [InlineData(false, false, false, false)] // no active view (NoViews / AllPoppedOrParked) -> hide Launchpad
+    [InlineData(false, false, true, false)]
+    [InlineData(false, true, true, false)]
+    public void ShouldShowLaunchpad_shows_when_view_has_no_docked_content_or_user_toggled_open(
+        bool hasView, bool hasDockedContent, bool userOpened, bool expected)
+    {
+        Assert.Equal(expected, LaunchpadRules.ShouldShowLaunchpad(hasView, hasDockedContent, userOpened));
     }
 }

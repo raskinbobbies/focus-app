@@ -6,7 +6,8 @@
              Foreground="{DynamicResource Fg}"
              AllowDrop="True"
              DragOver="Root_DragOver"
-             Drop="Root_Drop">
+             Drop="Root_Drop"
+             PreviewKeyDown="Root_PreviewKeyDown">
     <UserControl.Resources>
         <Style x:Key="LaunchpadTileBtn" TargetType="Button">
             <Setter Property="Width" Value="88"/>
@@ -109,14 +110,26 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                   Focusable="False" Padding="24,24,24,28">
         <StackPanel MaxWidth="680" HorizontalAlignment="Center" VerticalAlignment="Top">
-            <!-- View header: colour dot + view name -->
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,20">
-                <Ellipse x:Name="ViewDot" Width="12" Height="12" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                <TextBlock x:Name="ViewNameText" FontSize="20" FontWeight="SemiBold"
-                           FontFamily="Segoe UI Variable Text, Segoe UI"
-                           Foreground="{DynamicResource Fg}" TextTrimming="CharacterEllipsis"
-                           VerticalAlignment="Center"/>
-            </StackPanel>
+            <!-- View header: colour dot + view name + optional Back to tabs button -->
+            <DockPanel Margin="0,0,0,20">
+                <Button x:Name="BackButton" DockPanel.Dock="Right" Style="{StaticResource SubtleLinkBtn}"
+                        Visibility="Collapsed" VerticalAlignment="Center" Margin="12,0,0,0"
+                        Click="Back_Click" ToolTip="Return to your open tab (Esc)"
+                        AutomationProperties.Name="Back to tabs">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="&#xE72B;" FontFamily="{StaticResource Glyphs}" FontSize="11"
+                                   Margin="0,0,6,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Back to tabs" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse x:Name="ViewDot" Width="12" Height="12" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="ViewNameText" FontSize="20" FontWeight="SemiBold"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               Foreground="{DynamicResource Fg}" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+            </DockPanel>
 
             <!-- Inline rename bar (shown when right-clicking a tile -> Rename) -->
             <Border x:Name="RenameBar" Visibility="Collapsed" Margin="0,0,0,14" Padding="10,8"
