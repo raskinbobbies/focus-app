@@ -22,6 +22,8 @@ public sealed partial class ViewManager
     readonly HashSet<Guid> _mailBusy = new(), _mailAgain = new();
     // Emails being opened (by EntryId): a double-click opens one window.
     readonly HashSet<string> _opening = new(StringComparer.OrdinalIgnoreCase);
+    // Task emails whose initial open failed (e.g. Classic Outlook was closed/crashed), eligible for retry on re-launch.
+    readonly TaskMailRetryTracker _failedTaskMails = new();
     const long MailRefreshMs = 10_000;
     // How long a deleted view's category stays reserved for its Undo (the toast lasts 10 s).
     static readonly TimeSpan UndoReserve = TimeSpan.FromSeconds(30);
@@ -317,8 +319,8 @@ public sealed partial class ViewManager
         }
 
         var existing = TaskMailRules.FindExistingMailTab(Views, ws, entryId);
-        if (existing.Kind == ExistingMailKind.InTarget) { ShowFound((ws, existing.LiveTab!)); return; }
-        if (existing.Kind is ExistingMailKind.InOtherView or ExistingMailKind.ClosedInOtherView) return;
+        if (existing.Kind == ExistingMailKind.InTarget) { _failedTaskMails.Clear(entryId); ShowFound((ws, existing.LiveTab!)); return; }
+        if (existing.Kind is ExistingMailKind.InOtherView or ExistingMailKind.ClosedInOtherView) { _failedTaskMails.Clear(entryId); return; }
         ClosedTab? replaceClosed = existing.Kind == ExistingMailKind.ClosedInTarget ? existing.ClosedTab : null;
         string? storeId = replaceClosed?.StoreId;
 
@@ -343,16 +345,22 @@ public sealed partial class ViewManager
                 existing = TaskMailRules.FindExistingMailTab(Views, ws, entryId);
                 if (existing.Kind == ExistingMailKind.InTarget)
                 {
+                    _failedTaskMails.Clear(entryId);
                     if (_hotkeys?.IsQuietInFront() != true) ShowFound((ws, existing.LiveTab!));
                     return;
                 }
-                if (existing.Kind is ExistingMailKind.InOtherView or ExistingMailKind.ClosedInOtherView) return;
+                if (existing.Kind is ExistingMailKind.InOtherView or ExistingMailKind.ClosedInOtherView)
+                {
+                    _failedTaskMails.Clear(entryId);
+                    return;
+                }
                 replaceClosed = existing.Kind == ExistingMailKind.ClosedInTarget ? existing.ClosedTab : null;
                 storeId = replaceClosed?.StoreId;
             }
 
             if (_outlook is not { IsConnected: true } svc)
             {
+                _failedTaskMails.RecordFailure(entryId);
                 if (replaceClosed != null && ws.Tabs.Contains(replaceClosed)) replaceClosed.State = ClosedState.NoOutlook;
                 if (_hotkeys?.IsQuietInFront() != true) HostWindowOf(ws)?.ShowToast(TaskMailNoOutlook);
                 return;
@@ -384,11 +392,13 @@ public sealed partial class ViewManager
             if (Quitting || !Views.Contains(ws)) return;
             if (hwnd == IntPtr.Zero || !Native.IsWindow(hwnd))
             {
+                _failedTaskMails.RecordFailure(entryId);
                 if (replaceClosed != null && ws.Tabs.Contains(replaceClosed))
                     replaceClosed.State = svc.IsConnected ? ClosedState.Missing : ClosedState.NoOutlook;
                 if (_hotkeys?.IsQuietInFront() != true) HostWindowOf(ws)?.ShowToast(TaskMailOpenFailed);
                 return;
             }
+            _failedTaskMails.Clear(entryId);
             // S1: re-check Hands-off / full-screen app and whether ws is still showing after the slow Outlook open.
             var quiet = TaskMailRules.ShouldJoinQuietly(_hotkeys?.IsQuietInFront() == true, IsShowing(ws));
             // Already a tab whose email Focus didn't know (dropped before Outlook connected): leave it where it is.
@@ -481,7 +491,11 @@ public sealed partial class ViewManager
             // Off: the ids only (read only), so the tab is saved and restored as on main. TagInspectorAsync
             // also returns them if it went off meanwhile.
             var item = CategoryWritesOn ? await svc.TagInspectorAsync(Key(ws), tab.Hwnd, untag) : await svc.InspectorIdsAsync(tab.Hwnd);
-            if (item?.EntryId is { } id && item.StoreId is { } store) (tab.MailEntryId, tab.MailStoreId) = (id, store);
+            if (item?.EntryId is { } id && item.StoreId is { } store)
+            {
+                (tab.MailEntryId, tab.MailStoreId) = (id, store);
+                _failedTaskMails.Clear(id);
+            }
         }
         catch (Exception ex) { Store.Log($"[outlook] tag: {ex.GetType().Name}: {ex.Message}"); }
         if (from != null && IsShowing(from)) RefreshMail(from, force: true);

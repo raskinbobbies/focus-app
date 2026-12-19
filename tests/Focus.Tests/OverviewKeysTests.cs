@@ -33,6 +33,8 @@ public class OverviewKeysTests
         Assert.False(OverviewKeys.BackgroundCaptures(false, true)); // never with the setting off
         Assert.False(OverviewKeys.BackgroundCaptures(true, false)); // nor before the overview has been opened this run
         Assert.True(OverviewKeys.BackgroundCaptures(true, true));
+        Assert.True(OverviewKeys.BackgroundCaptures(false, false, hasTaskbarTabs: true)); // multi-view taskbar previews stay fresh
+        Assert.True(OverviewKeys.BackgroundCaptures(true, false, hasTaskbarTabs: true));
     }
 
     // 5 tiles, 3 to a row: 0 1 2 / 3 4.
@@ -101,16 +103,16 @@ public class OverviewKeysTests
         return body[(body.IndexOf('{') + 1)..].TrimStart();
     }
 
-    /// The background refresh runs only with the setting on: its first line checks it, and its timer runs only then.
+    /// The background refresh runs only while overview background captures or multi-view taskbar tabs are active.
     [Fact]
     public void RefreshOnlyWhileTheSettingIsOn()
     {
         var src = Read("ViewManager.Overview.cs");
-        Assert.StartsWith("if (!OverviewKeys.BackgroundCaptures(Settings.Current.OverviewShortcut, _overviewOpened) || Quitting) { _lastSeenTimer.Stop(); return; }",
+        Assert.StartsWith("if (!OverviewKeys.BackgroundCaptures(Settings.Current.OverviewShortcut, _overviewOpened, _main?.HasTaskbarTabs == true) || Quitting) { _lastSeenTimer.Stop(); return; }",
             Body(src, "void RefreshLastSeen()"));
         Assert.Single(Regex.Matches(src, @"LastSeen\.Refresh\("));
         Assert.Single(Regex.Matches(src, @"_lastSeenTimer\.(IsEnabled =|Start\()"));
-        Assert.Contains("_lastSeenTimer.IsEnabled = OverviewKeys.BackgroundCaptures(on, _overviewOpened) && !Quitting;", src);
+        Assert.Contains("_lastSeenTimer.IsEnabled = OverviewKeys.BackgroundCaptures(on, _overviewOpened, _main?.HasTaskbarTabs == true) && !Quitting;", src);
         // The capture skips a window already being captured, before Begin.
         var capture = Read("LastSeen.cs");
         Assert.True(capture.IndexOf("if (_pictures.Capturing(hwnd)) return", StringComparison.Ordinal) is var skip and > 0

@@ -15,6 +15,9 @@ static class LastSeen
     static readonly LastSeenThrottle<IntPtr> _throttle = new();
     static bool _gateLogged;
 
+    /// Raised on the UI thread whenever a fresh non-blank capture is stored for a window handle.
+    public static event Action<IntPtr>? Captured;
+
     /// The last picture of the window and when it was taken (Environment.TickCount64), for LastSeenRules.AgeLabel.
     public static (BitmapSource Image, long TakenMs)? Get(IntPtr hwnd) => _pictures.Get(hwnd);
 
@@ -78,6 +81,7 @@ static class LastSeen
             return LastSeenEnd.NotLastSeen;
         }
         if (LastSeenRules.Drops(end)) _pictures.Forget(hwnd); // never hand out a picture of a window that's now refused
+        if (end == LastSeenEnd.NotVisible) _throttle.RecordFailure(hwnd, Environment.TickCount64);
         if (end != LastSeenEnd.Go) return end;
         if (Application.Current?.Dispatcher is not { } ui) return LastSeenEnd.Blank; // shutting down
         // One capture of a window at a time: a second (the overview opening mid-capture) would be refused by
@@ -92,13 +96,16 @@ static class LastSeen
             {
                 end = LastSeenRules.Finish(small != null, !tab.Released && stillHere());
                 if (end == LastSeenEnd.Kept && !_pictures.PutIf(hwnd, version, small!, Environment.TickCount64)) end = LastSeenEnd.Late;
-                if (end != LastSeenEnd.Kept) _pictures.End(hwnd, version);
+                if (end == LastSeenEnd.Kept) Captured?.Invoke(hwnd);
+                else _pictures.End(hwnd, version);
+                if (end == LastSeenEnd.Blank) _throttle.RecordFailure(hwnd, Environment.TickCount64);
                 return end;
             });
         }
         catch (Exception ex)
         {
             _ = ui.BeginInvoke(() => _pictures.End(hwnd, version)); // UI thread only; or Capturing refuses every later one
+            _ = ui.BeginInvoke(() => _throttle.RecordFailure(hwnd, Environment.TickCount64));
             Store.Log($"last-seen picture failed: {ex.Message}");
             return LastSeenEnd.Blank;
         }

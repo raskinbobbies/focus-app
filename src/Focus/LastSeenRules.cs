@@ -9,7 +9,7 @@ public enum LastSeenEnd { NotLastSeen, OtherPid, HandsOff, NotVisible, Protected
 /// the thin Win32 part.
 public static class LastSeenRules
 {
-    public const int PeriodMs = 60_000, Capacity = 48, MaxSide = 480;
+    public const int PeriodMs = 60_000, FailureCooldownMs = 2_000, Capacity = 48, MaxSide = 480;
 
     /// The gate, in this order (review section 2 items 2 and 3). A refusal stops at once: nothing after it runs.
     /// 1. OverviewRules.Preview on Focus's own records, asked as if the window were hidden: only LastSeen goes on
@@ -77,23 +77,29 @@ public static class LastSeenRules
 }
 
 /// When to try a window again: at most once per period, only while its view is in front and Focus isn't dragging
-/// or animating. Opening the overview tries every shown window at once. Counts tries, not pictures, so a window
-/// that keeps coming back blank isn't asked more often. Not thread-safe: the UI thread only.
-public sealed class LastSeenThrottle<TKey>(long periodMs = LastSeenRules.PeriodMs) where TKey : notnull
+/// or animating. Opening the overview tries every shown window at once. Failed/blank captures can drop back to a
+/// short failure cooldown via RecordFailure so transient blanks retry quickly without spinning. Not thread-safe: the UI thread only.
+public sealed class LastSeenThrottle<TKey>(long periodMs = LastSeenRules.PeriodMs, long failureCooldownMs = LastSeenRules.FailureCooldownMs) where TKey : notnull
 {
-    readonly Dictionary<TKey, long> _tried = [];
+    readonly Dictionary<TKey, long> _nextDue = [];
 
     public bool Due(TKey key, long nowMs, bool inFront, bool busy, bool overviewOpening = false)
     {
         if (!overviewOpening && (!inFront || busy)) return false;
-        if (!overviewOpening && _tried.TryGetValue(key, out var last) && nowMs - last < periodMs) return false;
-        if (_tried.Count >= 256) foreach (var k in _tried.Where(p => nowMs - p.Value >= periodMs).Select(p => p.Key).ToList()) _tried.Remove(k);
-        _tried[key] = nowMs;
+        if (!overviewOpening && _nextDue.TryGetValue(key, out var dueAt) && nowMs < dueAt) return false;
+        if (_nextDue.Count >= 256) foreach (var k in _nextDue.Where(p => nowMs >= p.Value).Select(p => p.Key).ToList()) _nextDue.Remove(k);
+        _nextDue[key] = nowMs + periodMs;
         return true;
     }
 
-    public void Forget(TKey key) => _tried.Remove(key);
-    public int Count => _tried.Count;
+    /// Replaces the full period wait with a short cooldown after a blank/failed capture so it retries soon without spinning.
+    public void RecordFailure(TKey key, long nowMs)
+    {
+        if (_nextDue.ContainsKey(key)) _nextDue[key] = nowMs + failureCooldownMs;
+    }
+
+    public void Forget(TKey key) => _nextDue.Remove(key);
+    public int Count => _nextDue.Count;
 }
 
 /// The last picture of each window, at most capacity of them: a new one drops the least recently used. Each

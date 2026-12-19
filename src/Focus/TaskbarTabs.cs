@@ -43,11 +43,15 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
 
     static readonly Guid ClsidTaskbarList = new("56FDF344-FD6D-11d0-958A-006097C9A090");
 
-    const int WS_OVERLAPPED = 0x00000000;
+    const int WS_POPUP = unchecked((int)0x80000000);
     const int WS_CAPTION = 0x00C00000;
     const int WS_SYSMENU = 0x00080000;
     const int WS_EX_TOOLWINDOW = 0x00000080;
-    const int SW_SHOWNOACTIVATE = 4;
+    const int WS_EX_NOACTIVATE = 0x08000000;
+
+    const int WM_SHOWWINDOW = 0x0018;
+    const int WM_ACTIVATEAPP = 0x001C;
+    const int WM_MOUSEACTIVATE = 0x0021;
 
     const uint WM_GETICON = 0x007F;
     const uint WM_SETICON = 0x0080;
@@ -76,13 +80,22 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
     readonly Dictionary<Workspace, NotifyCollectionChangedEventHandler> _watchedTabs = [];
     ITaskbarList3? _taskbar;
     DispatcherTimer? _retryTimer;
-    Workspace? _pendingOpen;
+    bool _hadTabs;
     bool _pendingClose;
     bool _disposed;
 
     public bool HasTabs => _coordinator.HasTabs;
 
     public bool OwnsProxy(IntPtr hwnd) => !_disposed && _coordinator.OwnsProxy(hwnd);
+
+    public Workspace? WorkspaceForProxy(IntPtr hwnd)
+    {
+        if (_disposed || hwnd == IntPtr.Zero) return null;
+        foreach (var proxy in _proxyObjects.Values)
+            if (proxy.Hwnd == hwnd && _coordinator.IsProxyAlive(proxy.Workspace.Id, hwnd))
+                return proxy.Workspace;
+        return null;
+    }
 
     public TaskbarTabs(ViewWindow owner, ViewManager views, IntPtr mainHwnd)
     {
@@ -107,6 +120,22 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
     {
         if (_disposed) return;
         _coordinator.SetActive(ws?.Id);
+    }
+
+    /// Monotonic counter incremented on every proxy activation request, so deferred backup
+    /// events (EVENT_SYSTEM_FOREGROUND) can reject stale callbacks superseded by a newer click.
+    public long ActivateGeneration => _coordinator.ActivateGeneration;
+
+    /// Routes a backup activation (e.g. EVENT_SYSTEM_FOREGROUND on a proxy HWND) through the same
+    /// latest-request-wins coordinator as WM_ACTIVATE / WM_NCACTIVATE.
+    public void RequestActivateProxy(IntPtr proxyHwnd, string cause)
+    {
+        if (_disposed || WorkspaceForProxy(proxyHwnd) is not { } ws) return;
+        _coordinator.RequestActivate(ws.Id, proxyHwnd, id =>
+        {
+            if (!_disposed && _proxyObjects.TryGetValue(id, out var p) && _views.Views.Contains(p.Workspace))
+                _views.Open(p.Workspace, cause);
+        });
     }
 
     /// Invalidates the active view's taskbar tab preview when tabbed mode is active.
@@ -140,6 +169,16 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
     {
         if (_disposed || _mainHwnd == IntPtr.Zero) return;
         _coordinator.Sync(DesiredIds(), _owner.IsVisible, _owner.IsTaskbarButtonReady);
+        NotifyTabsChanged();
+    }
+
+    void NotifyTabsChanged()
+    {
+        var has = !_disposed && _coordinator.HasTabs;
+        if (has == _hadTabs) return;
+        _hadTabs = has;
+        _views.SyncLastSeenTimer();
+        if (has) _owner.ScheduleSettledPreview();
     }
 
     void OnOwnerVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -169,6 +208,7 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
                     _owner.ForgetViewPreview(ws.Id);
         }
         _coordinator.OnDockedViewsChanged(DesiredIds(), _owner.IsVisible, _owner.IsTaskbarButtonReady);
+        NotifyTabsChanged();
     }
 
     void WatchViews()
@@ -203,6 +243,7 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
         if (e.PropertyName == nameof(Workspace.PoppedOut))
         {
             _coordinator.OnDockedViewsChanged(DesiredIds(), _owner.IsVisible, _owner.IsTaskbarButtonReady);
+            NotifyTabsChanged();
             return;
         }
         if (!_coordinator.TryGetProxy(ws.Id, out var proxyHwnd)) return;
@@ -224,6 +265,7 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
     {
         if (_disposed) return;
         _coordinator.OnTaskbarCreated();
+        NotifyTabsChanged();
     }
 
     /// Explorer created the main window's taskbar button (TaskbarButtonCreated): register all docked views
@@ -232,6 +274,7 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
     {
         if (_disposed || _mainHwnd == IntPtr.Zero) return;
         _coordinator.OnTaskbarButtonCreated(DesiredIds(), _owner.IsVisible, _owner.IsTaskbarButtonReady);
+        NotifyTabsChanged();
         if (_coordinator.HasTabs)
             Store.Log($"taskbar tabs TaskbarButtonCreated: registered {_coordinator.Proxies.Count} view preview(s)");
     }
@@ -241,13 +284,28 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
         _retryTimer?.Stop();
         if (_disposed || _mainHwnd == IntPtr.Zero) return;
         _coordinator.OnRetryTick(DesiredIds(), _owner.IsVisible, _owner.IsTaskbarButtonReady);
+        NotifyTabsChanged();
     }
+
+    static string? DiagnosticMessageName(int msg) => msg switch
+    {
+        TaskbarTabsRule.WM_ACTIVATE => "WM_ACTIVATE",
+        TaskbarTabsRule.WM_NCACTIVATE => "WM_NCACTIVATE",
+        TaskbarTabsRule.WM_SYSCOMMAND => "WM_SYSCOMMAND",
+        WM_MOUSEACTIVATE => "WM_MOUSEACTIVATE",
+        WM_ACTIVATEAPP => "WM_ACTIVATEAPP",
+        WM_SHOWWINDOW => "WM_SHOWWINDOW",
+        TaskbarTabsRule.WM_CLOSE => "WM_CLOSE",
+        _ => null,
+    };
 
     IntPtr ProxyWndProc(Workspace ws, IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         try
         {
             if (_disposed) return IntPtr.Zero;
+            if (DiagnosticMessageName(msg) is { } diagName)
+                Store.Log($"taskbar tab proxy \"{ws.Name}\" {diagName} (0x{msg:X4}) wParam=0x{wParam.ToInt64():X} fg=0x{Native.GetForegroundWindow().ToInt64():X}");
             if (msg == IconicBitmaps.WM_DWMSENDICONICTHUMBNAIL)
             {
                 var l = lParam.ToInt64();
@@ -265,18 +323,14 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
             }
             if (TaskbarTabsRule.ShouldActivateOnMessage(msg, wParam))
             {
-                handled = true;
-                Native.AllowSetForegroundWindow(Environment.ProcessId);
-                if (_pendingOpen != ws)
+                // Do NOT swallow WM_ACTIVATE / WM_NCACTIVATE so DefWindowProc completes the Windows activation handshake;
+                // only swallow WM_SYSCOMMAND (SC_RESTORE).
+                handled = TaskbarTabsRule.ShouldSwallowActivationMessage(msg);
+                _coordinator.RequestActivate(ws.Id, hwnd, id =>
                 {
-                    _pendingOpen = ws;
-                    _owner.Dispatcher.BeginInvoke(DispatcherPriority.Send, () =>
-                    {
-                        if (_pendingOpen == ws) _pendingOpen = null;
-                        if (!_disposed && _views.Views.Contains(ws))
-                            _views.Open(ws, "taskbar tab");
-                    });
-                }
+                    if (!_disposed && _proxyObjects.TryGetValue(id, out var p) && _views.Views.Contains(p.Workspace))
+                        _views.Open(p.Workspace, "taskbar tab");
+                });
                 return IntPtr.Zero;
             }
             if (TaskbarTabsRule.ShouldMinimizeMainOnProxyClose(msg))
@@ -349,13 +403,12 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
         try
         {
             var title = TaskbarTabsRule.TabTitle(ws);
-            // Off-screen 1x1 WS_EX_TOOLWINDOW proxy (excluded from Alt+Tab and top-level taskbar buttons),
-            // shown via SW_SHOWNOACTIVATE (WS_VISIBLE, without WS_EX_NOACTIVATE) so Windows DWM delivers
-            // iconic thumbnails/Peek and Explorer's thumbnail click can activate it to fire WM_ACTIVATE.
+            // Hidden off-screen WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE proxy (never shown with ShowWindow/WS_VISIBLE),
+            // excluded from Alt+Tab and top-level taskbar buttons while receiving DWM iconic preview & tab messages.
             var parameters = new HwndSourceParameters(title)
             {
-                WindowStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
-                ExtendedWindowStyle = WS_EX_TOOLWINDOW,
+                WindowStyle = WS_POPUP | WS_CAPTION | WS_SYSMENU,
+                ExtendedWindowStyle = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 PositionX = -32000,
                 PositionY = -32000,
                 Width = 1,
@@ -376,7 +429,6 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
             IconicBitmaps.Enable(proxy.Hwnd);
             SetWindowText(proxy.Hwnd, title);
             CopyMainIcon(proxy.Hwnd);
-            Native.ShowWindow(proxy.Hwnd, SW_SHOWNOACTIVATE);
             _proxyObjects[viewId] = proxy;
             return proxy.Hwnd;
         }
@@ -529,5 +581,6 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
         _owner.TaskbarButtonCreated -= OnTaskbarButtonCreated;
         _owner.Closed -= OnOwnerClosed;
         _coordinator.Dispose();
+        NotifyTabsChanged();
     }
 }

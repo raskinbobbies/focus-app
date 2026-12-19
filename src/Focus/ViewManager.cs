@@ -1828,6 +1828,21 @@ public sealed partial class ViewManager
                 NoteForeground(hwnd);
                 ArmManualDrag(hwnd); // a click that brought it to the front may start dragging it
                 ForegroundChanged?.Invoke(hwnd);
+                // Backup activation path for Windows 11 taskbar tab proxies: if Explorer activates a proxy HWND
+                // without delivering WM_ACTIVATE/WM_NCACTIVATE, still switch to that docked view, guarded by
+                // TaskbarActivateGeneration so a stale foreground event can never override a newer click.
+                if (_main?.TaskbarProxyView(hwnd) is { } proxyWs)
+                {
+                    var seq = _main.TaskbarActivateGeneration;
+                    Store.Log($"taskbar tab EVENT_SYSTEM_FOREGROUND: \"{proxyWs.Name}\" hwnd=0x{hwnd.ToInt64():X}");
+                    Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Send, () =>
+                    {
+                        if (!Quitting && _main?.TaskbarActivateGeneration == seq
+                            && Views.Contains(proxyWs) && _main.TaskbarProxyView(hwnd) == proxyWs
+                            && (Native.GetForegroundWindow() == hwnd || _main.View != proxyWs || !((IViewHost)_main).IsShown || _main.OwnsForeground() != true))
+                            _main.ActivateTaskbarProxy(hwnd, "taskbar tab foreground");
+                    });
+                }
                 // Some single-instance apps call SetForegroundWindow without a fresh EVENT_OBJECT_SHOW (or right after):
                 // route a hidden attached window through the same wake/re-hide check.
                 if (_attached.Contains(hwnd) && !ShowingAll && FindWindowTab(hwnd) is { Tab.GivenBack: false } fgTab

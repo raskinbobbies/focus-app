@@ -333,6 +333,80 @@ public class TaskbarTabsTests
         Assert.Equal(250, backend.ScheduledDelays[^1]);
     }
 
+    [Fact]
+    public void Coordinator_RequestActivate_runs_synchronously_with_latest_request_wins_and_liveness_checks()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var c = Guid.NewGuid();
+        var backend = new FakeBackend();
+        using var coord = new TaskbarTabsCoordinator(backend, initialActiveViewId: a);
+        coord.OnTaskbarButtonCreated([a, b, c], isVisible: true, isTaskbarButtonReady: true);
+
+        var hwndA = coord.Proxies[a];
+        var hwndB = coord.Proxies[b];
+        var hwndC = coord.Proxies[c];
+
+        // Stale/wrong proxy handle is ignored.
+        var opened = new List<Guid>();
+        coord.RequestActivate(b, new IntPtr(0x9999), id => opened.Add(id));
+        Assert.Empty(opened);
+
+        // Synchronous call with re-entrant clicks: A starts, B then C arrive mid-Open -> latest-request-wins (C runs, B skipped).
+        coord.RequestActivate(a, hwndA, id =>
+        {
+            opened.Add(id);
+            if (id == a)
+            {
+                coord.RequestActivate(b, hwndB, opened.Add);
+                coord.RequestActivate(c, hwndC, opened.Add);
+            }
+        });
+        Assert.Equal([a, c], opened);
+
+        // If the queued target proxy dies before outer Open returns, it is skipped.
+        opened.Clear();
+        coord.RequestActivate(a, hwndA, id =>
+        {
+            opened.Add(id);
+            if (id == a)
+            {
+                coord.RequestActivate(c, hwndC, opened.Add);
+                coord.OnDockedViewsChanged([a, b], isVisible: true, isTaskbarButtonReady: true); // unregisters c
+            }
+        });
+        Assert.Equal([a], opened);
+
+        // Exception inside open resets _activating so subsequent clicks still work.
+        Assert.Throws<InvalidOperationException>(() =>
+            coord.RequestActivate(a, hwndA, _ => throw new InvalidOperationException("boom")));
+        opened.Clear();
+        coord.RequestActivate(b, hwndB, opened.Add);
+        Assert.Equal([b], opened);
+    }
+
+    [Fact]
+    public void LastSeenThrottle_blank_capture_failure_uses_short_cooldown_instead_of_60s_slot()
+    {
+        var t = new LastSeenThrottle<int>(periodMs: 60_000, failureCooldownMs: 2_000);
+
+        Assert.True(t.Due(1, 0, inFront: true, busy: false));
+        // Successful capture would block until 60_000 ms; blank/failed capture drops back to 2_000 ms cooldown.
+        t.RecordFailure(1, 100);
+        Assert.False(t.Due(1, 2_099, inFront: true, busy: false)); // does not spin before cooldown
+        Assert.True(t.Due(1, 2_100, inFront: true, busy: false));  // retries after 2s cooldown
+
+        // Normal (non-failed) capture consumes the full 60s throttle slot.
+        Assert.False(t.Due(1, 62_099, inFront: true, busy: false));
+        Assert.True(t.Due(1, 62_100, inFront: true, busy: false));
+
+        // RecordFailure never resurrects a forgotten key.
+        t.Forget(1);
+        t.RecordFailure(1, 62_200);
+        Assert.Equal(0, t.Count);
+        Assert.True(t.Due(1, 62_201, inFront: true, busy: false));
+    }
+
     // ───────────── Pure Rule Tests ─────────────
 
     [Fact]
@@ -434,14 +508,25 @@ public class TaskbarTabsTests
     [InlineData(TaskbarTabsRule.WM_ACTIVATE, 0x0001_0001, true)]
     [InlineData(TaskbarTabsRule.WM_ACTIVATE, 0, false)]
     [InlineData(TaskbarTabsRule.WM_ACTIVATE, 0x0001_0000, false)]
+    [InlineData(TaskbarTabsRule.WM_NCACTIVATE, 1, true)]
+    [InlineData(TaskbarTabsRule.WM_NCACTIVATE, 0, false)]
+    [InlineData(0x0007, 0, false)] // WM_SETFOCUS must not activate
     [InlineData(TaskbarTabsRule.WM_SYSCOMMAND, 0xF120, true)]
     [InlineData(TaskbarTabsRule.WM_SYSCOMMAND, 0xF122, true)]
+    [InlineData(TaskbarTabsRule.WM_SYSCOMMAND, 0xF030, false)] // SC_MAXIMIZE must not activate
     [InlineData(TaskbarTabsRule.WM_SYSCOMMAND, 0xF020, false)]
     [InlineData(TaskbarTabsRule.WM_SYSCOMMAND, 0xF060, false)]
     [InlineData(TaskbarTabsRule.WM_CLOSE, 0, false)]
-    public void ShouldActivateOnMessage_matches_active_wm_activate_and_sc_restore_only(
+    public void ShouldActivateOnMessage_matches_active_wm_activate_ncactivate_and_sc_restore_only(
         int msg, long wParam, bool expected) =>
         Assert.Equal(expected, TaskbarTabsRule.ShouldActivateOnMessage(msg, new IntPtr(wParam)));
+
+    [Theory]
+    [InlineData(TaskbarTabsRule.WM_SYSCOMMAND, true)]
+    [InlineData(TaskbarTabsRule.WM_ACTIVATE, false)]
+    [InlineData(TaskbarTabsRule.WM_NCACTIVATE, false)]
+    public void ShouldSwallowActivationMessage_only_swallows_wm_syscommand(int msg, bool expected) =>
+        Assert.Equal(expected, TaskbarTabsRule.ShouldSwallowActivationMessage(msg));
 
     [Theory]
     [InlineData(TaskbarTabsRule.WM_CLOSE, true)]
@@ -512,19 +597,20 @@ public class TaskbarTabsTests
     }
 
     [Fact]
-    public void TaskbarTabs_uses_offscreen_noactivate_show_proxies_minimizes_on_proxy_WM_CLOSE_and_never_deletes_views()
+    public void TaskbarTabs_uses_hidden_proxies_minimizes_on_proxy_WM_CLOSE_and_never_deletes_views()
     {
         var src = SourceText.Read("TaskbarTabs.cs");
 
         Assert.DoesNotContain(".Show()", src);
-        Assert.DoesNotContain("SW_SHOW)", src);
-        Assert.DoesNotContain("WS_EX_NOACTIVATE", src);
+        Assert.DoesNotContain("ShowWindow(", src);
+        Assert.DoesNotContain("WS_VISIBLE", src);
+        Assert.DoesNotContain("WS_OVERLAPPED", src);
+        Assert.DoesNotContain("AllowSetForegroundWindow(", src);
         Assert.DoesNotContain("CloseViewNow(", src);
         Assert.DoesNotContain("DispatcherPriority.Loaded", src);
 
-        Assert.Contains("WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU", src);
-        Assert.Contains("ExtendedWindowStyle = WS_EX_TOOLWINDOW", src);
-        Assert.Contains("Native.ShowWindow(proxy.Hwnd, SW_SHOWNOACTIVATE);", src);
+        Assert.Contains("WS_POPUP | WS_CAPTION | WS_SYSMENU", src);
+        Assert.Contains("ExtendedWindowStyle = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE", src);
         Assert.Contains("IconicBitmaps.Enable(proxy.Hwnd);", src);
         Assert.Contains("SetWindowText(proxy.Hwnd, title);", src);
         Assert.Contains("WM_SETICON", src);
@@ -533,17 +619,27 @@ public class TaskbarTabsTests
         RestoreListedTests.InOrder(createProxy,
             "source = new HwndSource(parameters);",
             "IconicBitmaps.Enable(proxy.Hwnd);",
-            "Native.ShowWindow(proxy.Hwnd, SW_SHOWNOACTIVATE);",
             "catch (Exception ex)",
             "source.Dispose();");
 
+        var diag = SourceText.Body(src, "static string? DiagnosticMessageName(");
+        Assert.Contains("WM_ACTIVATE", diag);
+        Assert.Contains("WM_NCACTIVATE", diag);
+        Assert.Contains("WM_SYSCOMMAND", diag);
+        Assert.Contains("WM_MOUSEACTIVATE", diag);
+        Assert.Contains("WM_ACTIVATEAPP", diag);
+        Assert.Contains("WM_SHOWWINDOW", diag);
+        Assert.Contains("WM_CLOSE", diag);
+
         var wndProc = SourceText.Body(src, "IntPtr ProxyWndProc(");
+        Assert.Contains("DiagnosticMessageName(msg)", wndProc);
+        Assert.Contains("Native.GetForegroundWindow()", wndProc);
         Assert.Contains("WM_DWMSENDICONICTHUMBNAIL", wndProc);
         Assert.Contains("WM_DWMSENDICONICLIVEPREVIEWBITMAP", wndProc);
         Assert.Contains("TaskbarTabsRule.ShouldActivateOnMessage(msg, wParam)", wndProc);
-        Assert.Contains("Native.AllowSetForegroundWindow(Environment.ProcessId);", wndProc);
-        Assert.Contains("DispatcherPriority.Send", wndProc);
-        Assert.Contains("_views.Open(ws, \"taskbar tab\")", wndProc);
+        Assert.Contains("handled = TaskbarTabsRule.ShouldSwallowActivationMessage(msg);", wndProc);
+        Assert.Contains("_coordinator.RequestActivate(", wndProc);
+        Assert.Contains("_views.Open(p.Workspace, \"taskbar tab\")", wndProc);
         Assert.Contains("TaskbarTabsRule.ShouldMinimizeMainOnProxyClose(msg)", wndProc);
         Assert.Contains("_views.CloseView(_owner);", wndProc);
         Assert.Contains("WndProcFailures.Log(\"taskbar tab\", msg, ex);", wndProc);
@@ -563,7 +659,13 @@ public class TaskbarTabsTests
     public void ViewWindow_Thumbnail_and_NewWindows_wire_privacy_serialization_and_proxy_recognition()
     {
         var vw = SourceText.Read("ViewWindow.xaml.cs");
+        Assert.Contains("internal bool HasTaskbarTabs => _taskbarTabs?.HasTabs == true;", vw);
         Assert.Contains("internal bool OwnsTaskbarProxy(IntPtr hwnd) => _taskbarTabs?.OwnsProxy(hwnd) == true;", vw);
+        Assert.Contains("internal Workspace? TaskbarProxyView(IntPtr hwnd) => _taskbarTabs?.WorkspaceForProxy(hwnd);", vw);
+        Assert.Contains("internal void InvalidateTaskbarView(Workspace ws) => _taskbarTabs?.InvalidateView(ws);", vw);
+
+        var ownsFg = SourceText.Body(vw, "internal bool? OwnsForeground()");
+        Assert.Contains("OwnsTaskbarProxy(h)", ownsFg);
 
         var onSource = SourceText.Body(vw, "protected override void OnSourceInitialized(EventArgs e)");
         RestoreListedTests.InOrder(onSource,
@@ -572,13 +674,41 @@ public class TaskbarTabsTests
 
         var switchTo = SourceText.Body(vw, "public void SwitchTo(Workspace next, string? cause = null)");
         RestoreListedTests.InOrder(switchTo,
+            "CancelSettledPreview();",
             "_views.CaptureLeaving(old);",
             "CacheViewPreview(old);",
             "InvalidatePreviews();",
-            "_taskbarTabs?.SetActive(_ws);");
+            "_taskbarTabs?.SetActive(_ws);",
+            "ScheduleSettledPreview();");
 
         var unbind = SourceText.Body(vw, "public void Unbind()");
+        Assert.Contains("CancelSettledPreview();", unbind);
         Assert.Contains("_taskbarTabs?.SetActive(null);", unbind);
+
+        var vm = SourceText.Read("ViewManager.cs");
+        var winEvt = SourceText.Body(vm, "void HandleWinEvent(");
+        RestoreListedTests.InOrder(winEvt,
+            "case Native.EVENT_SYSTEM_FOREGROUND:",
+            "_main?.TaskbarProxyView(hwnd) is { } proxyWs",
+            "var seq = _main.TaskbarActivateGeneration;",
+            "_main?.TaskbarActivateGeneration == seq",
+            "_main.ActivateTaskbarProxy(hwnd, \"taskbar tab foreground\")");
+
+        var activateTab = SourceText.Body(vw, "void Activate(TabBase tab)");
+        RestoreListedTests.InOrder(activateTab,
+            "if (was != tab && _ws != null)",
+            "ForgetViewPreview(_ws.Id);",
+            "ScheduleSettledPreview();",
+            "InvalidatePreviews();");
+
+        var overview = SourceText.Read("ViewManager.Overview.cs");
+        Assert.Contains("LastSeen.Captured += OnLastSeenCaptured;", overview);
+        Assert.Contains("_main?.InvalidateTaskbarView(ws);", overview);
+
+        var lastSeenSrc = SourceText.Read("LastSeen.cs");
+        Assert.Contains("public static event Action<IntPtr>? Captured;", lastSeenSrc);
+        Assert.Contains("Captured?.Invoke(hwnd);", lastSeenSrc);
+        Assert.Contains("_throttle.RecordFailure(hwnd, Environment.TickCount64);", lastSeenSrc);
 
         var newWin = SourceText.Read("ViewManager.NewWindows.cs");
         var hostIn = SourceText.Body(newWin, "ViewWindow? HostIn(");
@@ -589,9 +719,12 @@ public class TaskbarTabsTests
         Assert.Contains("Settings.Current.HandsOffApps.Changed += OnHandsOffChanged;", init);
         Assert.Contains("Settings.Current.HandsOffApps.Changed -= OnHandsOffChanged;", init);
         Assert.Contains("NotifyCollectionChangedAction.Reset", init);
+        Assert.Contains("_settlePreviewTimer.Tick +=", init);
+        Assert.Contains("_settlePreviewTimer.Stop();", init);
 
         var hasComposed = SourceText.Body(thumb, "bool HasComposedContent()");
         Assert.Contains("shown.Any(s => _frames.ContainsKey(s.Tab))", hasComposed);
+        Assert.Contains("WindowTab or WebTab", hasComposed);
         Assert.DoesNotContain("_frames.Count > 0", hasComposed);
 
         var renderInactive = SourceText.Body(thumb, "BitmapSource RenderInactiveViewBitmap(");
@@ -604,10 +737,21 @@ public class TaskbarTabsTests
         var sendPreviews = SourceText.Body(thumb, "async Task SendPreviews()");
         Assert.Contains("_proxyThumbWanted", sendPreviews);
         Assert.Contains("_proxyPeekWanted", sendPreviews);
+        Assert.Contains("RenderInactiveViewBitmap(pt.Ws, pt.W, pt.H, allowUpscale: false)", sendPreviews);
+        Assert.Contains("_viewPreviews[pt.Ws.Id] = composed;", sendPreviews);
 
         var sendThumb = SourceText.Body(thumb, "internal void SendViewThumbnail(");
         Assert.Contains("if (!_previewBusy) _ = SendPreviews();", sendThumb);
         Assert.DoesNotContain("_viewPreviews[ws.Id]", sendThumb);
+
+        var sendPeek = SourceText.Body(thumb, "internal void SendViewLivePreview(");
+        Assert.Contains("TryRenderInactiveLivePreview(ws, maxW, maxH)", sendPeek);
+        Assert.DoesNotContain("RenderFallbackViewCard(", sendPeek);
+        Assert.DoesNotContain("allowUpscale: true", sendPeek);
+
+        var tryPeek = SourceText.Body(thumb, "BitmapSource? TryRenderInactiveLivePreview(");
+        Assert.Contains("allowUpscale: false", tryPeek);
+        Assert.DoesNotContain("RenderFallbackViewCard(", tryPeek);
 
         var lastSeen = SourceText.Body(thumb, "static BitmapSource? CachedLastSeenFor(");
         RestoreListedTests.InOrder(lastSeen,
@@ -616,5 +760,24 @@ public class TaskbarTabsTests
 
         var models = SourceText.Read("Models.cs");
         Assert.Contains("public bool PoppedOut { get => _poppedOut; set { if (_poppedOut == value) return; _poppedOut = value; OnChanged(); } }", models);
+    }
+
+    [Fact]
+    public void Coordinator_ActivateGeneration_increments_on_live_RequestActivate_only()
+    {
+        var backend = new FakeBackend();
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var coord = new TaskbarTabsCoordinator(backend, a);
+        coord.OnTaskbarButtonCreated([a, b], true, true);
+        Assert.Equal(0, coord.ActivateGeneration);
+
+        coord.RequestActivate(a, new IntPtr(0x9999), _ => { }); // stale/unknown hwnd
+        Assert.Equal(0, coord.ActivateGeneration);
+
+        var opened = new List<Guid>();
+        coord.RequestActivate(b, coord.Proxies[b], id => opened.Add(id));
+        Assert.Equal(1, coord.ActivateGeneration);
+        Assert.Equal([b], opened);
     }
 }

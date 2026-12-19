@@ -47,7 +47,12 @@ public partial class ViewWindow : Window, IViewHost
     public bool Shared { get; }
     public Workspace? View => _ws;
     internal bool IsTaskbarButtonReady => _taskbarButtonReady;
+    internal bool HasTaskbarTabs => _taskbarTabs?.HasTabs == true;
     internal bool OwnsTaskbarProxy(IntPtr hwnd) => _taskbarTabs?.OwnsProxy(hwnd) == true;
+    internal Workspace? TaskbarProxyView(IntPtr hwnd) => _taskbarTabs?.WorkspaceForProxy(hwnd);
+    internal long TaskbarActivateGeneration => _taskbarTabs?.ActivateGeneration ?? 0;
+    internal void ActivateTaskbarProxy(IntPtr hwnd, string cause) => _taskbarTabs?.RequestActivateProxy(hwnd, cause);
+    internal void InvalidateTaskbarView(Workspace ws) => _taskbarTabs?.InvalidateView(ws);
 
     public ViewWindow(ViewManager views, Workspace? ws, bool shared)
     {
@@ -151,6 +156,7 @@ public partial class ViewWindow : Window, IViewHost
             if (WindowState == WindowState.Minimized)
             {
                 // Minimizing makes Windows hide the windows we own; that is not an app closing to the tray.
+                CancelSettledPreview();
                 _views.ClearPendingCloses(this);
                 _views.EndShowAll(); // Windows hides the owned windows anyway: leave "Not focused" too
                 if (_ws != null) _ = Suspend(_ws);
@@ -159,6 +165,7 @@ public partial class ViewWindow : Window, IViewHost
             {
                 if (_compactEmpty && _pendingCompactCenter) EnterCompactEmpty();
                 if (!_inShowView) Resume();
+                ScheduleSettledPreview();
             }
             SavePlacement();
             _views.Save();
@@ -264,6 +271,7 @@ public partial class ViewWindow : Window, IViewHost
     public void SwitchTo(Workspace next, string? cause = null)
     {
         if (next == _ws) return;
+        CancelSettledPreview();
         _placedBySwitch = null;
         var old = _ws;
         if (_renaming) EndRename(true);
@@ -310,6 +318,7 @@ public partial class ViewWindow : Window, IViewHost
         CheckTopmost(); // the old view's always-on-top app is hidden now
         InvalidatePreviews();
         _taskbarTabs?.SetActive(_ws);
+        ScheduleSettledPreview();
     }
 
     /// What a tab list's clicks do: the three areas and each pane's strip (ViewWindow.PaneStrips.cs).
@@ -355,6 +364,7 @@ public partial class ViewWindow : Window, IViewHost
     /// A main window left without a view is hidden; the next Open switches it to one.
     public void Unbind()
     {
+        CancelSettledPreview();
         _placedBySwitch = null;
         if (_ws is not { } old) return;
         if (_renaming) EndRename(true);
@@ -437,6 +447,7 @@ public partial class ViewWindow : Window, IViewHost
             }
         }
         finally { _inShowView = false; }
+        ScheduleSettledPreview();
     }
 
     /// ✕ (popped-out view) or unbound main window while another Focus window is visible:
@@ -445,6 +456,7 @@ public partial class ViewWindow : Window, IViewHost
     public void HideView(string reason = "")
     {
         Store.Log($"view window ({(Shared ? "main" : "popped out")}) hide: {reason}");
+        CancelSettledPreview();
         _taskbarButtonReady = false;
         _placedBySwitch = null;
         _views.EndShowAll(); // Suspend hides this view's windows: leave "Not focused" for every view
@@ -1402,6 +1414,11 @@ public partial class ViewWindow : Window, IViewHost
         }
         SyncPaneStrips();
         UpdateEmpty();
+        if (was != tab && _ws != null)
+        {
+            ForgetViewPreview(_ws.Id);
+            ScheduleSettledPreview();
+        }
         InvalidatePreviews();
     }
 
@@ -2930,13 +2947,14 @@ public partial class ViewWindow : Window, IViewHost
     bool HoldsAdminWindows() => _views.Views.Where(v => _views.HostWindowOf(v) == this)
         .Any(v => v.Tabs.Any(t => t is WindowTab { Released: false, Saved.ViaHelper: true }));
 
-    /// The foreground window is this view window, one of its tabs' windows, or something they own. Null: that
-    /// can't be told (an unknown name). Each window is checked before it's asked for its owner (Decision 18).
-    bool? OwnsForeground()
+    /// The foreground window is this view window, one of its tabs' windows, one of its taskbar tab proxies,
+    /// or something they own. Null: that can't be told (an unknown name). Each window is checked before it's
+    /// asked for its owner (Decision 18).
+    internal bool? OwnsForeground()
     {
         var held = HeldPids();
         return OwnerChain.Owns(Native.GetForegroundWindow(),
-            h => h == _hwnd || _ws?.Tabs.Any(t => t is WindowTab w && w.Hwnd == h) == true,
+            h => h == _hwnd || OwnsTaskbarProxy(h) || _ws?.Tabs.Any(t => t is WindowTab w && w.Hwnd == h) == true,
             Native.Owner, h => HandsOff.Look(h, held.GetValueOrDefault(h)));
     }
 

@@ -82,3 +82,35 @@ public static partial class TaskMailRules
     public static bool ShouldJoinQuietly(bool quietInFront, bool targetStillShowing) =>
         quietInFront || !targetStillShowing;
 }
+
+/// Tracks task emails whose automatic open failed (e.g. Classic Outlook was closed or crashed on first launch),
+/// so a subsequent open-task on the already-linked view retries opening the email without ever reopening an
+/// email the user intentionally closed after a successful open.
+public sealed class TaskMailRetryTracker
+{
+    readonly HashSet<string> _failed = new(StringComparer.OrdinalIgnoreCase);
+
+    static string? Normalize(string? entryId) =>
+        string.IsNullOrWhiteSpace(entryId) ? null : entryId.Trim();
+
+    /// Records that opening entryId failed and should be retried on the next open-task for the linked view.
+    public void RecordFailure(string? entryId)
+    {
+        if (Normalize(entryId) is { } key) _failed.Add(key);
+    }
+
+    /// Clears any recorded failure for entryId (called on success or when an existing mail tab is found).
+    public void Clear(string? entryId)
+    {
+        if (Normalize(entryId) is { } key) _failed.Remove(key);
+    }
+
+    /// Whether entryId currently has a recorded failed open awaiting retry.
+    public bool IsPendingRetry(string? entryId) =>
+        Normalize(entryId) is { } key && _failed.Contains(key);
+
+    /// Whether an open-task re-launch on an already-linked view should retry opening entryId.
+    /// Only retries when a prior open actually failed AND no live or closed tab for entryId exists in any view.
+    public bool ShouldRetry(string? entryId, ExistingMailKind existingKind) =>
+        existingKind == ExistingMailKind.None && IsPendingRetry(entryId);
+}

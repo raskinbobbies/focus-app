@@ -35,7 +35,10 @@ public partial class ViewWindow
     // After an answer: hovering doesn't move the foreground, so typing in the app and then hovering would keep
     // the old picture. DWM re-asks only while a preview shows, so this costs nothing once the hover ends.
     readonly DispatcherTimer _reaskTimer = new() { Interval = TimeSpan.FromSeconds(2) };
-    const int CaptureTimeoutMs = 400, InvalidateEveryMs = 500, FreshFrameMs = 2000, RecaptureMs = 500;
+    // One-shot settle capture after a view becomes active in multi-view taskbar tab mode so its _frames and
+    // _viewPreviews are populated before the user switches away or hovers the taskbar.
+    readonly DispatcherTimer _settlePreviewTimer = new() { Interval = TimeSpan.FromMilliseconds(SettlePreviewDelayMs) };
+    const int CaptureTimeoutMs = 400, InvalidateEveryMs = 500, FreshFrameMs = 2000, RecaptureMs = 500, SettlePreviewDelayMs = 600, SettledPreviewMaxWidth = 960;
     bool _closed;
     // Pages with a capture still running: one at a time each, until it lands or WebCaptureCapMs passes.
     readonly Dictionary<WebTab, WebCapture> _webCapturing = [];
@@ -53,6 +56,7 @@ public partial class ViewWindow
         // changed false: a real change already bumped the epoch when it was asked for; a re-ask must not.
         _previewTimer.Tick += (_, _) => { _previewTimer.Stop(); InvalidatePreviews(changed: false); };
         _reaskTimer.Tick += (_, _) => { _reaskTimer.Stop(); InvalidatePreviews(changed: false); };
+        _settlePreviewTimer.Tick += (_, _) => { _settlePreviewTimer.Stop(); _ = CaptureSettledViewPreview(); };
         _views.ForegroundChanged += ForegroundLeft;
         // Light/Dark switched: the kept composites still wear the old colours.
         void Themed() { _viewPreviews.Clear(); InvalidatePreviews(); }
@@ -85,6 +89,7 @@ public partial class ViewWindow
             _closed = true;
             _previewTimer.Stop();
             _reaskTimer.Stop();
+            _settlePreviewTimer.Stop();
             _thumbComposed = _peekComposed = null;
             _proxyThumbWanted = null;
             _proxyPeekWanted = null;
@@ -212,30 +217,55 @@ public partial class ViewWindow
                 _proxyPeekWanted = null;
                 // Thumbnail and Peek asked one after the other: one capture serves both.
                 if (!Fresh(RecaptureMs)) await RefreshFrame();
-                if (_closed || _ws == null) return; // closing, or nothing to show: DWM keeps its own
-                if (thumb is { } size && CachedCompose(ref _thumbComposed, size.W, size.H) is { } t) IconicBitmaps.SetThumbnail(_hwnd, t);
-                if (peek && CachedCompose(ref _peekComposed, int.MaxValue, int.MaxValue) is { } p)
+                if (_closed) return;
+                if (_ws != null)
                 {
-                    UpdatePeekOffset();
-                    IconicBitmaps.SetLivePreview(_hwnd, p, _peekAt);
-                }
-                var reask = thumb != null;
-                if (proxyThumb is { } pt && _ws == pt.Ws && pt.IsAlive())
-                {
-                    var bmp = CachedCompose(ref _thumbComposed, pt.W, pt.H) ?? RenderFallbackViewCard(pt.Ws, pt.W, pt.H);
-                    if (bmp != null) IconicBitmaps.SetThumbnail(pt.Hwnd, bmp);
-                    reask = true;
-                }
-                if (proxyPeek is { } pp && _ws == pp.Ws && pp.IsAlive())
-                {
-                    var (maxW, maxH) = LivePreviewPixelSize();
-                    var bmp = CachedCompose(ref _peekComposed, maxW, maxH) ?? RenderFallbackViewCard(pp.Ws, maxW, maxH);
-                    if (bmp != null)
+                    if (thumb is { } size && CachedCompose(ref _thumbComposed, size.W, size.H) is { } t) IconicBitmaps.SetThumbnail(_hwnd, t);
+                    if (peek && CachedCompose(ref _peekComposed, int.MaxValue, int.MaxValue) is { } p)
                     {
                         UpdatePeekOffset();
-                        IconicBitmaps.SetLivePreview(pp.Hwnd, bmp, _peekAt);
-                        if (!pp.Ws.Parked && HasComposedContent() && !HasHandsOffTab(pp.Ws))
-                            _viewPreviews[pp.Ws.Id] = bmp;
+                        IconicBitmaps.SetLivePreview(_hwnd, p, _peekAt);
+                    }
+                }
+                var reask = thumb != null && _ws != null;
+                if (proxyThumb is { } pt && pt.IsAlive())
+                {
+                    if (_ws == pt.Ws)
+                    {
+                        var composed = CachedCompose(ref _thumbComposed, pt.W, pt.H);
+                        var bmp = composed ?? RenderFallbackViewCard(pt.Ws, pt.W, pt.H);
+                        if (bmp != null) IconicBitmaps.SetThumbnail(pt.Hwnd, bmp);
+                        if (composed != null && !pt.Ws.Parked && HasComposedContent() && !HasHandsOffTab(pt.Ws)
+                            && (!_viewPreviews.TryGetValue(pt.Ws.Id, out var existing) || existing.PixelWidth <= composed.PixelWidth))
+                        {
+                            _viewPreviews[pt.Ws.Id] = composed;
+                        }
+                        reask = true;
+                    }
+                    else
+                    {
+                        var bmp = RenderInactiveViewBitmap(pt.Ws, pt.W, pt.H, allowUpscale: false);
+                        if (bmp != null && pt.IsAlive()) IconicBitmaps.SetThumbnail(pt.Hwnd, bmp);
+                    }
+                }
+                if (proxyPeek is { } pp && pp.IsAlive())
+                {
+                    var (maxW, maxH) = LivePreviewPixelSize();
+                    if (_ws == pp.Ws)
+                    {
+                        var bmp = CachedCompose(ref _peekComposed, maxW, maxH);
+                        if (bmp != null)
+                        {
+                            UpdatePeekOffset();
+                            IconicBitmaps.SetLivePreview(pp.Hwnd, bmp, _peekAt);
+                            if (!pp.Ws.Parked && HasComposedContent() && !HasHandsOffTab(pp.Ws))
+                                _viewPreviews[pp.Ws.Id] = bmp;
+                        }
+                    }
+                    else if (TryRenderInactiveLivePreview(pp.Ws, maxW, maxH) is { } inactivePeek && pp.IsAlive())
+                    {
+                        UpdatePeekOffset();
+                        IconicBitmaps.SetLivePreview(pp.Hwnd, inactivePeek, _peekAt);
                     }
                 }
                 // One re-ask later, while the app can still change; minimised, nothing new can be captured.
@@ -513,12 +543,13 @@ public partial class ViewWindow
         _thumbComposed = _peekComposed = null;
     }
 
-    /// True when the active view has at least one captured frame for its own currently shown tabs
-    /// (or no WindowTabs that still need LastSeen). Never counts stale _frames from a previous view.
+    /// True when the active view has at least one captured frame for its own currently shown tabs,
+    /// or has no WindowTab/WebTab panes that need a capture (e.g. empty view or ClosedTab only).
+    /// Never counts stale _frames from a previous view and never returns true for an uncaptured WebTab-only view.
     bool HasComposedContent()
     {
         var shown = ShownTabs();
-        return shown.Any(s => _frames.ContainsKey(s.Tab)) || shown.All(s => s.Tab is not WindowTab);
+        return shown.Any(s => _frames.ContainsKey(s.Tab)) || shown.All(s => s.Tab is not (WindowTab or WebTab));
     }
 
     /// True when ws currently holds a non-released app window whose exe is on the Hands off list
@@ -536,6 +567,47 @@ public partial class ViewWindow
         return false;
     }
 
+    void CancelSettledPreview() => _settlePreviewTimer.Stop();
+
+    internal void ScheduleSettledPreview()
+    {
+        _settlePreviewTimer.Stop();
+        if (_closed || !HasTaskbarTabs || !((IViewHost)this).IsShown || _ws == null || _ws.Parked || HasHandsOffTab(_ws)) return;
+        _settlePreviewTimer.Start();
+    }
+
+    async Task CaptureSettledViewPreview()
+    {
+        if (_closed || _previewBusy || !HasTaskbarTabs || !((IViewHost)this).IsShown) return;
+        var ws = _ws;
+        if (ws == null || ws.Parked || HasHandsOffTab(ws)) return;
+        _previewBusy = true;
+        try
+        {
+            if (!Fresh(RecaptureMs)) await RefreshFrame();
+            if (_closed || _ws != ws || !((IViewHost)this).IsShown || ws.Parked || HasHandsOffTab(ws)) return;
+            if (!HasComposedContent()) return;
+            var (maxW, maxH) = SettledPreviewSize();
+            var bmp = Compose(maxW, maxH);
+            if (bmp == null) return;
+            _viewPreviews[ws.Id] = bmp;
+            _taskbarTabs?.InvalidateView(ws);
+        }
+        catch (Exception ex) { Store.Log($"taskbar settled preview failed: {ex.Message}"); }
+        finally
+        {
+            _previewBusy = false;
+            if (!_closed && (_thumbWanted != null || _peekWanted || _proxyThumbWanted != null || _proxyPeekWanted != null))
+                _ = SendPreviews();
+        }
+    }
+
+    (int W, int H) SettledPreviewSize()
+    {
+        var (w, h) = LivePreviewPixelSize();
+        return TaskbarTabsRule.FitSize(w, h, SettledPreviewMaxWidth, SettledPreviewMaxWidth, allowUpscale: false);
+    }
+
     /// Snapshots the outgoing view's composed preview before switching views so its taskbar preview card
     /// stays accurate without blocking on any window capture. Uses a medium/full preview (never DWM's small
     /// ~200x120 thumbnail) so Aero Peek never upscales a tiny image.
@@ -547,7 +619,8 @@ public partial class ViewWindow
         if (Content is not FrameworkElement root || root.ActualWidth < 1 || root.ActualHeight < 1) return;
         try
         {
-            var bmp = _peekComposed?.Image ?? Compose(480, 300);
+            var (maxW, maxH) = SettledPreviewSize();
+            var bmp = _peekComposed?.Image ?? Compose(maxW, maxH);
             if (bmp == null) return;
             _viewPreviews[ws.Id] = bmp;
             _taskbarTabs?.InvalidateView(ws);
@@ -574,6 +647,7 @@ public partial class ViewWindow
     }
 
     /// Answers DWM's WM_DWMSENDICONICLIVEPREVIEWBITMAP (Aero Peek) for a docked view's taskbar tab proxy.
+    /// For inactive views, only sends a real cached screenshot without upscaling and never sends a fallback card.
     internal void SendViewLivePreview(Workspace ws, IntPtr proxyHwnd, Func<bool> isAlive)
     {
         if (_closed || !isAlive()) return;
@@ -586,9 +660,11 @@ public partial class ViewWindow
         try
         {
             var (maxW, maxH) = LivePreviewPixelSize();
-            UpdatePeekOffset();
-            var bmp = RenderInactiveViewBitmap(ws, maxW, maxH, allowUpscale: true);
-            if (bmp != null && isAlive()) IconicBitmaps.SetLivePreview(proxyHwnd, bmp, _peekAt);
+            if (TryRenderInactiveLivePreview(ws, maxW, maxH) is { } bmp && isAlive())
+            {
+                UpdatePeekOffset();
+                IconicBitmaps.SetLivePreview(proxyHwnd, bmp, _peekAt);
+            }
         }
         catch (Exception ex) { Store.Log($"taskbar tab live preview failed: {ex.Message}"); }
     }
@@ -620,6 +696,26 @@ public partial class ViewWindow
                 return ScaleBitmap(lastSeen, maxW, maxH, allowUpscale);
         }
         return RenderFallbackViewCard(ws, maxW, maxH);
+    }
+
+    /// Live preview (Aero Peek) bitmap for an inactive docked view: only uses a real cached screenshot
+    /// (_viewPreviews or LastSeen behind the Hands off gate) without upscaling, and never sends a fallback card.
+    BitmapSource? TryRenderInactiveLivePreview(Workspace ws, int maxW, int maxH)
+    {
+        if (ws.Parked) return null;
+        BitmapSource? cached = null;
+        if (_viewPreviews.TryGetValue(ws.Id, out var c))
+        {
+            if (HasHandsOffTab(ws))
+                _viewPreviews.Remove(ws.Id);
+            else
+                cached = c;
+        }
+        var lastSeen = CachedLastSeenFor(ws);
+        var best = cached != null && (lastSeen == null || cached.PixelWidth >= lastSeen.PixelWidth)
+            ? cached
+            : lastSeen ?? cached;
+        return best != null ? ScaleBitmap(best, maxW, maxH, allowUpscale: false) : null;
     }
 
     /// Looks up a LastSeen snapshot for ws's active or shown app window, strictly behind OverviewRules.Preview

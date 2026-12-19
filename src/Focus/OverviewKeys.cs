@@ -21,9 +21,10 @@ public static class OverviewKeys
     /// The tooltip of the overview buttons: Alt+Q is named only while the shortcut is on (it isn't a key otherwise).
     public static string Tip(bool shortcutOn) => shortcutOn ? "Overview of all views (Alt+Q)" : "Overview of all views";
 
-    /// The 60-second last-seen refresh runs only while the overview shortcut is on and the overview has been opened in
-    /// this run (owner, 2026-12-03): someone who never opens it gets no background pictures, only one as it opens.
-    public static bool BackgroundCaptures(bool settingOn, bool openedThisRun) => settingOn && openedThisRun;
+    /// The 60-second last-seen refresh runs while the overview shortcut is on and the overview has been opened in
+    /// this run, or while multi-view taskbar tabs are active (so inactive view preview cards show real screenshots).
+    public static bool BackgroundCaptures(bool settingOn, bool openedThisRun, bool hasTaskbarTabs = false) =>
+        (settingOn && openedThisRun) || hasTaskbarTabs;
 
     /// Alt+Q wanted or not, against whether it is registered or waiting on a retry: what to do. Giving it up always
     /// drops a pending retry too, so the retry can't take it back while a Hands off app is in front.

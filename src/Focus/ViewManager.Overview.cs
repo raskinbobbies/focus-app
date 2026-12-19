@@ -28,9 +28,24 @@ public sealed partial class ViewManager
                 { ws.Tabs.CollectionChanged -= TabsForLastSeen; ForgetSoon(ws.Tabs.OfType<WindowTab>().Select(t => t.Hwnd).ToList()); }
         };
         Settings.ReadLateMerged += () => Application.Current?.Dispatcher.BeginInvoke(ApplyOverviewSetting);
-        Application.Current.Exit += (_, _) => _lastSeenTimer.Stop();
+        LastSeen.Captured += OnLastSeenCaptured;
+        Application.Current.Exit += (_, _) =>
+        {
+            _lastSeenTimer.Stop();
+            LastSeen.Captured -= OnLastSeenCaptured;
+        };
         ApplyOverviewSetting();
     }
+
+    void OnLastSeenCaptured(IntPtr hwnd)
+    {
+        if (Quitting) return;
+        if (FindWindowTab(hwnd) is { Ws: { } ws })
+            _main?.InvalidateTaskbarView(ws);
+    }
+
+    /// Re-evaluates whether the background LastSeen refresh timer should run (e.g. when taskbar tabs activate/deactivate).
+    internal void SyncLastSeenTimer() => ApplyOverviewSetting();
 
     /// Settings → Overview shortcut (Alt+Q): false if it couldn't be saved (it still applies until Focus quits).
     public bool SetOverviewShortcut(bool on)
@@ -44,7 +59,7 @@ public sealed partial class ViewManager
     {
         var on = Settings.Current.OverviewShortcut;
         _hotkeys?.SetOverviewOn(on);
-        _lastSeenTimer.IsEnabled = OverviewKeys.BackgroundCaptures(on, _overviewOpened) && !Quitting;
+        _lastSeenTimer.IsEnabled = OverviewKeys.BackgroundCaptures(on, _overviewOpened, _main?.HasTaskbarTabs == true) && !Quitting;
     }
 
     /// A tab left its view: its picture goes, unless it only moved to another view (looked at once the move is done).
@@ -59,10 +74,10 @@ public sealed partial class ViewManager
         foreach (var h in hwnds) if (FindWindowTab(h) == null) LastSeen.Forget(h);
     });
 
-    /// The throttled refresh (LastSeen.Refresh decides per tab). Only while the overview shortcut is on.
+    /// The throttled refresh (LastSeen.Refresh decides per tab). Runs while overview background captures or multi-view taskbar tabs are active.
     void RefreshLastSeen()
     {
-        if (!OverviewKeys.BackgroundCaptures(Settings.Current.OverviewShortcut, _overviewOpened) || Quitting) { _lastSeenTimer.Stop(); return; }
+        if (!OverviewKeys.BackgroundCaptures(Settings.Current.OverviewShortcut, _overviewOpened, _main?.HasTaskbarTabs == true) || Quitting) { _lastSeenTimer.Stop(); return; }
         if (OverviewWindow.Current != null) return;
         var fg = Native.GetForegroundWindow();
         var front = FindWindowTab(fg)?.Ws;

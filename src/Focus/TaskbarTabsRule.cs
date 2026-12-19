@@ -12,12 +12,11 @@ public sealed record TaskbarTabsSyncPlan(
 public static class TaskbarTabsRule
 {
     public const int WM_ACTIVATE = 0x0006;
-    public const int WM_SETFOCUS = 0x0007;
     public const int WA_INACTIVE = 0;
     public const int WM_CLOSE = 0x0010;
+    public const int WM_NCACTIVATE = 0x0086;
     public const int WM_SYSCOMMAND = 0x0112;
     public const int SC_RESTORE = 0xF120;
-    public const int SC_MAXIMIZE = 0xF030;
 
     /// Bounded exponential backoff delays (ms) for ITaskbarList3 sync retries (max 5 attempts).
     public static readonly int[] RetryBackoffMs = [250, 500, 1000, 2000, 5000];
@@ -109,11 +108,16 @@ public static class TaskbarTabsRule
         return msg switch
         {
             WM_ACTIVATE => (w & 0xFFFF) != WA_INACTIVE,
-            WM_SETFOCUS => true,
-            WM_SYSCOMMAND => (w & 0xFFF0) is SC_RESTORE or SC_MAXIMIZE,
+            WM_NCACTIVATE => w != 0,
+            WM_SYSCOMMAND => (w & 0xFFF0) == SC_RESTORE,
             _ => false,
         };
     }
+
+    /// True when an activation message should be marked handled (swallowed) instead of passed to DefWindowProc.
+    /// WM_ACTIVATE and WM_NCACTIVATE must reach DefWindowProc so Windows completes its activation handshake;
+    /// only WM_SYSCOMMAND (SC_RESTORE) is swallowed.
+    public static bool ShouldSwallowActivationMessage(int msg) => msg == WM_SYSCOMMAND;
 
     /// Fits (srcW, srcH) inside (maxW, maxH) preserving aspect ratio, always returning at least 1x1 and at most maxW x maxH.
     public static (int Width, int Height) FitSize(int srcW, int srcH, int maxW, int maxH, bool allowUpscale = false)
@@ -191,6 +195,10 @@ public sealed class TaskbarTabsCoordinator : IDisposable
     readonly List<Guid> _order = [];
     Guid[] _lastDesiredIds = [];
     Guid? _activeViewId;
+    Guid? _pendingActivateId;
+    IntPtr _pendingActivateHwnd;
+    bool _activating;
+    long _activateSeq;
     int _retryAttempts;
     bool _retryPending;
     bool _recovering;
@@ -204,6 +212,7 @@ public sealed class TaskbarTabsCoordinator : IDisposable
 
     public bool HasTabs => _proxies.Count > 0;
     public Guid? ActiveViewId => _activeViewId;
+    public long ActivateGeneration => _activateSeq;
     public int RetryAttempts => _retryAttempts;
     public bool RetryPending => _retryPending;
     public IReadOnlyList<Guid> OrderedIds => _order;
@@ -216,6 +225,36 @@ public sealed class TaskbarTabsCoordinator : IDisposable
 
     public bool IsProxyAlive(Guid id, IntPtr hwnd) =>
         !_disposed && _proxies.TryGetValue(id, out var current) && current == hwnd;
+
+    /// Synchronously activates the clicked view while preserving Windows' foreground-activation grant.
+    /// If another proxy activation arrives re-entrantly while open is running, latest-request-wins:
+    /// _pendingActivateId is overwritten with the newest live proxy and processed right after open returns.
+    public void RequestActivate(Guid viewId, IntPtr proxyHwnd, Action<Guid> open)
+    {
+        if (_disposed || !IsProxyAlive(viewId, proxyHwnd)) return;
+        _activateSeq++;
+        _pendingActivateId = viewId;
+        _pendingActivateHwnd = proxyHwnd;
+        if (_activating) return;
+        _activating = true;
+        try
+        {
+            while (_pendingActivateId is { } targetId)
+            {
+                var targetHwnd = _pendingActivateHwnd;
+                _pendingActivateId = null;
+                _pendingActivateHwnd = IntPtr.Zero;
+                if (!_disposed && IsProxyAlive(targetId, targetHwnd))
+                    open(targetId);
+            }
+        }
+        finally
+        {
+            _activating = false;
+            _pendingActivateId = null;
+            _pendingActivateHwnd = IntPtr.Zero;
+        }
+    }
 
     public void SetActive(Guid? activeId)
     {
