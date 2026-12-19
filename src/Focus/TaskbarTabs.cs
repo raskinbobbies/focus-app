@@ -43,11 +43,11 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
 
     static readonly Guid ClsidTaskbarList = new("56FDF344-FD6D-11d0-958A-006097C9A090");
 
-    const int WS_POPUP = unchecked((int)0x80000000);
+    const int WS_OVERLAPPED = 0x00000000;
     const int WS_CAPTION = 0x00C00000;
     const int WS_SYSMENU = 0x00080000;
     const int WS_EX_TOOLWINDOW = 0x00000080;
-    const int WS_EX_NOACTIVATE = 0x08000000;
+    const int SW_SHOWNOACTIVATE = 4;
 
     const uint WM_GETICON = 0x007F;
     const uint WM_SETICON = 0x0080;
@@ -266,6 +266,7 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
             if (TaskbarTabsRule.ShouldActivateOnMessage(msg, wParam))
             {
                 handled = true;
+                Native.AllowSetForegroundWindow(Environment.ProcessId);
                 if (_pendingOpen != ws)
                 {
                     _pendingOpen = ws;
@@ -348,10 +349,13 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
         try
         {
             var title = TaskbarTabsRule.TabTitle(ws);
+            // Off-screen 1x1 WS_EX_TOOLWINDOW proxy (excluded from Alt+Tab and top-level taskbar buttons),
+            // shown via SW_SHOWNOACTIVATE (WS_VISIBLE, without WS_EX_NOACTIVATE) so Windows DWM delivers
+            // iconic thumbnails/Peek and Explorer's thumbnail click can activate it to fire WM_ACTIVATE.
             var parameters = new HwndSourceParameters(title)
             {
-                WindowStyle = WS_POPUP | WS_CAPTION | WS_SYSMENU,
-                ExtendedWindowStyle = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                WindowStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+                ExtendedWindowStyle = WS_EX_TOOLWINDOW,
                 PositionX = -32000,
                 PositionY = -32000,
                 Width = 1,
@@ -372,6 +376,7 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
             IconicBitmaps.Enable(proxy.Hwnd);
             SetWindowText(proxy.Hwnd, title);
             CopyMainIcon(proxy.Hwnd);
+            Native.ShowWindow(proxy.Hwnd, SW_SHOWNOACTIVATE);
             _proxyObjects[viewId] = proxy;
             return proxy.Hwnd;
         }

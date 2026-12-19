@@ -12,10 +12,12 @@ public sealed record TaskbarTabsSyncPlan(
 public static class TaskbarTabsRule
 {
     public const int WM_ACTIVATE = 0x0006;
+    public const int WM_SETFOCUS = 0x0007;
     public const int WA_INACTIVE = 0;
     public const int WM_CLOSE = 0x0010;
     public const int WM_SYSCOMMAND = 0x0112;
     public const int SC_RESTORE = 0xF120;
+    public const int SC_MAXIMIZE = 0xF030;
 
     /// Bounded exponential backoff delays (ms) for ITaskbarList3 sync retries (max 5 attempts).
     public static readonly int[] RetryBackoffMs = [250, 500, 1000, 2000, 5000];
@@ -107,7 +109,8 @@ public static class TaskbarTabsRule
         return msg switch
         {
             WM_ACTIVATE => (w & 0xFFFF) != WA_INACTIVE,
-            WM_SYSCOMMAND => (w & 0xFFF0) == SC_RESTORE,
+            WM_SETFOCUS => true,
+            WM_SYSCOMMAND => (w & 0xFFF0) is SC_RESTORE or SC_MAXIMIZE,
             _ => false,
         };
     }

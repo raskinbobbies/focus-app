@@ -512,18 +512,19 @@ public class TaskbarTabsTests
     }
 
     [Fact]
-    public void TaskbarTabs_uses_hidden_proxies_minimizes_on_proxy_WM_CLOSE_and_never_deletes_views()
+    public void TaskbarTabs_uses_offscreen_noactivate_show_proxies_minimizes_on_proxy_WM_CLOSE_and_never_deletes_views()
     {
         var src = SourceText.Read("TaskbarTabs.cs");
 
         Assert.DoesNotContain(".Show()", src);
-        Assert.DoesNotContain("ShowWindow(", src);
-        Assert.DoesNotContain("WS_VISIBLE", src);
+        Assert.DoesNotContain("SW_SHOW)", src);
+        Assert.DoesNotContain("WS_EX_NOACTIVATE", src);
         Assert.DoesNotContain("CloseViewNow(", src);
         Assert.DoesNotContain("DispatcherPriority.Loaded", src);
 
-        Assert.Contains("WS_POPUP | WS_CAPTION", src);
-        Assert.Contains("WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE", src);
+        Assert.Contains("WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU", src);
+        Assert.Contains("ExtendedWindowStyle = WS_EX_TOOLWINDOW", src);
+        Assert.Contains("Native.ShowWindow(proxy.Hwnd, SW_SHOWNOACTIVATE);", src);
         Assert.Contains("IconicBitmaps.Enable(proxy.Hwnd);", src);
         Assert.Contains("SetWindowText(proxy.Hwnd, title);", src);
         Assert.Contains("WM_SETICON", src);
@@ -531,6 +532,8 @@ public class TaskbarTabsTests
         var createProxy = SourceText.Body(src, "IntPtr ITaskbarTabsBackend.CreateProxy(");
         RestoreListedTests.InOrder(createProxy,
             "source = new HwndSource(parameters);",
+            "IconicBitmaps.Enable(proxy.Hwnd);",
+            "Native.ShowWindow(proxy.Hwnd, SW_SHOWNOACTIVATE);",
             "catch (Exception ex)",
             "source.Dispose();");
 
@@ -538,6 +541,7 @@ public class TaskbarTabsTests
         Assert.Contains("WM_DWMSENDICONICTHUMBNAIL", wndProc);
         Assert.Contains("WM_DWMSENDICONICLIVEPREVIEWBITMAP", wndProc);
         Assert.Contains("TaskbarTabsRule.ShouldActivateOnMessage(msg, wParam)", wndProc);
+        Assert.Contains("Native.AllowSetForegroundWindow(Environment.ProcessId);", wndProc);
         Assert.Contains("DispatcherPriority.Send", wndProc);
         Assert.Contains("_views.Open(ws, \"taskbar tab\")", wndProc);
         Assert.Contains("TaskbarTabsRule.ShouldMinimizeMainOnProxyClose(msg)", wndProc);

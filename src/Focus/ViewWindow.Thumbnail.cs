@@ -229,7 +229,7 @@ public partial class ViewWindow
                 if (proxyPeek is { } pp && _ws == pp.Ws && pp.IsAlive())
                 {
                     var (maxW, maxH) = LivePreviewPixelSize();
-                    var bmp = CachedCompose(ref _peekComposed, int.MaxValue, int.MaxValue) ?? RenderFallbackViewCard(pp.Ws, maxW, maxH);
+                    var bmp = CachedCompose(ref _peekComposed, maxW, maxH) ?? RenderFallbackViewCard(pp.Ws, maxW, maxH);
                     if (bmp != null)
                     {
                         UpdatePeekOffset();
@@ -595,11 +595,11 @@ public partial class ViewWindow
 
     (int W, int H) LivePreviewPixelSize()
     {
+        if (Native.GetClientRect(_hwnd, out var cr) && cr.Width >= 1 && cr.Height >= 1)
+            return (cr.Width, cr.Height);
         var px = VisualTreeHelper.GetDpi(this).DpiScaleX;
         if (Content is FrameworkElement root && root.ActualWidth >= 1 && root.ActualHeight >= 1)
             return (Math.Max(1, (int)Math.Floor(root.ActualWidth * px)), Math.Max(1, (int)Math.Floor(root.ActualHeight * px)));
-        if (Native.GetClientRect(_hwnd, out var cr) && cr.Width >= 1 && cr.Height >= 1)
-            return (cr.Width, cr.Height);
         return (480, 300);
     }
 
