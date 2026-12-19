@@ -508,7 +508,7 @@ public class TaskbarTabsTests
     [InlineData(TaskbarTabsRule.WM_ACTIVATE, 0x0001_0001, true)]
     [InlineData(TaskbarTabsRule.WM_ACTIVATE, 0, false)]
     [InlineData(TaskbarTabsRule.WM_ACTIVATE, 0x0001_0000, false)]
-    [InlineData(TaskbarTabsRule.WM_NCACTIVATE, 1, true)]
+    [InlineData(TaskbarTabsRule.WM_NCACTIVATE, 1, false)]
     [InlineData(TaskbarTabsRule.WM_NCACTIVATE, 0, false)]
     [InlineData(0x0007, 0, false)] // WM_SETFOCUS must not activate
     [InlineData(TaskbarTabsRule.WM_SYSCOMMAND, 0xF120, true)]
@@ -517,7 +517,7 @@ public class TaskbarTabsTests
     [InlineData(TaskbarTabsRule.WM_SYSCOMMAND, 0xF020, false)]
     [InlineData(TaskbarTabsRule.WM_SYSCOMMAND, 0xF060, false)]
     [InlineData(TaskbarTabsRule.WM_CLOSE, 0, false)]
-    public void ShouldActivateOnMessage_matches_active_wm_activate_ncactivate_and_sc_restore_only(
+    public void ShouldActivateOnMessage_matches_active_wm_activate_and_sc_restore_only(
         int msg, long wParam, bool expected) =>
         Assert.Equal(expected, TaskbarTabsRule.ShouldActivateOnMessage(msg, new IntPtr(wParam)));
 
@@ -610,7 +610,8 @@ public class TaskbarTabsTests
         Assert.DoesNotContain("DispatcherPriority.Loaded", src);
 
         Assert.Contains("WS_POPUP | WS_CAPTION | WS_SYSMENU", src);
-        Assert.Contains("ExtendedWindowStyle = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE", src);
+        Assert.Contains("ExtendedWindowStyle = WS_EX_TOOLWINDOW,", src);
+        Assert.DoesNotContain("ExtendedWindowStyle = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE", src);
         Assert.Contains("IconicBitmaps.Enable(proxy.Hwnd);", src);
         Assert.Contains("SetWindowText(proxy.Hwnd, title);", src);
         Assert.Contains("WM_SETICON", src);
@@ -638,8 +639,9 @@ public class TaskbarTabsTests
         Assert.Contains("WM_DWMSENDICONICLIVEPREVIEWBITMAP", wndProc);
         Assert.Contains("TaskbarTabsRule.ShouldActivateOnMessage(msg, wParam)", wndProc);
         Assert.Contains("handled = TaskbarTabsRule.ShouldSwallowActivationMessage(msg);", wndProc);
-        Assert.Contains("_coordinator.RequestActivate(", wndProc);
-        Assert.Contains("_views.Open(p.Workspace, \"taskbar tab\")", wndProc);
+        Assert.Contains("QueueProxyActivation(ws.Id, hwnd, \"taskbar tab\")", wndProc);
+        Assert.Contains("ScheduleForegroundHandoff(", SourceText.Body(src, "void QueueProxyActivation("));
+        Assert.Contains("ReclaimForegroundFromProxy();", SourceText.Body(src, "void ScheduleForegroundHandoff("));
         Assert.Contains("TaskbarTabsRule.ShouldMinimizeMainOnProxyClose(msg)", wndProc);
         Assert.Contains("_views.CloseView(_owner);", wndProc);
         Assert.Contains("WndProcFailures.Log(\"taskbar tab\", msg, ex);", wndProc);
@@ -690,9 +692,13 @@ public class TaskbarTabsTests
         RestoreListedTests.InOrder(winEvt,
             "case Native.EVENT_SYSTEM_FOREGROUND:",
             "_main?.TaskbarProxyView(hwnd) is { } proxyWs",
-            "var seq = _main.TaskbarActivateGeneration;",
-            "_main?.TaskbarActivateGeneration == seq",
+            "if (Native.GetForegroundWindow() != hwnd) return;",
+            "_main.ReclaimForegroundFromProxy();",
             "_main.ActivateTaskbarProxy(hwnd, \"taskbar tab foreground\")");
+        Assert.DoesNotContain("_main.View != proxyWs || !((IViewHost)_main).IsShown", winEvt);
+
+        var prepare = SourceText.Body(vw, "internal void PrepareForSwitch()");
+        Assert.Contains("OwnsTaskbarProxy(Native.GetForegroundWindow())", prepare);
 
         var activateTab = SourceText.Body(vw, "void Activate(TabBase tab)");
         RestoreListedTests.InOrder(activateTab,

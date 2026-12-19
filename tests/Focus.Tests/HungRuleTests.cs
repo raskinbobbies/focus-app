@@ -101,8 +101,19 @@ public class HungRuleTests
         Assert.Contains("if (w.HidePosted = Posting(w)) Native.ShowWindowAsync(h, Native.SW_HIDE); else Native.ShowWindow(h, Native.SW_HIDE);", run);
         Assert.Contains("w.RaisedOverPendingHide = false;", run); // a new posted hide may be raised over once
         Assert.DoesNotContain("IsHungAppWindow", ops[..ops.IndexOf("HideRule.Run(", StringComparison.Ordinal)]);
-        // Any show clears the posted hide.
-        Assert.Contains("if ((flags & Native.SWP_SHOWWINDOW) != 0) w.HidePosted = false;", ops);
+        // Any successful show clears the posted hide (failed ShowWindowAsync preserves HidePosted).
+        Assert.Contains("if ((flags & Native.SWP_SHOWWINDOW) != 0 && showQueued) w.HidePosted = false;", ops);
+
+        // Showing a hidden (or HidePosted) window moves/sizes first without SWP_SHOWWINDOW, then calls
+        // ShowWindow(SW_SHOWNA) / ShowWindowAsync(SW_SHOWNA) so Win32 sends WM_SHOWWINDOW(TRUE) symmetrically
+        // with ShowWindow(SW_HIDE) (preserving Excel 365's NetUI Ribbon across tab switches).
+        var place = SourceText.Body(ops, "public static bool Place(");
+        RestoreListedTests.InOrder(place,
+            "HungRule.NeedsShow(Native.IsWindowVisible(h), w.HidePosted)",
+            "flags & ~Native.SWP_SHOWWINDOW",
+            "Native.SetWindowPos(",
+            "Native.ShowWindowAsync(h, Native.SW_SHOWNA)",
+            "Native.ShowWindow(h, Native.SW_SHOWNA)");
     }
 
     [Fact]

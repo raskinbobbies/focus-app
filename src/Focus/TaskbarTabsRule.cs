@@ -102,20 +102,21 @@ public static class TaskbarTabsRule
     }
 
     /// True when a proxy tab window received an activation or restore message from clicking its taskbar card.
+    /// Triggers on WM_ACTIVATE (not WM_NCACTIVATE, which fires mid-handshake before WM_ACTIVATE and caused
+    /// nested SetForegroundWindow/COM re-entrancy) and WM_SYSCOMMAND(SC_RESTORE).
     public static bool ShouldActivateOnMessage(int msg, IntPtr wParam)
     {
         var w = wParam.ToInt64();
         return msg switch
         {
             WM_ACTIVATE => (w & 0xFFFF) != WA_INACTIVE,
-            WM_NCACTIVATE => w != 0,
             WM_SYSCOMMAND => (w & 0xFFF0) == SC_RESTORE,
             _ => false,
         };
     }
 
     /// True when an activation message should be marked handled (swallowed) instead of passed to DefWindowProc.
-    /// WM_ACTIVATE and WM_NCACTIVATE must reach DefWindowProc so Windows completes its activation handshake;
+    /// WM_ACTIVATE must reach DefWindowProc so Windows completes its activation handshake;
     /// only WM_SYSCOMMAND (SC_RESTORE) is swallowed.
     public static bool ShouldSwallowActivationMessage(int msg) => msg == WM_SYSCOMMAND;
 

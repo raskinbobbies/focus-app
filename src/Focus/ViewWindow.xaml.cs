@@ -166,6 +166,7 @@ public partial class ViewWindow : Window, IViewHost
             {
                 if (_compactEmpty && _pendingCompactCenter) EnterCompactEmpty();
                 if (!_inShowView) Resume();
+                _taskbarTabs?.ReapplyActive();
                 ScheduleSettledPreview();
             }
             SavePlacement();
@@ -259,9 +260,20 @@ public partial class ViewWindow : Window, IViewHost
 
     /// Ensure this host owns the foreground before SwitchTo selects and foregrounds the next view's tab,
     /// without stealing focus when this host or one of its attached windows is already foreground.
+    /// Always activates when foreground is one of our hidden taskbar proxies so _main comes to front.
     internal void PrepareForSwitch()
     {
-        if (OwnsForeground() != true) Activate();
+        if (OwnsForeground() != true || OwnsTaskbarProxy(Native.GetForegroundWindow())) Activate();
+    }
+
+    /// Hands keyboard focus off a hidden taskbar proxy onto this view window and its active app tab.
+    internal void ReclaimForegroundFromProxy()
+    {
+        if (!IsVisible || WindowState == WindowState.Minimized) return;
+        Activate();
+        if (_active is WindowTab { Released: false } win && !win.PoppedOut
+            && !win.Saved.ViaHelper && !HandsOff.Pid(win.Saved.Pid) && Native.IsWindow(win.Hwnd))
+            Native.SetForegroundWindow(win.Hwnd);
     }
 
     /// Show another view here (the main window only, or the first bind): the new view's last active tab

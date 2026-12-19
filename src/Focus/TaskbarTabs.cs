@@ -122,20 +122,80 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
         _coordinator.SetActive(ws?.Id);
     }
 
+    /// Re-applies the active taskbar tab highlight (e.g. after restoring from Minimized).
+    public void ReapplyActive()
+    {
+        if (_disposed || _coordinator.ActiveViewId is not { } id) return;
+        if (_coordinator.TryGetProxy(id, out var hwnd))
+            ((ITaskbarTabsBackend)this).SetTabActive(hwnd);
+    }
+
     /// Monotonic counter incremented on every proxy activation request, so deferred backup
     /// events (EVENT_SYSTEM_FOREGROUND) can reject stale callbacks superseded by a newer click.
     public long ActivateGeneration => _coordinator.ActivateGeneration;
 
+    (Guid ViewId, IntPtr ProxyHwnd, string Cause)? _queuedActivation;
+    bool _activationDispatched;
+
+    /// Coalesces activation requests (latest-request-wins) and runs Open() after WndProc unwinds so
+    /// Win32 completes its activation handshake before Focus switches views or calls COM SetTabActive.
+    void QueueProxyActivation(Guid viewId, IntPtr proxyHwnd, string cause)
+    {
+        if (_disposed || !_coordinator.IsProxyAlive(viewId, proxyHwnd)) return;
+        _queuedActivation = (viewId, proxyHwnd, cause);
+        if (_activationDispatched) return;
+        _activationDispatched = true;
+        _owner.Dispatcher.BeginInvoke(DispatcherPriority.Send, () =>
+        {
+            _activationDispatched = false;
+            try
+            {
+                if (_disposed || _queuedActivation is not { } req) return;
+                _queuedActivation = null;
+                _coordinator.RequestActivate(req.ViewId, req.ProxyHwnd, id =>
+                {
+                    if (!_disposed && _proxyObjects.TryGetValue(id, out var p) && _views.Views.Contains(p.Workspace))
+                    {
+                        var gen = _coordinator.ActivateGeneration;
+                        _views.Open(p.Workspace, req.Cause);
+                        ScheduleForegroundHandoff(req.ProxyHwnd, gen);
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                Store.Log($"taskbar tab activation failed: {ex.GetType().Name}: {ex.Message}");
+            }
+        });
+    }
+
+    void ScheduleForegroundHandoff(IntPtr proxyHwnd, long gen)
+    {
+        _owner.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            try
+            {
+                if (_disposed || _coordinator.ActivateGeneration != gen) return;
+                var fg = Native.GetForegroundWindow();
+                if (fg == proxyHwnd && OwnsProxy(fg))
+                {
+                    Store.Log($"taskbar tab: proxy 0x{fg.ToInt64():X} held foreground after switch, handing off");
+                    _owner.ReclaimForegroundFromProxy();
+                }
+            }
+            catch (Exception ex)
+            {
+                Store.Log($"taskbar tab foreground handoff failed: {ex.GetType().Name}: {ex.Message}");
+            }
+        });
+    }
+
     /// Routes a backup activation (e.g. EVENT_SYSTEM_FOREGROUND on a proxy HWND) through the same
-    /// latest-request-wins coordinator as WM_ACTIVATE / WM_NCACTIVATE.
+    /// latest-request-wins coordinator as WM_ACTIVATE.
     public void RequestActivateProxy(IntPtr proxyHwnd, string cause)
     {
         if (_disposed || WorkspaceForProxy(proxyHwnd) is not { } ws) return;
-        _coordinator.RequestActivate(ws.Id, proxyHwnd, id =>
-        {
-            if (!_disposed && _proxyObjects.TryGetValue(id, out var p) && _views.Views.Contains(p.Workspace))
-                _views.Open(p.Workspace, cause);
-        });
+        QueueProxyActivation(ws.Id, proxyHwnd, cause);
     }
 
     /// Invalidates the active view's taskbar tab preview when tabbed mode is active.
@@ -323,14 +383,11 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
             }
             if (TaskbarTabsRule.ShouldActivateOnMessage(msg, wParam))
             {
-                // Do NOT swallow WM_ACTIVATE / WM_NCACTIVATE so DefWindowProc completes the Windows activation handshake;
-                // only swallow WM_SYSCOMMAND (SC_RESTORE).
+                // Do NOT swallow WM_ACTIVATE so DefWindowProc completes the Windows activation handshake;
+                // only swallow WM_SYSCOMMAND (SC_RESTORE). Defer Open() via QueueProxyActivation so
+                // SetForegroundWindow / COM SetTabActive never re-enter WndProc mid-activation.
                 handled = TaskbarTabsRule.ShouldSwallowActivationMessage(msg);
-                _coordinator.RequestActivate(ws.Id, hwnd, id =>
-                {
-                    if (!_disposed && _proxyObjects.TryGetValue(id, out var p) && _views.Views.Contains(p.Workspace))
-                        _views.Open(p.Workspace, "taskbar tab");
-                });
+                QueueProxyActivation(ws.Id, hwnd, "taskbar tab");
                 return IntPtr.Zero;
             }
             if (TaskbarTabsRule.ShouldMinimizeMainOnProxyClose(msg))
@@ -403,12 +460,13 @@ sealed class TaskbarTabs : ITaskbarTabsBackend, IDisposable
         try
         {
             var title = TaskbarTabsRule.TabTitle(ws);
-            // Hidden off-screen WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE proxy (never shown with ShowWindow/WS_VISIBLE),
-            // excluded from Alt+Tab and top-level taskbar buttons while receiving DWM iconic preview & tab messages.
+            // Hidden off-screen WS_EX_TOOLWINDOW proxy (never shown with ShowWindow/WS_VISIBLE),
+            // excluded from Alt+Tab and top-level taskbar buttons while allowing Windows 11 Explorer
+            // to activate the clicked tab card reliably (no WS_EX_NOACTIVATE).
             var parameters = new HwndSourceParameters(title)
             {
                 WindowStyle = WS_POPUP | WS_CAPTION | WS_SYSMENU,
-                ExtendedWindowStyle = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                ExtendedWindowStyle = WS_EX_TOOLWINDOW,
                 PositionX = -32000,
                 PositionY = -32000,
                 Width = 1,

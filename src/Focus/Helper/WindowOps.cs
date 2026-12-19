@@ -173,8 +173,19 @@ static partial class WindowOps
         var h = new IntPtr(w.Hwnd);
         if (w.ViaHelper) { Helper(w, "place")?.Post(HelperOp.Place, h, flags & PlaceFlags, x, y, cx, cy); return false; }
         var post = Posting(w);
-        Native.SetWindowPos(h, IntPtr.Zero, x, y, cx, cy, HungRule.PlaceFlags(flags, post));
-        if ((flags & Native.SWP_SHOWWINDOW) != 0) w.HidePosted = false; // shows it after any posted hide
+        // Move/size while still hidden, then show with ShowWindow(SW_SHOWNA) so Win32 sends WM_SHOWWINDOW(TRUE)
+        // symmetrically with WindowOps.Hide's ShowWindow(SW_HIDE). SetWindowPos(..., SWP_SHOWWINDOW) omits
+        // WM_SHOWWINDOW(TRUE), which leaves Excel 365's NetUI Ribbon (MsoCommandBarDock) hidden after a tab switch.
+        var show = (flags & Native.SWP_SHOWWINDOW) != 0 && HungRule.NeedsShow(Native.IsWindowVisible(h), w.HidePosted);
+        var swpFlags = show ? flags & ~Native.SWP_SHOWWINDOW : flags;
+        Native.SetWindowPos(h, IntPtr.Zero, x, y, cx, cy, HungRule.PlaceFlags(swpFlags, post));
+        var showQueued = true;
+        if (show)
+        {
+            if (post) showQueued = Native.ShowWindowAsync(h, Native.SW_SHOWNA);
+            else Native.ShowWindow(h, Native.SW_SHOWNA);
+        }
+        if ((flags & Native.SWP_SHOWWINDOW) != 0 && showQueued) w.HidePosted = false; // shows it after any posted hide
         return post;
     }
     const uint PlaceFlags = 0x1 | 0x2 | 0x4 | 0x10 | 0x40 | 0x80 | 0x4000;

@@ -93,7 +93,7 @@ public class SmoothSwitchTests
 
         var vw = Read("ViewWindow.xaml.cs");
         var prep = Body(vw, "internal void PrepareForSwitch()");
-        Assert.Contains("if (OwnsForeground() != true) Activate();", prep);
+        Assert.Contains("if (OwnsForeground() != true || OwnsTaskbarProxy(Native.GetForegroundWindow())) Activate();", prep);
 
         var showView = Body(vw, "public void ShowView(bool place = true)");
         RestoreListedTests.InOrder(showView,
