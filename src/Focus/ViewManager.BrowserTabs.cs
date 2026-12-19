@@ -19,6 +19,11 @@ public sealed partial class ViewManager
     internal async void OpenBrowserTab(Workspace ws, DefaultBrowser.Info browser, Action builtIn)
     {
         if (_pendingBrowser is { } pending) { HostWindowOf(ws)?.ShowToast($"Still opening {pending.Name}…"); return; }
+        if (_launchpad.Pending is { } lp && lp.ExpectedProcesses.Any(p => browser.Owns(p) || HiddenBrowserRule.IsBrowserProcess(p)))
+        {
+            HostWindowOf(ws)?.ShowToast($"Still opening {lp.Label}…");
+            return;
+        }
         if (_tabMoves.Watching) { HostWindowOf(ws)?.ShowToast(MoveRunning); return; }
         var token = DefaultBrowser.NewToken();
         var marker = "New tab" + DefaultBrowser.TitleMarker(token);

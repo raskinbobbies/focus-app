@@ -898,6 +898,7 @@ public sealed partial class ViewManager
 
     void ForgetView(Workspace ws)
     {
+        CancelLaunchpadForView(ws);
         Views.Remove(ws);
         Settings.Current.ForgetView(ws.Id);
         if (_lastFocused == ws) _lastFocused = null;
@@ -920,6 +921,7 @@ public sealed partial class ViewManager
         }
         catch (Exception ex) { Store.Log($"quit: save failed, giving windows back anyway: {ex}"); }
         StopOverlay(); // gone at once: nothing may be picked while the windows are given back
+        StopLaunchpad();
         OfficeDocs.MultiWorkbookClosing -= OnOfficeMultiWorkbookClose;
         StopBridgeWatcher();
         StopTaskPipe();
@@ -1820,6 +1822,8 @@ public sealed partial class ViewManager
                 NoteShown(hwnd);
                 break;
             case TabNative.EVENT_OBJECT_SHOW when !_attached.Contains(hwnd):
+                NoteShownForLaunchpad(hwnd);
+                if (_attached.Contains(hwnd)) break;
                 NoteShownByOther(hwnd);
                 NoteShownForRule(hwnd); // after: a window Decision 7 noted is decided there, rule first (JoinLater)
                 break;

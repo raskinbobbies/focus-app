@@ -134,6 +134,38 @@ public sealed partial class Settings
         _setThisRun.Add(nameof(SortRules));
     }
 
+    /// Pinned apps on the Empty-View Launchpad. Null means not yet seeded (first run); an empty list means the
+    /// user explicitly cleared all tiles. Read-only here like SortRules: Parse fills it, SetLaunchpadApps replaces it.
+    public IReadOnlyList<LaunchpadApp>? LaunchpadApps => _launchpadApps;
+    List<LaunchpadApp>? _launchpadApps;
+    public void SetLaunchpadApps(IEnumerable<LaunchpadApp> apps)
+    {
+        _launchpadApps = apps.ToList();
+        _setThisRun.Add(nameof(LaunchpadApps));
+        if (!LaunchpadEvents.Parsing) LaunchpadEvents.Changed?.Invoke();
+    }
+
+    /// Whether the Empty-View Launchpad shows the default browser's Bookmarks Bar. On by default.
+    public bool ShowLaunchpadBookmarks
+    {
+        get => _showLaunchpadBookmarks;
+        set
+        {
+            var changed = _showLaunchpadBookmarks != value;
+            Set(ref _showLaunchpadBookmarks, value);
+            if (changed && !LaunchpadEvents.Parsing) LaunchpadEvents.Changed?.Invoke();
+        }
+    }
+    bool _showLaunchpadBookmarks = true;
+
+    // Kept in a nested static holder so Parse/SetLaunchpadApps/ShowLaunchpadBookmarks in unit tests
+    // never trigger Settings's static constructor (FilePath/Current).
+    static class LaunchpadEvents
+    {
+        [ThreadStatic] public static bool Parsing;
+        public static Action? Changed;
+    }
+
     /// Whether a process ("notepad", as Native.GetProcessName gives it) is on the ignored list.
     public bool IsIgnored(string process) => _ignoredKeys.Contains(AppKey(process));
 
@@ -299,6 +331,11 @@ public sealed partial class Settings
         var (rules, taken) = FocusApp.SortRules.Merge(_sortRules, file._sortRules);
         _sortRules = rules;
         n += taken;
+        if (!_setThisRun.Contains(nameof(LaunchpadApps)) && file._launchpadApps != null)
+        {
+            _launchpadApps = file._launchpadApps.ToList();
+            n++;
+        }
         n += OverlayPlace.MergeSpots(_overlaySpots, file.OverlaySpots);
         var props = typeof(Settings).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
             .Where(p => p.CanWrite && p.GetIndexParameters().Length == 0 && p.Name is not (nameof(EmailPanel) or nameof(SidebarExpanded) or nameof(OutlookCategory) or nameof(ChangeOutlookCategories)))
@@ -345,15 +382,22 @@ public sealed partial class Settings
         var seenVersion = seen != null && seen.TryGetValue<int>(out var version) ? version : 0;
         var rules = root[nameof(SortRules)] as JsonArray;
         root.Remove(nameof(SortRules));
+        var launchpadApps = root[nameof(LaunchpadApps)] as JsonArray;
+        root.Remove(nameof(LaunchpadApps));
         // One wrong-typed value must not reset everything else (the Hands off list above all): it is left out and
         // the rest read again.
         Settings? s = null;
         var dropped = new List<string>();
-        while (s == null)
+        LaunchpadEvents.Parsing = true;
+        try
         {
-            try { s = root.Deserialize<Settings>() ?? new(); }
-            catch (JsonException ex) when (ex.Path?.Split('.', '[') is [_, var bad, ..] && root.Remove(bad)) { dropped.Add(bad); }
+            while (s == null)
+            {
+                try { s = root.Deserialize<Settings>() ?? new(); }
+                catch (JsonException ex) when (ex.Path?.Split('.', '[') is [_, var bad, ..] && root.Remove(bad)) { dropped.Add(bad); }
+            }
         }
+        finally { LaunchpadEvents.Parsing = false; }
         s._dropped.AddRange(dropped);
         if (edge != null && edge.TryGetValue<string>(out var e) && !int.TryParse(e, out _)
             && Enum.TryParse<StripEdge>(e, ignoreCase: true, out var pos) && Enum.IsDefined(pos))
@@ -377,6 +421,7 @@ public sealed partial class Settings
         s.HandsOffDefaults = Math.Max(seenVersion, HandsOffList.DefaultsVersion);
         foreach (var (key, spot) in OverlayPlace.ParseSpots(spots)) s._overlaySpots[key] = spot;
         s._sortRules = FocusApp.SortRules.Parse(rules);
+        s._launchpadApps = LaunchpadRules.ParseAppsJson(launchpadApps);
         s.EmailPanel = SettingsMerge.ViewFlags(panels);
         s.SidebarExpanded = SettingsMerge.ViewFlags(sides);
         s.OutlookCategory = new();
@@ -390,6 +435,13 @@ public sealed partial class Settings
     /// A late read took values from settings.json (on the thread that saved): what was applied from the
     /// defaults at start (the view overlay's setting and spot) is applied again.
     public static event Action? ReadLateMerged;
+
+    /// Launchpad pinned apps or bookmarks visibility changed: keeps all open Focus windows in sync.
+    public static event Action? LaunchpadChanged
+    {
+        add => LaunchpadEvents.Changed += value;
+        remove => LaunchpadEvents.Changed -= value;
+    }
 
     /// Settings were saved (on the thread that saved them): for what copies a setting elsewhere (the admin
     /// helper's strip edge).

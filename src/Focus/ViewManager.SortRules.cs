@@ -40,7 +40,7 @@ public sealed partial class ViewManager
         if (Native.GetWindow(hwnd, Native.GW_OWNER) != IntPtr.Zero) return;
         var ex = (long)Native.GetWindowLongPtr(hwnd, Native.GWL_EXSTYLE);
         if ((ex & (Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE)) != 0) return;
-        if (pid == (uint)Environment.ProcessId || BrowserLaunchPending(hwnd)) return;
+        if (pid == (uint)Environment.ProcessId || BrowserLaunchPending(hwnd) || LaunchpadLaunchPending(hwnd)) return;
         var process = Native.GetProcessName(hwnd);
         if (!Settings.Current.SortRules.Any(r => r.Enabled && SortRules.IsWindowRule(r) && (string.IsNullOrWhiteSpace(r.Process) || SortRules.SameApp(r.Process, process)))) return;
         if (RestoreWants(hwnd, process) || Views.Count == 0) return; // a closed tab's window: restore puts it back

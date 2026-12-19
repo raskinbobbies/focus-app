@@ -70,7 +70,7 @@ public sealed partial class ViewManager
         if (_attached.Count == 0 || Quitting || !Settings.Current.NewWindowsJoin) return;
         var pid = Native.GetPid(hwnd);
         if (!HoldsProcess(pid)) return;
-        if (BrowserLaunchPending(hwnd)) return; // New web tab takes its own window into the view that asked (Decision 15)
+        if (BrowserLaunchPending(hwnd) || LaunchpadLaunchPending(hwnd)) return; // New web tab / Launchpad takes its own window into the view that asked
         if (((long)Native.GetWindowLongPtr(hwnd, Native.GWL_STYLE) & Native.WS_CHILD) != 0) return;
         var now = Environment.TickCount64;
         var officeProcess = HeldOfficeProcess(pid);
@@ -263,7 +263,7 @@ public sealed partial class ViewManager
         var pid = Native.GetPid(hwnd);
         if (HandsOff.Pid(pid, ExeNameCache.NewWindowAgeMs)) return;
         if (((long)Native.GetWindowLongPtr(hwnd, Native.GWL_STYLE) & Native.WS_CHILD) != 0) return;
-        if (pid == (uint)Environment.ProcessId || BrowserLaunchPending(hwnd)) return;
+        if (pid == (uint)Environment.ProcessId || BrowserLaunchPending(hwnd) || LaunchpadLaunchPending(hwnd)) return;
         var hasOwner = Native.GetWindow(hwnd, Native.GW_OWNER) != IntPtr.Zero;
         var cls = Native.GetClass(hwnd);
         var process = Native.GetProcessName(hwnd);

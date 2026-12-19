@@ -370,6 +370,8 @@
                 </Border>
                 <!-- Content. Web views live in here; app windows are positioned over it. -->
                 <Grid x:Name="Host" Background="{DynamicResource Content}">
+                    <!-- Empty-view Launchpad ("Mini Desktop"), below ClosedPane and PaneLayer. -->
+                    <local:LaunchpadView x:Name="Launchpad" Visibility="Collapsed"/>
                     <!-- Empty state (docs/UI_PLAN.md item 10): the icon mark, a title, one line and action buttons.
                          With no view at all, code shows NoViewsButtons ("Create new view") and swaps the text. -->
                     <local:ClosedTabPane x:Name="ClosedPane"/>

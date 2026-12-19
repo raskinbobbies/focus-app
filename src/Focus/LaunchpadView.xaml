@@ -1,0 +1,189 @@
+<UserControl x:Class="FocusApp.LaunchpadView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:FocusApp"
+             Background="{DynamicResource Content}"
+             Foreground="{DynamicResource Fg}"
+             AllowDrop="True"
+             DragOver="Root_DragOver"
+             Drop="Root_Drop">
+    <UserControl.Resources>
+        <Style x:Key="LaunchpadTileBtn" TargetType="Button">
+            <Setter Property="Width" Value="88"/>
+            <Setter Property="Height" Value="84"/>
+            <Setter Property="Margin" Value="0,0,10,10"/>
+            <Setter Property="Padding" Value="6,8,6,6"/>
+            <Setter Property="Background" Value="{DynamicResource Subtle}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Stroke}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="10" Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleDeep}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleDeep}"/>
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.88"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="BookmarkChipBtn" TargetType="Button">
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Margin" Value="0,0,8,8"/>
+            <Setter Property="Padding" Value="8,0,10,0"/>
+            <Setter Property="Background" Value="{DynamicResource Subtle}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Stroke}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="15" Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleDeep}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleDeep}"/>
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.88"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SubtleLinkBtn" TargetType="Button">
+            <Setter Property="Padding" Value="6,2"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Subtle}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                  Focusable="False" Padding="24,24,24,28">
+        <StackPanel MaxWidth="680" HorizontalAlignment="Center" VerticalAlignment="Top">
+            <!-- View header: colour dot + view name -->
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,20">
+                <Ellipse x:Name="ViewDot" Width="12" Height="12" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ViewNameText" FontSize="20" FontWeight="SemiBold"
+                           FontFamily="Segoe UI Variable Text, Segoe UI"
+                           Foreground="{DynamicResource Fg}" TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center"/>
+            </StackPanel>
+
+            <!-- Inline rename bar (shown when right-clicking a tile -> Rename) -->
+            <Border x:Name="RenameBar" Visibility="Collapsed" Margin="0,0,0,14" Padding="10,8"
+                    Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Stroke}"
+                    BorderThickness="1" CornerRadius="8">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Cancel" Style="{StaticResource SubtleLinkBtn}"
+                            Margin="6,0,0,0" Click="RenameCancel_Click" AutomationProperties.Name="Cancel rename"/>
+                    <Button DockPanel.Dock="Right" Content="Save" Style="{StaticResource Btn}" Height="26" Padding="10,0"
+                            Margin="8,0,0,0" Click="RenameSave_Click" AutomationProperties.Name="Save app name"/>
+                    <TextBlock DockPanel.Dock="Left" Text="Rename tile:" Foreground="{DynamicResource Muted}"
+                               VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBox x:Name="RenameInput" Style="{StaticResource Field}" Height="26"
+                             KeyDown="RenameInput_KeyDown" AutomationProperties.Name="Tile name"/>
+                </DockPanel>
+            </Border>
+
+            <!-- Apps section -->
+            <DockPanel Margin="0,0,0,10">
+                <Button DockPanel.Dock="Right" Content="Reset defaults" Style="{StaticResource SubtleLinkBtn}"
+                        Click="ResetDefaults_Click" ToolTip="Restore the default popular apps"
+                        AutomationProperties.Name="Reset default apps"/>
+                <TextBlock Text="Apps" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}"
+                           VerticalAlignment="Center"/>
+            </DockPanel>
+
+            <WrapPanel x:Name="AppsPanel" KeyboardNavigation.TabNavigation="Once" Margin="0,0,-10,14"/>
+
+            <!-- Bookmarks section (hidden when browser unsupported) -->
+            <StackPanel x:Name="BookmarksSection" Visibility="Collapsed" Margin="0,4,0,18">
+                <DockPanel Margin="0,0,0,10">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="RefreshBookmarksBtn" Content="Refresh" Style="{StaticResource SubtleLinkBtn}"
+                                Margin="0,0,4,0" Click="RefreshBookmarks_Click"
+                                AutomationProperties.Name="Refresh bookmarks"/>
+                        <Button x:Name="ToggleBookmarksBtn" Content="Hide" Style="{StaticResource SubtleLinkBtn}"
+                                Click="ToggleBookmarks_Click"
+                                AutomationProperties.Name="Hide bookmarks"/>
+                    </StackPanel>
+                    <TextBlock x:Name="BookmarksHeading" Text="Bookmarks" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                </DockPanel>
+
+                <WrapPanel x:Name="BookmarksPanel" KeyboardNavigation.TabNavigation="Once" Margin="0,0,-8,0"/>
+
+                <Button x:Name="ShowBookmarksLink" Visibility="Collapsed" HorizontalAlignment="Left"
+                        Style="{StaticResource SubtleLinkBtn}" Click="ToggleBookmarks_Click"
+                        AutomationProperties.Name="Show bookmarks"/>
+            </StackPanel>
+
+            <!-- Footer actions: New web tab & Add open window -->
+            <Border BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="0,16,0,0" Margin="0,4,0,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                    <Button Style="{StaticResource Btn}" Click="NewWebTab_Click" AutomationProperties.Name="New web tab">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE774;" FontFamily="{StaticResource Glyphs}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="New web tab" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource Btn}" Margin="8,0,0,0" Click="AddWindow_Click" AutomationProperties.Name="Add open window">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE710;" FontFamily="{StaticResource Glyphs}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Add open window" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

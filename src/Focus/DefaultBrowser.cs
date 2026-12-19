@@ -43,7 +43,12 @@ public static class DefaultBrowser
     /// A web tab dragged out of Focus: its page in a new window of the default browser, or, if that
     /// can't be found or started, whatever the shell opens the link with. False when neither started
     /// (or the page isn't one CanOpen allows).
-    public static bool Open(string url)
+    public static bool Open(string url) => OpenCore(url, redactUrl: false);
+
+    /// Opens an http(s) bookmark in the default browser without ever logging the URL or ex.Message.
+    internal static bool OpenBookmark(string url) => SafeLinks.IsWebUrl(url) && OpenCore(url, redactUrl: true);
+
+    static bool OpenCore(string url, bool redactUrl)
     {
         if (!CanOpen(url)) return false;
         var uri = new Uri(url);
@@ -57,13 +62,29 @@ public static class DefaultBrowser
                 using var p = Process.Start(psi);
                 return true;
             }
-            catch (Exception ex) { Store.Log($"open page in {b.Exe}: {ex.GetType().Name}: {ex.Message}"); }
+            catch (Exception ex)
+            {
+                Store.Log(redactUrl
+                    ? $"open bookmark in {Path.GetFileName(b.Exe)}: {FormatRedactedError(ex)}"
+                    : $"open page in {b.Exe}: {ex.GetType().Name}: {ex.Message}");
+            }
         }
         if (uri.IsFile) return false; // only a browser opens a file as a page (CanOpen)
         // ShellExecute may hand the link to a running app and return no process: that's still opened.
         try { using var p = Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); return true; }
-        catch (Exception ex) { Store.Log($"open page: {ex.GetType().Name}: {ex.Message}"); return false; }
+        catch (Exception ex)
+        {
+            Store.Log(redactUrl
+                ? $"open bookmark: {FormatRedactedError(ex)}"
+                : $"open page: {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
     }
+
+    static string FormatRedactedError(Exception ex) =>
+        ex is System.ComponentModel.Win32Exception w32
+            ? $"{ex.GetType().Name} (0x{w32.NativeErrorCode:X})"
+            : ex.GetType().Name;
 
     // Zero-width characters: the browser keeps them in the window title (checked with Chrome), and they
     // don't show. Each hex digit of the token is two of them.
@@ -125,7 +146,7 @@ public static class DefaultBrowser
         catch (Exception ex) { Store.Log($"default browser not read: {ex.Message}"); return null; }
     }
 
-    static string? ProgId()
+    internal static string? ProgId()
     {
         // Newer Windows 11 builds keep the choice in UserChoiceLatest\ProgId (seen on this PC), or as a value
         // of UserChoiceLatest; older ones in UserChoice.

@@ -75,6 +75,7 @@ public partial class ViewWindow : Window, IViewHost
         InitToast(); // and the toast, which floats over the content area (ViewWindow.ToastOverlay.cs)
         InitTaskBar(); // active task timer badge + actions in TopRow (ViewWindow.TaskBar.cs)
         InitEmailStrip(); // compact icon-only email tabs on the right side of TopRow (ViewWindow.EmailStrip.cs)
+        InitLaunchpad(); // empty-view launchpad ("Mini Desktop") in Host below ClosedPane & PaneLayer
         foreach (var bar in Bars) bar.ItemsChanged += UpdateAreas;
         foreach (var bar in Bars)
         {
@@ -382,6 +383,7 @@ public partial class ViewWindow : Window, IViewHost
         AddressBar.Visibility = Visibility.Collapsed;
         RefreshTaskBar();
         WatchEmailTabs(null);
+        Launchpad.Unbind();
         UpdateEmpty();
         ApplySidePinned();
         _taskbarTabs?.SetActive(null);
@@ -2098,13 +2100,62 @@ public partial class ViewWindow : Window, IViewHost
     /// A pending toast (e.g. Close view's Undo) moves to other: this window is about to go away.
     public void HandToastTo(ViewWindow other) => ToastBar.MoveTo(other.ToastBar);
 
+    void InitLaunchpad()
+    {
+        Launchpad.Init(_views);
+        Launchpad.NewWebTabRequested += NewWebTab;
+        Launchpad.AddWindowRequested += () => AddWindow_Click(this, new RoutedEventArgs());
+        Launchpad.OpenBookmarkInFocusRequested += url =>
+        {
+            if (!SafeLinks.IsWebUrl(url)) return;
+            if (_views.WebRuntimeAvailable)
+            {
+                OpenWebTab(url);
+            }
+            else if (DefaultBrowser.OpenBookmark(url))
+            {
+                ShowToast("WebView2 isn't available, so the bookmark opened in your default browser.");
+            }
+            else
+            {
+                ShowToast("Couldn't open that bookmark.");
+            }
+        };
+        Launchpad.OpenBookmarkInBrowserRequested += url =>
+        {
+            if (!SafeLinks.IsWebUrl(url)) return;
+            if (!DefaultBrowser.OpenBookmark(url))
+                ShowToast("Couldn't open that bookmark in your browser.");
+        };
+        Launchpad.ToastRequested += msg => ShowToast(msg);
+        Launchpad.ContentChanged += () =>
+        {
+            if (_ws != null) ForgetViewPreview(_ws.Id);
+            InvalidatePreviews();
+        };
+        Closed += (_, _) => Launchpad.Dispose();
+    }
+
     void UpdateEmpty()
     {
-        EmptyHint.Visibility = _ws?.Tabs.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
         ClosedPane.Show(_active is ClosedTab c && _ws?.Tabs.Contains(c) == true ? c : null);
         // Distinguish truly 0 views from an unbound main window while other views are popped out or parked.
         var unbound = _ws == null;
+        var hasTabs = _ws?.Tabs.Count > 0;
         var state = TaskbarRules.DescribeEmptyState(!unbound, _views.Views.Count);
+        var showLaunchpad = !hasTabs && state.Kind == EmptyStateKind.HasView && _ws != null;
+        if (showLaunchpad)
+        {
+            EmptyHint.Visibility = Visibility.Collapsed;
+            Launchpad.Visibility = Visibility.Visible;
+            Launchpad.Bind(_ws!);
+        }
+        else
+        {
+            Launchpad.Visibility = Visibility.Collapsed;
+            Launchpad.Unbind();
+            EmptyHint.Visibility = hasTabs ? Visibility.Collapsed : Visibility.Visible;
+        }
         EmptyTitle.Text = state.Title;
         EmptyLine.Text = state.Line;
         NoViewsButtons.Visibility = state.Kind == EmptyStateKind.NoViews ? Visibility.Visible : Visibility.Collapsed;

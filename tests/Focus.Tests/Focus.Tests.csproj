@@ -81,6 +81,8 @@
     <Compile Include="..\..\src\Focus\TaskbarRules.cs" Link="Rules\TaskbarRules.cs" />
     <Compile Include="..\..\src\Focus\TaskbarTabsRule.cs" Link="Rules\TaskbarTabsRule.cs" />
     <Compile Include="..\..\src\Focus\SortRules.cs" Link="Rules\SortRules.cs" />
+    <Compile Include="..\..\src\Focus\LaunchpadModels.cs" Link="Rules\LaunchpadModels.cs" />
+    <Compile Include="..\..\src\Focus\LaunchpadRules.cs" Link="Rules\LaunchpadRules.cs" />
     <Compile Include="..\..\src\Focus\Browser\*.cs" Link="Rules\%(Filename).cs" />
     <Compile Include="..\..\src\Focus\Tasks\ActiveTaskDisplay.cs" Link="Rules\ActiveTaskDisplay.cs" />
     <Compile Include="..\..\src\Focus\Tasks\ActiveTaskState.cs" Link="Rules\ActiveTaskState.cs" />
