@@ -4,11 +4,28 @@ Group the Windows apps, browser tabs, and Outlook emails for one project into a 
 
 https://github.com/user-attachments/assets/a5feb60c-cb44-4bb9-8b58-15ea27d464a9
 
-## Views and split panes
+[Watch demo video (direct MP4)](https://raskinbobbies.github.io/ads/focus-standalone.mp4)
+
+## Install
+
+Requires 64-bit Windows 10 or Windows 11. Classic Outlook for Windows is optional and only needed for Outlook email tabs ("New Outlook" does not expose the local Outlook COM interface).
+
+Install via PowerShell (no admin rights or .NET install required):
+
+```powershell
+irm https://raw.githubusercontent.com/raskinbobbies/raskinbobbies.github.io/main/install-focus.ps1 | iex
+```
+
+Or download the portable `Focus-win-x64.zip` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/raskinbobbies/focus-app/releases), verify the checksum if desired, extract it, and run `Focus.exe`. Because builds are unsigned personal releases, Windows SmartScreen may ask you to pick **More info → Run anyway**.
+
+**After install:** drag any open window by its title bar into a view—or click any app or bookmark on the empty-view Launchpad to open it straight into the view.
+
+## Views, Launchpad, and split panes
 
 Drag any open window by its title bar to bring up a drop strip at the edge of the screen, then drop it onto a view or **+ New view**. Press `Ctrl+T` to open a web tab inside the same view; background web tabs suspend automatically to save memory. Press `Ctrl+W` to release a window tab back to your desktop without closing the app, and if Focus ever crashes, the next launch restores any hidden windows.
 
-Right-click any tab to split a view side by side or top to bottom. Each pane keeps its own tab strip, and Focus follows Windows light or dark mode automatically. Right-click the view pill to **Close view** (returning its apps to your desktop) or **Close view and windows**; closing the last view leaves Focus in a compact empty window.
+- **Empty-View Launchpad ("Mini Desktop"):** Blank views—and task views with only a floating email—show a Launchpad of your pinned/popular installed apps (Excel, Word, PowerPoint, Explorer, VS Code, Terminal, and more) alongside your default browser's Bookmarks Bar. Click any app or bookmark to open it straight into that view, or click the **Launchpad** button beside `+` in the top bar to open it at any time.
+- **Split panes:** Right-click any tab to split a view side by side or top to bottom. Each pane keeps its own tab strip, and Focus follows Windows light or dark mode automatically. Right-click the view pill to **Close view** (returning its apps to your desktop) or **Close view and windows**; closing the last view leaves Focus in a compact empty window.
 
 <p>
   <img src="docs/screenshots/workspace-light.png" alt="Focus in light mode showing the Website Redesign view with app tabs, web tabs, an inline Task timer and controls, a compact email tab on the right, and an address bar" width="760">
@@ -16,6 +33,7 @@ Right-click any tab to split a view side by side or top to bottom. Each pane kee
 
 ## Switching views
 
+- **Windows taskbar multi-view previews:** Hover Focus's taskbar icon to see live thumbnail previews of every docked view side by side, and click any card to switch straight to that view.
 - `Ctrl+Alt+K`: open the **Quick switcher** to search across every view and tab (rebind to `Ctrl+Alt+Space` or turn off in **Settings**).
 - `Alt+Q`: open the **All Views overview** to inspect layouts, jump into a pane, or close a view with `×`.
 - ``Alt+` `` / ``Alt+Shift+` ``: cycle through recent views, or press `Ctrl+Alt+1…9` to jump by number.
@@ -45,28 +63,26 @@ Focus runs on its own, and pairs with [Task](https://github.com/raskinbobbies/ta
 
 https://github.com/user-attachments/assets/6372b60c-0fd6-44a1-9aea-bdd71979c0af
 
-- Launching a task from Task opens or creates its Focus view with its email as a floating popup.
-- The active countdown timer badge and **Done**, **Snooze**, **Keep going** (when time runs out), and **Note** buttons sit inline in the top bar.
+- Launching a task from Task opens or creates its Focus view and ensures its email opens as a floating popup—even on already-linked views.
+- The active countdown timer badge and a compact **Task ▾** actions dropdown (**Done**, **Snooze**, **Keep going** when time runs out, **Note**, and **Reply with files…** to attach open Office documents from the view) sit inline in the top bar.
 - Right-click any tab or email and pick **Make this a task**.
 - Light/dark mode stays in sync, and **Suggest name** uses Task's local AI to name a view.
 
 Setup and workflow details: [Focus + Task guide](https://github.com/raskinbobbies/task-app/blob/main/docs/FOCUS-AND-TASK.md).
 
+## Updates
+
+Focus checks GitHub Releases for newer versions and shows an **Update** pill in the top bar when one is available. You can check manually or turn off automatic update checks in **Settings → Updates**.
+
 ## Local storage and privacy
 
 Views, layouts, and settings stay in `%LOCALAPPDATA%\Focus` on your PC, with no accounts, cloud sync, or telemetry. Classic Outlook access is read-only by default: Outlook category tagging resets to **off** on every launch unless you enable it in **Settings → Email & Outlook**. Focus never edits your files.
 
-## Install
+**Network use:** Focus only contacts GitHub Releases to check for updates (which can be disabled in **Settings → Updates**). Built-in WebView2 web tabs browse the web directly like a normal browser; Focus collects zero telemetry.
 
-Requires 64-bit Windows 10 or Windows 11. Classic Outlook for Windows is optional and only needed for Outlook email tabs ("New Outlook" does not expose the local Outlook COM interface).
+## Uninstall
 
-Install via PowerShell (no admin rights or .NET install required):
-
-```powershell
-irm https://raskinbobbies.github.io/install-focus.ps1 | iex
-```
-
-Or download the portable `Focus-win-x64.zip` from [GitHub Releases](https://github.com/raskinbobbies/focus-app/releases), extract it, and run `Focus.exe`. Because builds are unsigned personal releases, Windows SmartScreen may ask you to pick **More info → Run anyway**.
+Close Focus, then delete `%LOCALAPPDATA%\Programs\Focus` and its Start Menu shortcut (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Focus.lnk`). To also remove saved views and settings, delete `%LOCALAPPDATA%\Focus`.
 
 <details>
 <summary><strong>For developers: build from source and run tests</strong></summary>

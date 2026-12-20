@@ -1,7 +1,6 @@
 # Admin (elevated) apps in Focus
 
-Spike and design proposal, 2026-11-26; the owner approved it the same day (Decision 14). Re-run at the real Medium/High
-boundary on 2026-11-27 (see "High re-run"). Nothing here is built yet.
+> **Status: Shipped.** `FocusHelper.exe` (`src/FocusHelper`) is built and shipped alongside `Focus.exe`, and can be installed from **Settings → Apps & windows → Admin apps**. The sections below preserve the original 2026-11-26/27 design spike and UIPI verification notes for reference.
 
 **Short answer: possible.** Focus can't move, hide, own or crop an admin window itself; Windows blocks every write.
 A small native elevated helper, installed once in Program Files, can do those writes for Focus. Once the helper has made Focus's window the owner,
