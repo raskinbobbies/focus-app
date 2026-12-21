@@ -39,6 +39,9 @@ public sealed partial class ViewManager
         /// Set by NoteCreated when an active Office cross-process claim exists: NoteShown tries NoteShownByOther first,
         /// keeping this Born entry as a fallback if the claim breaks before the window shows.
         public bool PreferCross { get; init; }
+        /// ClaimGeneration of _cross when a cross-process candidate was snapped, so JoinCross rejects
+        /// stale snapshots if an outside window interrupted the claim while Excel was loading.
+        public long ClaimGen { get; init; }
     }
 
     // Only windows Focus saw being created: a window shown again (one given back with the grey ✕, or
@@ -53,6 +56,8 @@ public sealed partial class ViewManager
     // help. The window, not its view: switching views from the pill menu changes no foreground.
     ViewWindow? _frontHost;
     long _frontLeftAt = long.MaxValue; // when the foreground left it; MaxValue while it is in front
+    IntPtr _frontLeftBy; // the FIRST outside window that took foreground when Focus lost front
+    bool _frontLeftByOfficeChain; // cached IsOfficeChainHwnd(_frontLeftBy) at departure time
     const long FrontGraceMs = 500;
 
     // Shell windows that belong to explorer.exe, like its file windows; never tabs.
@@ -87,7 +92,10 @@ public sealed partial class ViewManager
         Workspace? claimFront = isOffice && _cross.HasOfficeLaunchClaim(now, hwnd)
             && _cross.View is { } claimView && Views.Contains(claimView) && IsShowing(claimView)
             ? claimView : null;
-        if ((claimFront ?? RecentFrontView()) is not { } front) return;
+        // If an outside window (Desktop, unattached Explorer/Outlook, etc.) took foreground and broke
+        // the claim, an Office workbook opened there must stay outside Focus even if Excel is already held.
+        if (claimFront == null && isOffice && _cross.IsBrokenByOther(hwnd)) return;
+        if ((claimFront ?? RecentFrontView(hwnd, isOffice)) is not { } front) return;
         if (_born.Count > 32)
             foreach (var old in _born.Where(b => now - b.Value.At > BornMaxAgeMs).Select(b => b.Key).ToList())
                 _born.Remove(old);
@@ -137,6 +145,8 @@ public sealed partial class ViewManager
     internal void NoteWebLaunch(Workspace view, TabBase tab, bool officeLaunch, string? officeProcess = null)
     {
         if (!Views.Contains(view) || !IsShowing(view)) return;
+        // Never let a late background/redirect navigation re-arm _cross while an outside app is in front.
+        if (ViewInFront(Native.GetForegroundWindow()) != view) return;
         if (officeProcess != null)
             ClearOfficeCrashSuppression(officeProcess);
         _crossOpener = tab;
@@ -176,8 +186,21 @@ public sealed partial class ViewManager
         if (chain.Windows.Count > 0 && HiddenWakeRule.IsShellSurface(Native.GetClass(hwnd)))
             _lastShellFocusAt = now;
         var host = HostIn(chain);
-        if (host is { } h) { _frontHost = h; _frontLeftAt = long.MaxValue; }
-        else if (_frontLeftAt == long.MaxValue) _frontLeftAt = now;
+        if (host is { } h)
+        {
+            _frontHost = h;
+            _frontLeftAt = long.MaxValue;
+            _frontLeftBy = IntPtr.Zero;
+            _frontLeftByOfficeChain = false;
+        }
+        else if (_frontLeftAt == long.MaxValue)
+        {
+            // Preserve the FIRST disqualifying outside window until Focus genuinely regains foreground,
+            // so a subsequent Excel splash/workbook cannot overwrite Desktop/unattached Explorer evidence.
+            _frontLeftAt = now;
+            _frontLeftBy = hwnd;
+            _frontLeftByOfficeChain = IsOfficeChainHwnd(hwnd);
+        }
         // A Hands off window, or an unknown name, counts as another app: it ends the held tab's claim.
         var held = HeldTabAt(chain, out var heldTab);
         // A tab being closed by the red ✕ (SelectWindowForClose brings it forward before posting close)
@@ -206,8 +229,8 @@ public sealed partial class ViewManager
             var proc = Native.GetProcessName(hwnd);
             var cls = Native.GetClass(hwnd);
             var explicitOfficeLaunch = _cross.HasExplicitOfficeLaunch(now);
-            var createdRecently = (_born.TryGetValue(hwnd, out var born) && now - born.At <= NewWindowRule.OfficeLaunchGraceMs)
-                || _cross.IsNew(hwnd, now, NewWindowRule.OfficeLaunchGraceMs);
+            var createdRecently = (_born.TryGetValue(hwnd, out var born) && !born.RuleOnly && now - born.At <= NewWindowRule.OfficeLaunchGraceMs)
+                || _cross.IsNewSinceClaim(hwnd, now, NewWindowRule.OfficeLaunchGraceMs);
             keepClaimForOffice = !_officeCrash.IsSuppressed(proc, now)
                 && NewWindowRule.IsNonBreakingOfficeForeground(proc, cls, explicitOfficeLaunch, createdRecently);
         }
@@ -317,7 +340,8 @@ public sealed partial class ViewManager
             InputAt = input,
             Opener = _crossOpener,
             IsOffice = isOffice,
-            OfficeProcess = isOffice ? OfficeCrashRule.NormalizeProcess(process) : null
+            OfficeProcess = isOffice ? OfficeCrashRule.NormalizeProcess(process) : null,
+            ClaimGen = _cross.ClaimGeneration
         };
         NoteShown(hwnd);
     }
@@ -360,6 +384,12 @@ public sealed partial class ViewManager
         if (_officeCrash.IsSuppressed(process, Environment.TickCount64))
         {
             LogOfficeCrashSuppressed(hwnd, process);
+            RefuseCross(hwnd, process, cls);
+            return;
+        }
+        if (b.ClaimGen != _cross.ClaimGeneration || (b.IsOffice && _cross.IsBrokenByOther(hwnd)))
+        {
+            Store.Log($"new window 0x{hwnd.ToInt64():X} [{process}] not joined: outside window interrupted claim");
             RefuseCross(hwnd, process, cls);
             return;
         }
@@ -416,14 +446,44 @@ public sealed partial class ViewManager
         return NewWindowRule.ForegroundSatisfied(false, cross, proc, isLauncherOrHost);
     }
 
-    /// The view in front now, or until just now (FrontGraceMs).
-    Workspace? RecentFrontView()
+    bool IsOfficeChainHwnd(IntPtr h)
     {
-        if (_frontHost != null && AllWindows.Contains(_frontHost)
-            && ((IViewHost)_frontHost).CurrentView is { } v && Views.Contains(v)
-            && (_frontLeftAt == long.MaxValue || Environment.TickCount64 - _frontLeftAt <= FrontGraceMs))
-            return v;
-        return ViewInFront(Native.GetForegroundWindow()); // e.g. no foreground change seen since start
+        if (h == IntPtr.Zero || HandsOff.WindowOrUnknown(h)) return false;
+        return NewWindowRule.IsOfficeChainWindow(Native.GetProcessName(h), Native.GetClass(h));
+    }
+
+    /// The view in front now, or until just now (FrontGraceMs) ONLY when the window that took foreground
+    /// is candidateHwnd itself (or an Office splash/helper) — never when the user clicked an outside window.
+    Workspace? RecentFrontView(IntPtr candidateHwnd = default, bool isOffice = false)
+    {
+        if (_frontHost == null)
+            return ViewInFront(Native.GetForegroundWindow()); // e.g. no foreground change seen since start
+        if (AllWindows.Contains(_frontHost)
+            && ((IViewHost)_frontHost).CurrentView is { } v && Views.Contains(v))
+        {
+            var leftByOffice = isOffice && _frontLeftAt != long.MaxValue && _frontLeftByOfficeChain;
+            if (NewWindowRule.SameAppFrontAllowed(
+                _frontLeftAt == long.MaxValue, _frontLeftAt, Environment.TickCount64, FrontGraceMs,
+                _frontLeftBy, candidateHwnd, leftByOffice))
+                return v;
+        }
+        if (_frontLeftBy != IntPtr.Zero && _attached.Contains(_frontLeftBy))
+            return ViewInFront(Native.GetForegroundWindow());
+        return null;
+    }
+
+    /// True when the first outside window that took foreground when Focus lost front belongs to this
+    /// same-app launch (hwnd itself, a dialog owned by hwnd, an attached window, another pending window of
+    /// the same pid, or a cached Office splash/helper) — false for Desktop / unattached Explorer / Outlook.
+    bool SameAppDepartureAllows(IntPtr hwnd, Born b)
+    {
+        if (_frontLeftAt == long.MaxValue) return true;
+        if (_frontLeftBy == hwnd) return true;
+        if (b.IsOffice && _frontLeftByOfficeChain) return true;
+        if (_attached.Contains(_frontLeftBy)) return true;
+        if (_born.TryGetValue(_frontLeftBy, out var other) && other.Pid == b.Pid) return true;
+        if (_frontLeftBy != IntPtr.Zero && Chain(_frontLeftBy).Windows.Contains(hwnd)) return true;
+        return false;
     }
 
     /// The view whose window is fg, or owns it: a view window, an attached window or a dialog of either
@@ -480,6 +540,11 @@ public sealed partial class ViewManager
         {
             NoteShownByOther(hwnd);
             if (!_born.TryGetValue(hwnd, out var current) || current != b) return;
+            if (_cross.IsBrokenByOther(hwnd))
+            {
+                _born.Remove(hwnd);
+                return;
+            }
             if (!HandsOff.Pid(b.Pid, ExeNameCache.NewWindowAgeMs) && RestoreWants(hwnd, Native.GetProcessName(hwnd)))
             {
                 _born.Remove(hwnd);
@@ -573,7 +638,10 @@ public sealed partial class ViewManager
             if (b.Cross != null) { await JoinCross(hwnd, b); return; }
             // "Not focused" (Show all windows): no view is in use, so a new window joins none.
             if (ShowingAll) return;
-            // You left Focus meanwhile for another app: don't pull Focus back in front.
+            // You left Focus meanwhile for another app: don't pull Focus back in front or hijack an
+            // Office workbook opened from the Desktop / an unattached Explorer or Outlook window.
+            if (b.IsOffice && _cross.IsBrokenByOther(hwnd)) return;
+            if (!SameAppDepartureAllows(hwnd, b)) return;
             var fg = Native.GetForegroundWindow();
             if (ViewInFront(fg) == null && Native.GetPid(fg) != b.Pid) return;
             var admin = WindowOps.NeedsHelper(hwnd);

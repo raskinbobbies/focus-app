@@ -96,10 +96,13 @@ public sealed partial class ViewManager
         if (b.RuleOnly || ShowingAll) return null;
         if (b.Cross != null)
         {
+            if (b.ClaimGen != _cross.ClaimGeneration || (b.IsOffice && _cross.IsBrokenByOther(hwnd))) return null;
             var c = new NewWindowRule.Candidate(process, b.At, b.InputAt, false, HoldsProcess(b.Pid),
                 Native.GetForegroundWindow() == hwnd, JoinRefusal(hwnd, b.Pid, process));
             return NewWindowRule.Decide(c, b.Cross, Views.Contains(b.Front) && IsShowing(b.Front), false).Join ? b.Front : null;
         }
+        if (b.IsOffice && _cross.IsBrokenByOther(hwnd)) return null;
+        if (!SameAppDepartureAllows(hwnd, b)) return null;
         var fg = Native.GetForegroundWindow();
         if (ViewInFront(fg) == null && Native.GetPid(fg) != b.Pid) return null;
         return PickView(b);

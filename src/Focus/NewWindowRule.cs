@@ -167,6 +167,25 @@ public static class NewWindowRule
         return new Verdict(true, $"joined view \"{h.View}\": opened from held tab [{h.Tab}]");
     }
 
+    /// Whether the same-app rule (NoteCreated / RecentFrontView) may treat Focus as still in front.
+    /// When foreground moved to an outside window (leftAt != long.MaxValue), the short grace window only
+    /// covers the race where the newly created candidate itself (or an Office splash/helper) beat
+    /// EVENT_OBJECT_CREATE to foreground — NEVER when the user switched to the Desktop, Taskbar, Start
+    /// menu, or an unattached Explorer/Outlook window and double-clicked a file there.
+    public static bool SameAppFrontAllowed(
+        bool focusInFront,
+        long leftAt,
+        long now,
+        long graceMs,
+        nint leftBy,
+        nint candidateHwnd,
+        bool leftByOfficeChain = false)
+    {
+        if (focusInFront) return true;
+        if (now - leftAt > graceMs) return false;
+        return candidateHwnd != 0 && (leftBy == candidateHwnd || leftByOfficeChain);
+    }
+
     static Verdict No(string reason) => new(false, "not joined: " + reason);
 }
 
@@ -190,6 +209,8 @@ public sealed class NewWindowTracker<TView> where TView : class
     bool _fromBrowser;            // the tab in front is a held browser or built-in WebView2 tab
     bool _officeLaunch;           // an explicit Office protocol or SharePoint launch was triggered
     long _officeLaunchAt;         // when that explicit launch was recorded
+    long _claimGen;               // monotonic generation incremented on claim changes, clears, and breaks
+    long _claimAt;                // when the current unbroken claim started (for IsNewSinceClaim)
     readonly HashSet<nint> _chain = new(); // windows the held app caused: candidates and splash screens
     readonly Dictionary<nint, long> _officeChain = new(); // Office/helper/splash windows seen in the active chain
     readonly Dictionary<nint, long> _created = new(), _givenBack = new();
@@ -197,7 +218,13 @@ public sealed class NewWindowTracker<TView> where TView : class
     /// The held tab's view, once a held window has been in front.
     public TView? View { get; private set; }
 
+    /// Monotonic generation of the active claim (changes on new claim, clear, or outside break).
+    public long ClaimGeneration => _claimGen;
+
     bool OfficeLaunchActive(long now) => _officeLaunch && now - _officeLaunchAt <= NewWindowRule.OfficeLaunchGraceMs;
+
+    /// True when an outside window (or a refused window with _brokenBy == 0) broke the active claim.
+    public bool IsBrokenByOther(nint hwnd) => _broken && (hwnd == 0 || _brokenBy != hwnd);
 
     /// True while an explicit Office protocol or SharePoint launch (ClaimLaunch with officeLaunch: true)
     /// is still active on an unbroken claim.
@@ -239,12 +266,14 @@ public sealed class NewWindowTracker<TView> where TView : class
     /// arms the tracker for that view so the launched desktop app joins it even though Focus's host window is in front.
     public void ClaimLaunch(TView view, string name, string tab, long now, bool officeLaunch)
     {
+        var changed = _broken || View == null || !ReferenceEquals(View, view);
         View = view;
         _viewName = name;
         _tab = tab;
         _leftAt = long.MaxValue;
         _broken = false;
         _brokenBy = _chainFg = 0;
+        if (changed) { _claimAt = now; _claimGen++; }
         _chain.Clear();
         _officeChain.Clear();
         _fromBrowser = true;
@@ -273,6 +302,7 @@ public sealed class NewWindowTracker<TView> where TView : class
         _fromBrowser = false;
         _officeLaunch = false;
         _officeLaunchAt = 0;
+        _claimGen++;
         _chain.Clear();
         _officeChain.Clear();
     }
@@ -291,10 +321,12 @@ public sealed class NewWindowTracker<TView> where TView : class
     {
         if (held is { } h)
         {
-            var same = ReferenceEquals(View, h.View) && _tab == h.Tab;
+            var same = ReferenceEquals(View, h.View) && _tab == h.Tab && !_broken && _leftAt == long.MaxValue;
+            var wasBroken = _broken || View == null || !ReferenceEquals(View, h.View);
             (View, _viewName, _tab) = h;
             _leftAt = long.MaxValue; _broken = false; _brokenBy = _chainFg = 0; _chain.Clear(); _officeChain.Clear();
             _fromBrowser = fromBrowser;
+            if (wasBroken) { _claimAt = now; _claimGen++; }
             if (!same || !OfficeLaunchActive(now)) _officeLaunch = false;
             return;
         }
@@ -308,22 +340,28 @@ public sealed class NewWindowTracker<TView> where TView : class
             return;
         }
         _chainFg = _chain.Contains(fg) ? fg : 0;
-        if (_chainFg == 0 && !focusHost && !_broken) { _broken = true; _brokenBy = fg; }
+        if (_chainFg == 0 && !focusHost && !_broken) { _broken = true; _brokenBy = fg; _claimGen++; }
     }
 
-    /// EVENT_OBJECT_CREATE of a top-level window.
+    /// EVENT_OBJECT_CREATE of a top-level window. Never records a window created while the claim is already
+    /// broken by another outside window (so returning to Focus while an outside Excel loads won't claim it).
     public void Created(nint hwnd, long now)
     {
         if (View == null) return;
+        if (_broken && _brokenBy != hwnd) { _created.Remove(hwnd); return; }
         Prune(_created, now - MaxRetainCreatedMs);
         _created[hwnd] = now;
     }
 
-    /// Focus gave the window back (grey ✕, drag out, a release): it shows again, but it isn't new.
+    /// Focus gave the window back (grey ✕, drag out, a release): it shows again, but it isn't new and no
+    /// longer carries any active claim onward.
     public void GivenBack(nint hwnd, long now)
     {
         Prune(_givenBack, now - GivenBackMs);
         _givenBack[hwnd] = now;
+        _chain.Remove(hwnd);
+        _officeChain.Remove(hwnd);
+        if (_chainFg == hwnd) { _chainFg = 0; _broken = true; _brokenBy = 0; _claimGen++; }
     }
 
     public void Destroyed(nint hwnd) { _created.Remove(hwnd); _givenBack.Remove(hwnd); _chain.Remove(hwnd); _officeChain.Remove(hwnd); }
@@ -333,6 +371,12 @@ public sealed class NewWindowTracker<TView> where TView : class
         _created.TryGetValue(hwnd, out var made) && now - made <= maxAgeMs
         && !(_givenBack.TryGetValue(hwnd, out var gave) && now - gave <= GivenBackMs);
 
+    /// Like IsNew, but also requires hwnd to have been created since the current claim began (with a small
+    /// 500 ms race slack) so an outside Office window created before returning to Focus never keeps the claim alive.
+    public bool IsNewSinceClaim(nint hwnd, long now, long maxAgeMs = CreatedWithinMs) =>
+        _created.TryGetValue(hwnd, out var made) && now - made <= maxAgeMs && made >= _claimAt - 500
+        && !(_givenBack.TryGetValue(hwnd, out var gave) && now - gave <= GivenBackMs);
+
     /// EVENT_OBJECT_SHOW of a window of another process that passed the filters. Returns the claim to decide it
     /// by, or null when it isn't a candidate. splash: a tool window of a process that just started, or an Office
     /// splash/dialog/helper window: it carries the claim on to the document after it, but never joins itself.
@@ -340,7 +384,7 @@ public sealed class NewWindowTracker<TView> where TView : class
         nint hwnd, nint fg, long now, long inputAt, bool splash,
         string? process = null, string? windowClass = null)
     {
-        if (View == null || !IsNew(hwnd, now, CreatedLimit(process, windowClass))) return null;
+        if (View == null || !IsNewSinceClaim(hwnd, now, CreatedLimit(process, windowClass))) return null;
         var snap = new NewWindowRule.Held(_viewName, _tab, _leftAt, _broken, _chainFg != 0 && _chainFg == fg,
             OfficeLaunchActive(now), _fromBrowser);
         // Its foreground came first and seemed to break the claim: it is the new window, not one already open.
@@ -362,7 +406,7 @@ public sealed class NewWindowTracker<TView> where TView : class
         if (officeTransient) return;
         _officeChain.Remove(hwnd);
         if (!_chain.Remove(hwnd) || _chainFg != hwnd) return;
-        _chainFg = 0; _broken = true; _brokenBy = 0;
+        _chainFg = 0; _broken = true; _brokenBy = 0; _claimGen++;
     }
 
     static void Prune(Dictionary<nint, long> d, long before)

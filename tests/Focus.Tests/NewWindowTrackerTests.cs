@@ -340,7 +340,7 @@ public class NewWindowTrackerTests
 
         var noteForeground = SourceText.Body(text, "void NoteForeground(IntPtr hwnd)");
         Assert.Contains("_cross.HasExplicitOfficeLaunch(now)", noteForeground);
-        Assert.Contains("_cross.IsNew(hwnd, now, NewWindowRule.OfficeLaunchGraceMs)", noteForeground);
+        Assert.Contains("_cross.IsNewSinceClaim(hwnd, now, NewWindowRule.OfficeLaunchGraceMs)", noteForeground);
         Assert.Contains("NewWindowRule.IsNonBreakingOfficeForeground(", noteForeground);
 
         var heldTabAt = SourceText.Body(text, "? HeldTabAt(");
@@ -383,5 +383,131 @@ public class NewWindowTrackerTests
         Assert.Contains("!_attached.Contains(hwnd)", helper);
         Assert.Contains("NewWindowRule.OfficeLaunchGraceMs", helper);
         Assert.DoesNotContain("_cross.HasOfficeLaunchClaim(", helper);
+
+        // Outside-Excel guard: RecentFrontView / NoteCreated / NoteShown / JoinLater / JoinCross / NoteWebLaunch
+        var recentFront = SourceText.Body(text, "Workspace? RecentFrontView(");
+        Assert.Contains("NewWindowRule.SameAppFrontAllowed(", recentFront);
+        Assert.Contains("if (_frontHost == null)", recentFront);
+        Assert.Contains("if (claimFront == null && isOffice && _cross.IsBrokenByOther(hwnd)) return;", noteCreated);
+        Assert.Contains("if (_cross.IsBrokenByOther(hwnd))", noteShown);
+        Assert.Contains("if (b.IsOffice && _cross.IsBrokenByOther(hwnd)) return;", joinLater);
+        Assert.Contains("if (!SameAppDepartureAllows(hwnd, b)) return;", joinLater);
+        Assert.Contains("if (b.ClaimGen != _cross.ClaimGeneration || (b.IsOffice && _cross.IsBrokenByOther(hwnd)))", joinCross);
+        var noteWeb = SourceText.Body(text, "internal void NoteWebLaunch(");
+        Assert.Contains("if (ViewInFront(Native.GetForegroundWindow()) != view) return;", noteWeb);
+    }
+
+    [Fact]
+    public void SameAppFrontAllowed_rejects_outside_window_even_within_FrontGraceMs()
+    {
+        const nint DesktopOrExplorer = 0x5555;
+        const nint NewExcel = 0x7777;
+
+        // Focus still in front -> allowed.
+        Assert.True(NewWindowRule.SameAppFrontAllowed(
+            focusInFront: true, leftAt: long.MaxValue, now: 10_000, graceMs: 500,
+            leftBy: 0, candidateHwnd: NewExcel));
+
+        // User clicked Desktop / unattached Explorer 150 ms before double-clicking an .xlsx (< 500 ms grace) -> MUST reject!
+        Assert.False(NewWindowRule.SameAppFrontAllowed(
+            focusInFront: false, leftAt: 10_000, now: 10_150, graceMs: 500,
+            leftBy: DesktopOrExplorer, candidateHwnd: NewExcel));
+
+        // Newly created Excel window itself took foreground before EVENT_OBJECT_CREATE arrived (150 ms <= 500 ms) -> allowed!
+        Assert.True(NewWindowRule.SameAppFrontAllowed(
+            focusInFront: false, leftAt: 10_000, now: 10_150, graceMs: 500,
+            leftBy: NewExcel, candidateHwnd: NewExcel));
+
+        // Office splash/helper took foreground before workbook creation (150 ms <= 500 ms) -> allowed!
+        Assert.True(NewWindowRule.SameAppFrontAllowed(
+            focusInFront: false, leftAt: 10_000, now: 10_150, graceMs: 500,
+            leftBy: DesktopOrExplorer, candidateHwnd: NewExcel, leftByOfficeChain: true));
+
+        // Grace expired (> 500 ms) -> rejected even for candidate itself.
+        Assert.False(NewWindowRule.SameAppFrontAllowed(
+            focusInFront: false, leftAt: 10_000, now: 10_600, graceMs: 500,
+            leftBy: NewExcel, candidateHwnd: NewExcel));
+    }
+
+    [Fact]
+    public void IsBrokenByOther_distinguishes_outside_window_from_candidate_foreground_first()
+    {
+        const nint Browser = 0x1001, Excel = 0x2002;
+        _t.Foreground(Browser, ("Work", "Work", "Edge"), focusHost: false, _now, fromBrowser: true);
+        Assert.False(_t.IsBrokenByOther(Excel));
+
+        // Outside Explorer/Desktop takes foreground -> broken by other for Excel.
+        At(100);
+        _t.Foreground(Taskbar, null, focusHost: false, _now);
+        Assert.True(_t.IsBrokenByOther(Excel));
+        Assert.False(_t.IsBrokenByOther(Taskbar));
+    }
+
+    [Fact]
+    public void Excel_created_while_outside_does_not_join_if_user_returns_to_Focus_before_it_shows()
+    {
+        const nint Browser = 0x1001, OutsideExcel = 0x2002;
+        _t.Foreground(Browser, ("Work", "Work", "Edge"), focusHost: false, _now, fromBrowser: true);
+
+        // User clicks Desktop / outside Explorer -> breaks claim.
+        At(200);
+        _t.Foreground(Taskbar, null, focusHost: false, _now);
+        Assert.True(_t.IsBrokenByOther(OutsideExcel));
+
+        // Outside Excel creates its window while user is outside -> Created must NOT record it.
+        At(300);
+        _t.Created(OutsideExcel, _now);
+
+        // User clicks back into Focus while Excel is still loading -> claim resets, but OutsideExcel is not new!
+        At(1_000);
+        _t.Foreground(Browser, ("Work", "Work", "Edge"), focusHost: false, _now, fromBrowser: true);
+        Click();
+        At(2_000);
+        Assert.False(_t.IsNew(OutsideExcel, _now, NewWindowRule.OfficeLaunchGraceMs));
+        Assert.Null(_t.Shown(OutsideExcel, OutsideExcel, _now, _input, splash: false, process: "EXCEL"));
+    }
+
+    [Fact]
+    public void Outside_Excel_created_before_returning_to_Focus_fails_IsNewSinceClaim()
+    {
+        const nint Browser = 0x1001, OutsideExcel = 0x2002;
+        _t.Foreground(Browser, ("Work", "Work", "Edge"), focusHost: false, _now, fromBrowser: true);
+        // Suppose OutsideExcel was somehow created while unbroken at t=1000, then user left and returned at t=4000.
+        At(1_000);
+        _t.Created(OutsideExcel, _now);
+        At(2_000);
+        _t.Foreground(Taskbar, null, focusHost: false, _now);
+        At(4_000);
+        _t.Foreground(Browser, ("Work", "Work", "Edge"), focusHost: false, _now, fromBrowser: true);
+
+        At(6_000);
+        Assert.False(_t.IsNewSinceClaim(OutsideExcel, _now, NewWindowRule.OfficeLaunchGraceMs));
+    }
+
+    [Fact]
+    public void IsBrokenByOther_is_true_after_Refused_and_GivenBack_clears_chain()
+    {
+        const nint Browser = 0x1001, ChildWin = 0x3003, NewExcel = 0x4004;
+        _t.Foreground(Browser, ("Work", "Work", "Edge"), focusHost: false, _now, fromBrowser: true);
+        Click();
+        At(100);
+        _t.Created(ChildWin, _now);
+        _t.Foreground(ChildWin, null, focusHost: false, _now);
+        Assert.NotNull(_t.Shown(ChildWin, ChildWin, _now, _input, splash: false, process: "notepad"));
+
+        // Refusing the foreground chain window breaks the claim with _brokenBy = 0; IsBrokenByOther must still be true.
+        _t.Refused(ChildWin);
+        Assert.True(_t.IsBrokenByOther(NewExcel));
+
+        // Same for GivenBack on a foreground chain window.
+        At(500);
+        _t.Foreground(Browser, ("Work", "Work", "Edge"), focusHost: false, _now, fromBrowser: true);
+        Click();
+        At(100);
+        _t.Created(ChildWin, _now);
+        _t.Foreground(ChildWin, null, focusHost: false, _now);
+        Assert.NotNull(_t.Shown(ChildWin, ChildWin, _now, _input, splash: false, process: "explorer"));
+        _t.GivenBack(ChildWin, _now);
+        Assert.True(_t.IsBrokenByOther(NewExcel));
     }
 }

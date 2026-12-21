@@ -1520,7 +1520,7 @@ public partial class ViewWindow : Window, IViewHost
                     else
                         Store.Log($"web page: Office protocol navigation cancelled (not user-initiated: {a.Uri.TrimStart().Split(':')[0]})");
                 }
-                else if (a.IsUserInitiated && SafeLinks.IsWebUrl(a.Uri))
+                else if (a.IsUserInitiated && !a.IsRedirected && SafeLinks.IsWebUrl(a.Uri))
                 {
                     tab.HostWindow?.NoteWebLaunch(tab, SafeLinks.IsSharePointUrl(a.Uri));
                 }
