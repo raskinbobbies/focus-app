@@ -409,6 +409,7 @@ public sealed partial class ViewManager
                 known.Tab.MailStoreId ??= storeId;
                 if (known.Ws == ws && replaceClosed != null && ws.Tabs.Contains(replaceClosed))
                 {
+                    if (replaceClosed.GlobalPin) known.Tab.GlobalPin = true;
                     if (known.Tab.PoppedOut && HostOf(ws) is { } host && host.CurrentView == ws && ShownRules.HostShows(host, ws, replaceClosed))
                     {
                         host.TabGone(ws, replaceClosed);
@@ -419,6 +420,7 @@ public sealed partial class ViewManager
                         HostOf(ws)?.TabRemoving(replaceClosed);
                         ws.Tabs.Remove(replaceClosed);
                     }
+                    if (known.Tab.GlobalPin) NotifyGlobalPinsChanged();
                     Save();
                 }
                 if (known.Ws == ws && !quiet) ShowFound(known);
@@ -436,6 +438,8 @@ public sealed partial class ViewManager
             {
                 if (replaceClosed != null && ws.Tabs.Contains(replaceClosed))
                 {
+                    found.Tab.TabId = replaceClosed.TabId;
+                    if (replaceClosed.GlobalPin) found.Tab.GlobalPin = true;
                     var at = ws.Tabs.IndexOf(replaceClosed);
                     found.Tab.Area = replaceClosed.Area;
                     ShownRules.Back(ws, found.Tab, replaceClosed.PaneId);
@@ -451,6 +455,7 @@ public sealed partial class ViewManager
                     if (now >= 0 && at < ws.Tabs.Count && now != at) ws.Tabs.Move(now, at);
                     if (clearedClosed && !quiet) HostOf(ws)?.ShowPopped(found.Tab, front: true);
                     HostOf(ws)?.SyncStrips(ws);
+                    if (found.Tab.GlobalPin) NotifyGlobalPinsChanged();
                 }
                 found.Tab.MailEntryId ??= entryId;
                 found.Tab.MailStoreId ??= storeId;

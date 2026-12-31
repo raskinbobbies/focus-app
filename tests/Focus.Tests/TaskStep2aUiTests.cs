@@ -114,7 +114,7 @@ public class TaskStep2aUiTests
         Assert.DoesNotContain("TaskNextStepText", allNames);
 
         var topRow = doc.Descendants(p + "DockPanel").Single(e => (string?)e.Attribute(x + "Name") == "TopRow");
-        Assert.Equal("0", (string?)topRow.Attribute("Grid.Row"));
+        Assert.Equal("1", (string?)topRow.Attribute("Grid.Row"));
 
         var topChildren = topRow.Elements().ToList();
         var pillGridIndex = topChildren.FindIndex(e => e.Descendants().Any(d => (string?)d.Attribute(x + "Name") == "Pill"));

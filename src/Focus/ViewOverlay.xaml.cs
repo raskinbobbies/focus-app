@@ -99,6 +99,7 @@ public partial class ViewOverlay : Window
     TaskPillPopover? _taskPopover;
     readonly DispatcherTimer _taskTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     bool _listApps; // the open list is the apps half's
+    AppsScope _appsScope = AppsScope.ThisView;
     // The part of the pill the press was on, and whether the search was open then.
     enum Part { None, Views, Apps, Search, Overview, Task }
     Part _downPart;
@@ -146,6 +147,11 @@ public partial class ViewOverlay : Window
         // WPF raises Loaded before SourceInitialized here: placed once both happened (OverlayStart).
         Loaded += (_, _) => { if (_start.Loaded()) PlaceFirstSoon(); };
         Pill.PreviewMouseLeftButtonDown += Down;
+        Pill.PreviewMouseDown += (_, e) =>
+        {
+            if (e.ChangedButton == MouseButton.XButton1) { CloseList("back"); _views.GoBack(); e.Handled = true; }
+            else if (e.ChangedButton == MouseButton.XButton2) { CloseList("forward"); _views.GoForward(); e.Handled = true; }
+        };
         Pill.MouseMove += (_, _) => { _dpiMoved = false; Move(); };
         Pill.PreviewMouseLeftButtonUp += Up;
         Pill.LostMouseCapture += (_, _) => { if (_pressed) Up(null, null); };
@@ -297,7 +303,13 @@ public partial class ViewOverlay : Window
         AppTitle.Text = tab != null ? TitleOf(tab)
             : tabs.Count == 0 ? "No apps" : tabs.Count == 1 ? "1 app" : $"{tabs.Count} apps";
         AutomationProperties.SetName(this, $"{Title}, app: {AppTitle.Text}");
-        if (_listApps) _list?.SetRows(TabRows());
+        if (_listApps)
+        {
+            var showScope = AllAppsRules.ShowOverlayScopeToggle(_views.Views.Count);
+            if (!showScope) _appsScope = AppsScope.ThisView;
+            _list?.SetScopeToggle(showScope, _appsScope);
+            _list?.SetRows(TabRows());
+        }
     }
 
     static string TitleOf(TabBase t) => string.IsNullOrWhiteSpace(t.Title) ? "(untitled)" : t.Title;
@@ -342,18 +354,33 @@ public partial class ViewOverlay : Window
         if (e.PropertyName is nameof(TabBase.Title) or nameof(TabBase.Icon) or nameof(TabBase.Area)) RefreshApps();
     }
 
-    /// The apps list: the view's app and web tabs in tab-bar order, greyed ones dimmed. Picking one does what a
-    /// click on its tab does (ViewManager.PickTab).
+    /// The apps list: current view's tabs (This view) or every view's tabs (All views), greyed ones dimmed.
+    /// Picking one does what a click on its tab does (ViewManager.PickTab).
     List<SwitcherItem> TabRows()
     {
+        if (_appsScope == AppsScope.AllViews && AllAppsRules.ShowOverlayScopeToggle(_views.Views.Count))
+            return AllTabRows();
         if (_views.LastView is not { } ws) return [];
-        var tabs = _views.PillTabs(ws);
+        var tabs = _views.OrderedViewTabs(ws);
         if (tabs.Count == 0) return [new SwitcherItem("No apps", null, AppsGlyph, "", "", false, () => { }) { Dim = true }];
         var shown = Shown(ws, tabs);
         return tabs.Select(t => new SwitcherItem(TitleOf(t), null, t.Icon == null ? t.FallbackGlyph : "",
             t.HelperStopped ? "Helper stopped" : t.IsClosed ? "Closed" : t.PoppedOut ? "Popped out" : "", "", t == shown,
-            () => Picked(ws, t, "pill list")) { Icon = t.Icon, Dim = t.IsClosed || t.HelperStopped }).ToList();
+            () => Picked(ws, t, "list")) { Icon = t.Icon, Dim = t.IsClosed || t.HelperStopped }).ToList();
     }
+
+    List<SwitcherItem> AllTabRows()
+    {
+        var last = _views.LastView;
+        var shown = last != null ? Shown(last, _views.OrderedViewTabs(last)) : null;
+        var all = AllAppsRules.FlattenAllApps(_views.Views, ws => ws == last, ws => _views.OrderedViewTabs(ws));
+        if (all.Count == 0) return [new SwitcherItem("No apps", null, AppsGlyph, "", "", false, () => { }) { Dim = true }];
+        return all.Select(m => new SwitcherItem(TitleOf(m.Tab), null, m.Tab.Icon == null ? m.Tab.FallbackGlyph : "",
+            ViewName(m.View), "", m.View == last && m.Tab == shown, () => Picked(m.View, m.Tab, "list"))
+            { Icon = m.Tab.Icon, Dim = m.Tab.IsClosed || m.Tab.HelperStopped, DetailColour = m.View.Colour }).ToList();
+    }
+
+    static string ViewName(Workspace ws) => string.IsNullOrWhiteSpace(ws.Name) ? "(unnamed)" : ws.Name;
 
     /// Kept after the pick: showing the tab assigns the view's ActiveTab, which forgets the last pick.
     void Picked(Workspace ws, TabBase t, string cause)
@@ -581,7 +608,10 @@ public partial class ViewOverlay : Window
         var work = Native.MonitorInfo(Native.MonitorFromWindow(_hwnd, Native.MONITOR_DEFAULTTONEAREST)).rcWork;
         var inset = PillInset(r);
         _listApps = apps;
-        var l = _list = new ViewOverlayList(apps ? "Apps" : "Views", apps ? TabRows() : Rows(), BoxOf(r), BoxOf(work), inset, Px(GapDip), PillContains, delta => Wheel(apps, delta));
+        _appsScope = AppsScope.ThisView;
+        var showScope = apps && AllAppsRules.ShowOverlayScopeToggle(_views.Views.Count);
+        Action<AppsScope>? onScope = apps ? scope => { _appsScope = scope; _list?.SetRows(TabRows()); } : null;
+        var l = _list = new ViewOverlayList(apps ? "Apps" : "Views", apps ? TabRows() : Rows(), BoxOf(r), BoxOf(work), inset, Px(GapDip), PillContains, delta => Wheel(apps, delta), onScope, showScope);
         l.Closed += (_, _) => { if (_list == l) { _list = null; _listOpenedOverFg = IntPtr.Zero; } };
         l.Open();
     }
@@ -819,14 +849,20 @@ sealed class ViewOverlayList : Window
     readonly int _pillInset, _gap;
     readonly Func<Native.POINT, bool> _onPill;
     readonly Action<int>? _onWheel;
+    Border? _scopeBar;
+    Action<AppsScope>? _syncScope;
     AltReleaseWatch? _watch;
     IntPtr _hwnd;
+    int _cardInset;
     bool _closing;
     internal IntPtr Hwnd => _hwnd;
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct WINDOWPOS { public IntPtr hwnd, hwndInsertAfter; public int x, y, cx, cy; public uint flags; }
+
     /// pill: the pill window's rectangle; work: its monitor's work area; pillInset: its card's left edge from
     /// its window's (pixels).
-    public ViewOverlayList(string name, List<SwitcherItem> rows, Box pill, Box work, int pillInset, int gap, Func<Native.POINT, bool> onPill, Action<int>? onWheel = null)
+    public ViewOverlayList(string name, List<SwitcherItem> rows, Box pill, Box work, int pillInset, int gap, Func<Native.POINT, bool> onPill, Action<int>? onWheel = null, Action<AppsScope>? onScopeChanged = null, bool showScopeBar = false)
     {
         _pill = pill;
         _work = work;
@@ -853,6 +889,9 @@ sealed class ViewOverlayList : Window
         var app = Application.Current;
         var row = new Style(typeof(ListBoxItem), (Style)app.FindResource("SwitcherRow"));
         row.Setters.Add(new EventSetter(PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler(Row_Click)));
+        var hdr = new DataTrigger { Binding = new System.Windows.Data.Binding(nameof(SwitcherItem.Header)), Value = true };
+        hdr.Setters.Add(new Setter(IsEnabledProperty, false));
+        row.Triggers.Add(hdr);
         _list.ItemContainerStyle = row;
         _list.ItemTemplate = (DataTemplate)app.FindResource("SwitcherRowTemplate");
         _list.Focusable = false;
@@ -862,9 +901,21 @@ sealed class ViewOverlayList : Window
         _list.SetResourceReference(ForegroundProperty, "Fg");
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(_list, name);
+        UIElement body = _list;
+        if (onScopeChanged != null)
+        {
+            var dock = new DockPanel();
+            var up = OverlayPlace.OpensUp(_pill, _work);
+            (_scopeBar, _syncScope) = MakeScopeBar(onScopeChanged, up);
+            _scopeBar.Visibility = showScopeBar ? Visibility.Visible : Visibility.Collapsed;
+            DockPanel.SetDock(_scopeBar, up ? Dock.Bottom : Dock.Top);
+            dock.Children.Add(_scopeBar);
+            dock.Children.Add(_list);
+            body = dock;
+        }
         var shadow = new Border { CornerRadius = new CornerRadius(14), Effect = (System.Windows.Media.Effects.Effect)app.FindResource("MenuShadow") };
         shadow.SetResourceReference(Border.BackgroundProperty, "Content");
-        var card = _card = new Border { CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1), Padding = new Thickness(8), SnapsToDevicePixels = true, Child = _list };
+        var card = _card = new Border { CornerRadius = new CornerRadius(14), BorderThickness = new Thickness(1), Padding = new Thickness(8), SnapsToDevicePixels = true, Child = body };
         card.SetResourceReference(Border.BackgroundProperty, "Content");
         card.SetResourceReference(Border.BorderBrushProperty, "Stroke");
         _root.Children.Add(shadow);
@@ -879,6 +930,66 @@ sealed class ViewOverlayList : Window
             _onWheel(e.Delta);
         };
         Closed += (_, _) => { _closing = true; StopWatching(); };
+    }
+
+    static (Border Bar, Action<AppsScope> Sync) MakeScopeBar(Action<AppsScope> onScopeChanged, bool opensUp)
+    {
+        var btnStyle = (Style)Application.Current.FindResource("Btn");
+        var thisBtn = new Button { Style = btnStyle, Content = "This view", Focusable = false, Height = 26, Padding = new Thickness(10, 0, 10, 0), FontSize = 12.5 };
+        var allBtn = new Button { Style = btnStyle, Content = "All views", Focusable = false, Height = 26, Padding = new Thickness(10, 0, 10, 0), FontSize = 12.5, Margin = new Thickness(2, 0, 0, 0) };
+        Ui.SetRadius(thisBtn, new CornerRadius(6));
+        Ui.SetRadius(allBtn, new CornerRadius(6));
+        AutomationProperties.SetName(thisBtn, "This view");
+        AutomationProperties.SetName(allBtn, "All views");
+        void StyleSeg(Button b, bool active)
+        {
+            b.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            if (active)
+            {
+                b.SetResourceReference(BackgroundProperty, "MenuHover");
+                b.SetResourceReference(BorderBrushProperty, "MenuHover");
+                b.SetResourceReference(ForegroundProperty, "MenuHoverFg");
+            }
+            else
+            {
+                b.Background = Brushes.Transparent;
+                b.SetResourceReference(BorderBrushProperty, "Subtle");
+                b.SetResourceReference(ForegroundProperty, "Muted");
+            }
+        }
+        var current = AppsScope.ThisView;
+        void Sync(AppsScope scope)
+        {
+            current = scope;
+            StyleSeg(thisBtn, scope == AppsScope.ThisView);
+            StyleSeg(allBtn, scope == AppsScope.AllViews);
+        }
+        void Select(AppsScope scope)
+        {
+            if (current == scope) return;
+            Sync(scope);
+            onScopeChanged(scope);
+        }
+        Sync(AppsScope.ThisView);
+        thisBtn.Click += (_, _) => Select(AppsScope.ThisView);
+        allBtn.Click += (_, _) => Select(AppsScope.AllViews);
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        panel.Children.Add(thisBtn);
+        panel.Children.Add(allBtn);
+        var margin = opensUp ? new Thickness(0, 6, 0, 0) : new Thickness(0, 0, 0, 6);
+        var bar = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(2), Margin = margin, HorizontalAlignment = HorizontalAlignment.Left, SnapsToDevicePixels = true, Child = panel };
+        bar.SetResourceReference(Border.BackgroundProperty, "Subtle");
+        return (bar, Sync);
+    }
+
+    public void SetScopeToggle(bool visible, AppsScope scope)
+    {
+        if (_scopeBar == null) return;
+        _syncScope?.Invoke(scope);
+        var vis = visible ? Visibility.Visible : Visibility.Collapsed;
+        if (_scopeBar.Visibility == vis) return;
+        _scopeBar.Visibility = vis;
+        if (_hwnd != IntPtr.Zero && IsVisible) FitRows();
     }
 
     double ScrollableHeight() => FindScrollViewer(_list)?.ScrollableHeight ?? 0;
@@ -911,11 +1022,25 @@ sealed class ViewOverlayList : Window
         UpdateLayout();
         Native.GetWindowRect(_hwnd, out var r);
         // The card's left edge from this window's, measured on screen like the pill's: the same rounding at any DPI.
-        var inset = (int)Math.Round(_card.PointToScreen(new Point(0, 0)).X) - r.Left;
-        var (x, y) = OverlayPlace.ListAt(_pill, r.Width, r.Height, _work, _gap, _pillInset, inset);
+        _cardInset = (int)Math.Round(_card.PointToScreen(new Point(0, 0)).X) - r.Left;
+        var (x, y) = OverlayPlace.ListAt(_pill, r.Width, r.Height, _work, _gap, _pillInset, _cardInset);
         Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        HwndSource.FromHwnd(_hwnd)?.AddHook(AnchorHook);
         Appear(up: OverlayPlace.OpensUp(_pill, _work)); // the slide comes from the pill, as the chevron points
         _watch = new AltReleaseWatch(_ => { }, () => Dismiss("escape"), ButtonDown);
+    }
+
+    /// Re-anchors the popup in the same SetWindowPos whenever SizeToContent resizes it (e.g. toggling This view | All views).
+    IntPtr AnchorHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WM_WINDOWPOSCHANGING = 0x46;
+        if (msg != WM_WINDOWPOSCHANGING || lParam == IntPtr.Zero) return IntPtr.Zero;
+        var pos = Marshal.PtrToStructure<WINDOWPOS>(lParam);
+        if ((pos.flags & Native.SWP_NOSIZE) != 0) return IntPtr.Zero;
+        (pos.x, pos.y) = OverlayPlace.ListAt(_pill, pos.cx, pos.cy, _work, _gap, _pillInset, _cardInset);
+        pos.flags &= ~Native.SWP_NOMOVE;
+        Marshal.StructureToPtr(pos, lParam, false);
+        return IntPtr.Zero;
     }
 
     /// At most 12 rows, and never more than fit on the side it opens (in this monitor's DIPs, with the room
@@ -924,7 +1049,7 @@ sealed class ViewOverlayList : Window
     {
         var room = OverlayPlace.ListRoom(_pill, _work, _gap) * 96.0 / Native.GetDpiForWindow(_hwnd); // as ViewOverlay.Px
         var around = _root.Margin.Top + _root.Margin.Bottom + _card.BorderThickness.Top + _card.BorderThickness.Bottom
-            + _card.Padding.Top + _card.Padding.Bottom;
+            + _card.Padding.Top + _card.Padding.Bottom + (_scopeBar?.Visibility == Visibility.Visible ? 38 : 0);
         _list.MaxHeight = Math.Max(46, Math.Min(464, Math.Floor(room - around))); // one 38 px row and the list's 8 at the least
     }
 
@@ -948,7 +1073,7 @@ sealed class ViewOverlayList : Window
 
     void Row_Click(object sender, MouseButtonEventArgs e)
     {
-        if ((sender as ListBoxItem)?.DataContext is not SwitcherItem item || _closing) return;
+        if ((sender as ListBoxItem)?.DataContext is not SwitcherItem { Header: false } item || _closing) return;
         e.Handled = true;
         StopWatching(); // before the switch: a slow one mustn't stall the hooks
         try { item.Run(); }

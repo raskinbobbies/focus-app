@@ -50,6 +50,7 @@ public class SettingsRowsTests
     static readonly (string Name, string Text)[] AddedTips =
     [
         ("About: Connect with Task", "Off by default. Connects locally for your Windows account only — nothing leaves your PC. While on, Task can open or update views, Focus can finish or snooze tasks, add next-step notes, create tasks from tabs or emails, sync your theme, and suggest view names using Task's local AI."),
+        ("About: Show view strip", "Shows a slim bar of view pills above the tab strip whenever you have two or more views. Hover a view to peek at its tabs, middle-click to close a view, or drag tabs onto a pill to move them."),
     ];
 
     /// The x:Names inside each page's More (none for a page that has none).

@@ -19,9 +19,12 @@ namespace FocusApp;
 /// treat it as a normal window.
 public partial class ViewWindow
 {
-    const int WM_NCCALCSIZE = 0x0083, WM_NCHITTEST = 0x0084, WM_NCACTIVATE = 0x0086, WM_NCMOUSEMOVE = 0x00A0, WM_NCLBUTTONDOWN = 0x00A1,
-        WM_NCLBUTTONUP = 0x00A2, WM_NCLBUTTONDBLCLK = 0x00A3, WM_NCMOUSELEAVE = 0x02A2, WM_MOUSEMOVE = 0x0200,
+    const int WM_MOUSEACTIVATE = 0x0021, WM_NCCALCSIZE = 0x0083, WM_NCHITTEST = 0x0084, WM_NCACTIVATE = 0x0086, WM_NCMOUSEMOVE = 0x00A0,
+        WM_NCLBUTTONDOWN = 0x00A1, WM_NCLBUTTONUP = 0x00A2, WM_NCLBUTTONDBLCLK = 0x00A3, WM_NCRBUTTONUP = 0x00A5, WM_NCXBUTTONDOWN = 0x00AB, WM_NCXBUTTONDBLCLK = 0x00AD,
+        WM_NCMOUSELEAVE = 0x02A2, WM_MOUSEMOVE = 0x0200, WM_LBUTTONDOWN = 0x0201, WM_LBUTTONDBLCLK = 0x0203, WM_XBUTTONDOWN = 0x020B, WM_XBUTTONDBLCLK = 0x020D,
         WM_DPICHANGED = 0x02E0, WM_DISPLAYCHANGE = 0x007E;
+    const int XBUTTON1 = 1, XBUTTON2 = 2;
+    bool _suppressVisitOnActivate, _wasForegroundBeforeClick, _mouseActivatePending;
     const int HTCLIENT = 1, HTCAPTION = 2, HTLEFT = 10, HTRIGHT = 11, HTTOP = 12, HTTOPLEFT = 13, HTTOPRIGHT = 14,
         HTMAXBUTTON = 9;
     const int SM_CXSIZEFRAME = 32, SM_CYSIZEFRAME = 33, SM_CXPADDEDBORDER = 92, HTNOWHERE = 0;
@@ -82,7 +85,9 @@ public partial class ViewWindow
                 return false;
             // Over maximise, Windows would track and draw its own old-style button: take the press and
             // click on release, like a WPF button.
-            case WM_NCLBUTTONDOWN or WM_NCLBUTTONDBLCLK when wParam.ToInt64() == HTMAXBUTTON:
+            case WM_NCLBUTTONDOWN or WM_NCLBUTTONDBLCLK:
+                _mouseActivatePending = false;
+                if (wParam.ToInt64() != HTMAXBUTTON) return false;
                 MaxButton.Tag = "Pressed";
                 ShowMaxTip(false);
                 return true;
@@ -91,6 +96,26 @@ public partial class ViewWindow
                 MaxButton.Tag = _maxHot ? "Hot" : null;
                 if (pressed) ToggleMaximize();
                 return true;
+            case WM_NCRBUTTONUP when wParam.ToInt64() == HTCAPTION:
+                int rx = (short)(lParam.ToInt64() & 0xFFFF), ry = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
+                if (Contains(ViewStripRow, rx, ry)) { ShowViewStripBackgroundMenu(); return true; }
+                return false;
+            case WM_MOUSEACTIVATE:
+                _wasForegroundBeforeClick = OwnsForeground() == true;
+                var mouseMsg = (int)((lParam.ToInt64() >> 16) & 0xFFFF);
+                var hasPos = Native.GetCursorPos(out var mp);
+                var onPins = hasPos && Contains(GlobalPinsStrip, mp.X, mp.Y);
+                _mouseActivatePending = onPins && mouseMsg is WM_LBUTTONDOWN or WM_LBUTTONDBLCLK;
+                _suppressVisitOnActivate = !IsActive && (mouseMsg is WM_XBUTTONDOWN or WM_XBUTTONDBLCLK or WM_NCXBUTTONDOWN or WM_NCXBUTTONDBLCLK
+                    || (hasPos && (Contains(BackButton, mp.X, mp.Y) || Contains(SearchButton, mp.X, mp.Y) || onPins
+                        || _stripPills.Any(p => p.View != _ws && Contains(p.Pill, mp.X, mp.Y)))));
+                return false;
+            // Mouse side buttons over TopRow's empty caption space (never over hosted apps or WebView2).
+            case WM_NCXBUTTONDOWN or WM_NCXBUTTONDBLCLK when (wParam.ToInt64() & 0xFFFF) == HTCAPTION:
+                var xbtn = (int)((wParam.ToInt64() >> 16) & 0xFFFF);
+                if (xbtn == XBUTTON1) { _views.GoBack(); result = (IntPtr)1; return true; }
+                if (xbtn == XBUTTON2) { _views.GoForward(); result = (IntPtr)1; return true; }
+                return false;
             case WM_DPICHANGED:
                 SetMaxHot(false);
                 RelayoutAfterDisplayChange();
@@ -197,11 +222,21 @@ public partial class ViewWindow
         return p.X >= 0 && p.Y >= 0 && p.X < e.ActualWidth && p.Y < e.ActualHeight;
     }
 
-    /// Empty space in the top row: nothing under the pointer that takes clicks or tooltips (the pill, the
-    /// active task timer badge, a tab, a button, the rename box). The tab strip's own background counts as empty.
+    /// Empty space in the view strip or top row: nothing under the pointer that takes clicks or tooltips (view
+    /// pills, the pill, the active task timer badge, a tab, a button, the rename box).
     bool IsCaption(int x, int y)
     {
+        if (Contains(ViewStripRow, x, y))
+        {
+            var stripHit = ViewStripRow.InputHitTest(ViewStripRow.PointFromScreen(new Point(x, y))) as DependencyObject;
+            for (var d = stripHit; d != null && d != ViewStripRow; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+                if (d is ButtonBase or TextBoxBase or ListBoxItem or Thumb or ScrollBar) return false;
+            return true;
+        }
         if (!Contains(TopRow, x, y)) return false;
+        // InputHitTest skips disabled controls; keep BackButton/SearchButton HTCLIENT so disabled tooltips & menus work.
+        if (Contains(BackButton, x, y) || Contains(SearchButton, x, y)) return false;
+        if (Contains(GlobalPinsStrip, x, y)) return false;
         var hit = TopRow.InputHitTest(TopRow.PointFromScreen(new Point(x, y))) as DependencyObject;
         for (var d = hit; d != null && d != TopRow; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
             if (d is ButtonBase or TextBoxBase or ListBoxItem or Thumb or ScrollBar || ReferenceEquals(d, TaskTimerBadge)) return false;

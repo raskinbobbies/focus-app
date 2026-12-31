@@ -33,9 +33,11 @@ Drag any open window by its title bar to bring up a drop strip at the edge of th
 
 ## Switching views
 
+- **Compact view strip & hover peek:** When you have 2 or more views, a slim strip above the top bar lists every view with its app icons. Click a view to switch, hover a pill to peek and 1-click any tab inside it, middle-click to close a view, or drag a tab onto a pill to move it (toggleable in **Settings → Views & tabs**).
+- **Back, recent tabs, and global pins:** Click **Back** beside the view pill (or use mouse Back/Forward buttons over Focus chrome) to jump straight back to your previous tab across views, and right-click **Back** for recent cross-view tabs. Right-click any tab to **Pin across all views** (up to 6 icon-only quick-jump pins beside the pill; clicking the active pin toggles right back).
+- **Quick switcher & All Open Apps (`Ctrl+Alt+K` or Search button):** Browse **Views**, **All Apps**, and recent tabs with zero typing, or search by view name, tab title, or app/process name (including multi-word and space-insensitive queries; rebind to `Ctrl+Alt+Space` or turn off in **Settings**). The view dropdown and floating pill's Apps list also let you jump straight to tabs across all views.
+- **All Views overview (`Alt+Q` or overview button):** Inspect layouts, click tab chips along the bottom of any view card to jump straight to a tab, type to filter by view name or tab title, or close a view with `×`.
 - **Windows taskbar multi-view previews:** Hover Focus's taskbar icon to see live thumbnail previews of every docked view side by side, and click any card to switch straight to that view.
-- `Ctrl+Alt+K`: open the **Quick switcher** to search across every view and tab (rebind to `Ctrl+Alt+Space` or turn off in **Settings**).
-- `Alt+Q`: open the **All Views overview** to inspect layouts, jump into a pane, or close a view with `×`.
 - ``Alt+` `` / ``Alt+Shift+` ``: cycle through recent views, or press `Ctrl+Alt+1…9` to jump by number.
 - Scroll on the view pill in the top bar—or use the optional **floating view switcher** pill at the edge of any window—for quick switching.
 

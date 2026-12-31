@@ -86,6 +86,7 @@ public partial class ViewWindow
         if (_ws == null || !_ws.Tabs.Contains(t) || !t.PoppedOut || t.GivenBack || !Native.IsWindow(t.Hwnd)) return;
         var place = t.PopHidden || !t.PopShown;
         t.PopHidden = false;
+        if (!_noKeyboard && TabHistory.ShouldRecordCause(_selectCause)) _views.RecordTabVisit(_ws, t);
         if (!((IViewHost)this).IsShown) return;
         ShowPopped(t, front: true, place: place);
         Store.Log($"show popup 0x{t.Hwnd.ToInt64():X} [{t.Process}] in \"{_ws.Name}\"");

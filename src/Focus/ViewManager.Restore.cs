@@ -114,8 +114,11 @@ public sealed partial class ViewManager
         var hostShows = ShownRules.HostShows(host, ws, tab);
         var wasActive = ShownRules.Shows(ws, tab) || hostShows;
         quiet &= !(wasActive && IsShowing(ws)); // a slow window never pulls you back to a view you left
-        AddWindow(hwnd, ws, tagEmail: false, area: tab.Area, quiet: quiet, cause: "reopened", manual: manual); // an email is tagged below, with the move's untag on the same item
+        using (_tabHistory.BeginNavigating())
+            AddWindow(hwnd, ws, tagEmail: false, area: tab.Area, quiet: quiet, cause: "reopened", manual: manual); // an email is tagged below, with the move's untag on the same item
         if (FindWindowTab(hwnd) is not { } f || f.Ws != ws || !ws.Tabs.Contains(tab)) return;
+        if (was == null) f.Tab.TabId = tab.TabId;
+        if (tab.GlobalPin) f.Tab.GlobalPin = true;
         if (tab.IsEmail)
         {
             (f.Tab.MailEntryId, f.Tab.MailStoreId) = (tab.EntryId, tab.StoreId);
@@ -148,6 +151,7 @@ public sealed partial class ViewManager
         if (quiet) HideStrays("restore");
         PopOutAgain(ws, f.Tab, tab.Pop);
         if (tab.IsEmail) MailChanged?.Invoke(ws); // it leaves "In Outlook" now that it's open
+        if (f.Tab.GlobalPin) NotifyGlobalPinsChanged();
         Save();
         Store.Log($"reopened \"{tab.Title}\" in \"{ws.Name}\"");
     }
@@ -186,5 +190,20 @@ public sealed partial class ViewManager
         }
         catch (Exception ex) { Store.Log($"[outlook] untag moved email: {ex.GetType().Name}: {ex.Message}"); }
         if (IsShowing(from)) RefreshMail(from, force: true);
+    }
+
+    /// Trims any global pins beyond GlobalPinRules.MaxPins (e.g. a hand-edited workspaces.json or restored view).
+    /// When <paramref name="trimLast"/> is set (Undo restore), existing pins in other views stay intact and excess on <paramref name="trimLast"/> is trimmed.
+    internal void EnforceGlobalPinCap(Workspace? trimLast = null)
+    {
+        var views = trimLast != null && Views.Contains(trimLast)
+            ? Views.Where(v => v != trimLast).Append(trimLast)
+            : Views;
+        var trimmed = GlobalPinRules.EnforceCap(views.SelectMany(OrderedViewTabs), t => t.GlobalPin, (t, pin) => t.GlobalPin = pin);
+        if (trimmed > 0)
+        {
+            Store.Log($"global pins: trimmed {trimmed} excess pin(s) above {GlobalPinRules.MaxPins}");
+            NotifyGlobalPinsChanged();
+        }
     }
 }

@@ -90,4 +90,144 @@ public class TabSearchTests
         Assert.Equal(-1, Step(0, 1, [false, false]));
         Assert.Equal(0, Step(0, 1, [true]));               // a single row stays
     }
+
+    [Fact]
+    public void ProcessAndAppNamesMatchEvenWhenTitleDoesNot()
+    {
+        string[] others = ["AI", "T3 Code (Beta)", "T3 Code (Beta).exe"];
+        Assert.Equal(OtherContains, Rank("No project / Finding new things to build", others, "t3"));
+        Assert.Equal(OtherContains, Rank("No project / Finding new things to build", others, "T3 Code"));
+    }
+
+    [Fact]
+    public void MultiWordCrossFieldQueriesMatchAllTokens()
+    {
+        Assert.Equal(AllTokens, Rank("No project / Finding new things to build", ["AI", "T3 Code (Beta)"], "t3 build"));
+        Assert.Equal(AllTokens, Rank("No project / Finding new things to build", ["AI", "T3 Code (Beta)"], "ai t3"));
+        Assert.Equal(AllTokens, Rank("General Chat", ["Maple", "Discord", "Discord.exe"], "maple chat"));
+        Assert.Equal(AllTokens, Rank("Inbox - Gmail", ["Work", "brave", "Brave"], "brave gmail"));
+        Assert.Equal(NoMatch, Rank("No project / Finding new things to build", ["AI", "T3 Code (Beta)"], "t3 missing"));
+    }
+
+    [Fact]
+    public void CompactMatchFindsSpaceAndSeparatorStrippedQueries()
+    {
+        Assert.Equal(CompactMatch, Rank("No project / Finding new things to build", ["AI", "T3 Code (Beta)"], "t3code"));
+        Assert.Equal(CompactMatch, Rank("No project / Finding new things to build", ["AI", "T3 Code (Beta)"], "t3-code"));
+        Assert.Equal(CompactMatch, Rank("No project / Finding new things to build", ["AI", "T3 Code (Beta)"], "t3code build"));
+        Assert.Equal(CompactMatch, Rank("Program.cs", ["Work", "Code", "VS Code"], "vscode"));
+        Assert.Equal(CompactMatch, Rank("Standup", ["Work", "ms-teams", "Teams"], "msteams"));
+        Assert.Equal(CompactMatch, Rank("Alpha", ["T3 Code (Beta)"], "a t3code"));
+        Assert.Equal(NoMatch, Rank("No project / Finding new things to build", ["AI", "T3 Code (Beta)"], "t3code nope"));
+        Assert.Equal(NoMatch, Rank("Anything", ["Other"], "---"));
+        Assert.Equal(NoMatch, Rank("Inbox - Gmail", ["Work", "brave", "Brave"], "-a"));
+        Assert.Equal(NoMatch, Rank("No project / Finding new things to build", ["AI", "T3 Code (Beta)"], "a -"));
+        Assert.Equal(NoMatch, Rank("No project / Finding new things to build", ["AI", "T3 Code (Beta)"], "t3 ---"));
+        Assert.Equal(NoMatch, Rank("No project / Finding new things to build", ["AI", "T3 Code (Beta)"], "t3 -a"));
+    }
+
+    [Theory]
+    [InlineData("WINWORD.EXE", "Word")]
+    [InlineData("winword", "Word")]
+    [InlineData("EXCEL", "Excel")]
+    [InlineData("EXCEL.EXE", "Excel")]
+    [InlineData("POWERPNT.EXE", "PowerPoint")]
+    [InlineData("OUTLOOK.EXE", "Outlook")]
+    [InlineData("msedge.exe", "Edge")]
+    [InlineData("Code.exe", "VS Code")]
+    [InlineData("brave.exe", "Brave")]
+    [InlineData("chrome", "Chrome")]
+    [InlineData("firefox.exe", "Firefox")]
+    [InlineData("WindowsTerminal.exe", "Terminal")]
+    [InlineData("wt", "Terminal")]
+    [InlineData("explorer.exe", "File Explorer")]
+    [InlineData("ms-teams.exe", "Teams")]
+    [InlineData("Teams", "Teams")]
+    [InlineData("Slack.exe", "Slack")]
+    [InlineData("Discord.exe", "Discord")]
+    [InlineData("Notion.exe", "Notion")]
+    [InlineData("Obsidian.exe", "Obsidian")]
+    [InlineData("Spotify.exe", "Spotify")]
+    [InlineData(@"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE", "Word")]
+    [InlineData("T3 Code (Beta).exe", null)]
+    [InlineData("?", null)]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData(null, null)]
+    public void FriendlyAppNameMapsKnownExecutablesAndReturnsNullForUnknown(string? input, string? expected) =>
+        Assert.Equal(expected, FriendlyAppName(input));
+
+    [Fact]
+    public void RankOrderingPrefersExactOverTokensOverCompact()
+    {
+        Assert.True(TitleStarts < TitleContains
+            && TitleContains < OtherContains
+            && OtherContains < AllTokens
+            && AllTokens < CompactMatch);
+
+        var tabs = new List<T>
+        {
+            new("compact", "Beta notes", "V", "T3 Code"),
+            new("tokens", "Beta notes", "V", "t3code"),
+            new("other", "Notes", "V", "t3code beta app"),
+            new("contains", "My t3code beta notes", "V"),
+            new("starts", "T3code beta notes", "V"),
+            new("none", "Unrelated", "V", "Other"),
+        };
+        Assert.Equal(["starts", "contains", "other", "tokens", "compact"], Names(tabs, "t3code beta"));
+    }
+
+    [Fact]
+    public void QuickSwitcherWiresAppMetadataViewNameAndSafeBackgroundTitleRefresh()
+    {
+        var src = SourceText.Read("QuickSwitcher.xaml.cs");
+
+        var otherNames = SourceText.Body(src, "static IEnumerable<string?> OtherNames(TabBase t, Workspace ws)");
+        Assert.Contains("ViewName(ws)", otherNames);
+        Assert.Contains("w.Process", otherNames);
+        Assert.Contains("w.ExeFile", otherNames);
+        Assert.Contains("TabSearch.FriendlyAppName(", otherNames);
+        Assert.Contains("c.App", otherNames);
+        Assert.Contains("RestoreListed.Tab(Settings.Current.HandsOffApps, c.Window?.Exe, c.App)", otherNames);
+        Assert.Contains("c.AppName", otherNames);
+        Assert.Contains("TabSearch.FriendlyAppName(c.Window?.Exe)", otherNames);
+        Assert.True(otherNames.IndexOf("RestoreListed.Tab(Settings.Current.HandsOffApps, c.Window?.Exe, c.App)", StringComparison.Ordinal)
+            < otherNames.IndexOf("c.AppName", StringComparison.Ordinal));
+
+        var tabRows = SourceText.Body(src, "List<SwitcherItem> TabRows(string q)");
+        Assert.Contains("OtherNames(m.Tab, m.Ws)", tabRows);
+
+        var refresh = SourceText.Body(src, "void RefreshBackgroundTabTitles()");
+        Assert.Contains("w.Released", refresh);
+        Assert.Contains("w.GivenBack", refresh);
+        Assert.Contains("w.HelperStopped", refresh);
+        Assert.Contains("w.Saved.ViaHelper", refresh);
+        Assert.Contains("Settings.Current.HandsOffApps", refresh);
+        Assert.Contains("Native.GetPid(w.Hwnd)", refresh);
+        Assert.Contains("pid != w.Saved.Pid", refresh);
+        Assert.Contains("HandsOff.LookPid(pid, w.Saved.Pid) != ZSeen.Fine", refresh);
+        Assert.Contains("Native.IsWindow(w.Hwnd)", refresh);
+        Assert.Contains("w.RefreshTitle()", refresh);
+        // Hands-off and live PID ownership checks must run before Native.IsWindow / RefreshTitle.
+        Assert.True(refresh.IndexOf("Settings.Current.HandsOffApps", StringComparison.Ordinal)
+            < refresh.IndexOf("Native.GetPid(w.Hwnd)", StringComparison.Ordinal));
+        Assert.True(refresh.IndexOf("HandsOff.LookPid(pid, w.Saved.Pid) != ZSeen.Fine", StringComparison.Ordinal)
+            < refresh.IndexOf("Native.IsWindow(w.Hwnd)", StringComparison.Ordinal));
+
+        // Called once on search open and cycle->search transition, never on every keystroke in Rebuild or Filter_TextChanged.
+        var ctor = SourceText.Body(src, "public QuickSwitcher(ViewManager views, List<Workspace>? order");
+        Assert.Contains("if (!Cycling) RefreshBackgroundTabTitles();", ctor);
+        Assert.True(ctor.IndexOf("RefreshBackgroundTabTitles()", StringComparison.Ordinal)
+            < ctor.IndexOf("Rebuild()", StringComparison.Ordinal));
+
+        var startSearch = SourceText.Body(src, "void StartSearch(string text)");
+        Assert.Contains("RefreshBackgroundTabTitles();", startSearch);
+        Assert.True(startSearch.IndexOf("RefreshBackgroundTabTitles()", StringComparison.Ordinal)
+            < startSearch.IndexOf("Insert(text)", StringComparison.Ordinal));
+
+        var rebuild = SourceText.Body(src, "void Rebuild()");
+        Assert.DoesNotContain("RefreshBackgroundTabTitles", rebuild);
+        var filterChanged = SourceText.Body(src, "void Filter_TextChanged(");
+        Assert.DoesNotContain("RefreshBackgroundTabTitles", filterChanged);
+    }
 }

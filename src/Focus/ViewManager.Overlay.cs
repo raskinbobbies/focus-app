@@ -44,7 +44,7 @@ public sealed partial class ViewManager
         var over = BehindSwitcher; // not the closing switcher: Esc gives the keyboard back to it
         _switcher?.Dismiss();
         var s = _switcher = QuickSwitcher.AtPill(this, anchor, over);
-        s.Closed += (_, _) => { if (_switcher == s) _switcher = null; };
+        WatchSwitcherClose(s);
         s.Show();
     }
 
@@ -76,11 +76,18 @@ public sealed partial class ViewManager
     public void PickTab(Workspace ws, TabBase tab, string cause = "quick switcher")
     {
         if (Quitting || !Views.Contains(ws) || !ws.Tabs.Contains(tab)) return;
-        if (Open(ws, cause) is not IViewHost host || host.CurrentView != ws) { Store.Log($"tab pick: {ws.Name} didn't open for a tab"); return; }
-        var told = _helperTells;
-        host.ShowTab(ws, tab, cause);
-        if (tab is ClosedTab c) Reopen(ws, c);
-        else if (tab is WindowTab { HelperStopped: true } w && _helperTells == told) TellHelperStopped(w);
+        var tabId = tab.TabId;
+        var alreadyNavigating = _tabHistory.IsNavigating;
+        using (_tabHistory.BeginNavigating())
+        {
+            if (Open(ws, cause) is not IViewHost host || host.CurrentView != ws) { Store.Log($"tab pick: {ws.Name} didn't open for a tab"); return; }
+            var told = _helperTells;
+            host.ShowTab(ws, tab, cause);
+            if (tab is ClosedTab c) Reopen(ws, c);
+            else if (tab is WindowTab { HelperStopped: true } w && _helperTells == told) TellHelperStopped(w);
+        }
+        var current = ws.Tabs.Contains(tab) ? tab : ws.Tabs.FirstOrDefault(t => t.TabId == tabId);
+        if (!alreadyNavigating && current != null) RecordTabVisit(ws, current);
     }
 
     /// After a wheel switch over a pill (ViewWheel, the overlay's apps half): ws's window comes to the front as a

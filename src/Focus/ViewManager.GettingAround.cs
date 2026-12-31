@@ -8,6 +8,163 @@ public sealed partial class ViewManager
     Hotkeys? _hotkeys;
     QuickSwitcher? _switcher;
     readonly AltSync _alt = new();
+    readonly TabHistory _tabHistory = new();
+    bool _restoringStartup;
+    long _switcherClosedAt;
+
+    /// True while a QuickSwitcher is open, or closed within windowMs (e.g. dismissed on SearchButton mouse-down).
+    public bool SwitcherOpen => _switcher != null;
+    public bool SwitcherJustClosed(long windowMs = 300) =>
+        _switcher == null && _switcherClosedAt != 0 && Environment.TickCount64 - _switcherClosedAt < windowMs;
+
+    void WatchSwitcherClose(QuickSwitcher s) =>
+        s.Closed += (_, _) => { if (_switcher == s) { _switcher = null; _switcherClosedAt = Environment.TickCount64; } };
+
+    /// Cross-view tab history changed (visit recorded, back/forward stepped, or a view/tab closed or renamed).
+    public event Action? HistoryChanged;
+
+    /// Global pinned tabs changed (pinned/unpinned, reordered, view/tab removed, closed, reopened, or replaced).
+    public event Action? GlobalPinsChanged;
+
+    internal void NotifyGlobalPinsChanged() => GlobalPinsChanged?.Invoke();
+
+    public int GlobalPinCount =>
+        Views.Sum(v => v.Tabs.Count(t => t.GlobalPin && t is not WindowTab { Released: true }));
+
+    internal List<TabBase> OrderedViewTabs(Workspace ws) => GlobalPinRules.MergeOrdered(PillTabs(ws), ws.Tabs);
+
+    /// Globally pinned tabs in Views order and each view's ordered tabs (including popped-out emails), capped at GlobalPinRules.MaxPins.
+    public IReadOnlyList<(Workspace View, TabBase Tab)> GlobalPinnedTabs()
+    {
+        var list = new List<(Workspace View, TabBase Tab)>(GlobalPinRules.MaxPins);
+        foreach (var ws in Views)
+        {
+            foreach (var tab in OrderedViewTabs(ws))
+            {
+                if (!tab.GlobalPin || tab is WindowTab { Released: true }) continue;
+                list.Add((ws, tab));
+                if (list.Count >= GlobalPinRules.MaxPins) return list;
+            }
+        }
+        return list;
+    }
+
+    public bool SetGlobalPin(Workspace ws, TabBase tab, bool pin)
+    {
+        if (Quitting || !Views.Contains(ws) || !ws.Tabs.Contains(tab) || tab is WindowTab { Released: true }) return false;
+        if (pin && !GlobalPinRules.CanPin(GlobalPinCount, tab.GlobalPin)) return false;
+        if (tab.GlobalPin == pin) return true;
+        tab.GlobalPin = pin;
+        Save();
+        NotifyGlobalPinsChanged();
+        return true;
+    }
+
+    internal bool IsGlobalPinActive(Workspace ws, TabBase tab)
+    {
+        var hostWin = HostWindowOf(ws);
+        var host = hostWin as IViewHost;
+        var isPoppedOut = tab is WindowTab { PoppedOut: true };
+        var isPoppedVisible = false;
+        if (tab is WindowTab { PoppedOut: true, PopHidden: false, PopShown: true, Released: false } pop
+            && !pop.GivenBack && pop.Hwnd != IntPtr.Zero && !Settings.Current.HandsOffApps.MatchesOrUnknown(pop.ExeFile))
+        {
+            var pid = Native.GetPid(pop.Hwnd);
+            isPoppedVisible = pid != 0 && pid == pop.Saved.Pid && HandsOff.LookPid(pid, pop.Saved.Pid) == ZSeen.Fine
+                && Native.IsWindow(pop.Hwnd) && Native.IsWindowVisible(pop.Hwnd) && !Native.IsIconic(pop.Hwnd);
+        }
+        var cur = _tabHistory.Current;
+        return GlobalPinRules.IsPinActive(
+            isShowingView: IsShowing(ws),
+            showingAll: ShowingAll,
+            hostShown: host is { IsShown: true },
+            isClosedTab: tab is ClosedTab,
+            isLaunchpadOpen: hostWin?.IsLaunchpadOpen == true,
+            isPoppedOut: isPoppedOut,
+            isPoppedVisible: isPoppedVisible,
+            isHostActiveTab: host?.ActiveTab == tab,
+            hasHistoryCurrent: cur != null,
+            matchesHistoryCurrent: cur == new TabVisit(ws.Id, tab.TabId));
+    }
+
+    public void ClickGlobalPin(Workspace ws, TabBase tab, bool allowToggleBack = true)
+    {
+        if (Quitting || !Views.Contains(ws) || !ws.Tabs.Contains(tab) || tab is WindowTab { Released: true }) return;
+        if (GlobalPinRules.ChooseClickAction(IsGlobalPinActive(ws, tab), CanGoBack, allowToggleBack) == GlobalPinAction.GoBack)
+            GoBack();
+        else
+            PickTab(ws, tab, "global pin");
+    }
+
+    public bool CanGoBack => _tabHistory.PeekBack(VisitExists) != null;
+    public bool CanGoForward => _tabHistory.PeekForward(VisitExists) != null;
+    public (Workspace View, TabBase Tab)? BackTarget => ResolveVisit(_tabHistory.PeekBack(VisitExists));
+
+    /// Last up to <paramref name="max"/> distinct recent cross-view tabs, excluding <paramref name="exclude"/> if given.
+    public IReadOnlyList<(Workspace View, TabBase Tab)> RecentTabs(int max = 8, TabBase? exclude = null)
+    {
+        TabVisit? ex = null;
+        if (exclude != null && Views.FirstOrDefault(v => v.Tabs.Contains(exclude)) is { } exWs)
+            ex = new TabVisit(exWs.Id, exclude.TabId);
+        return RecentTabsFrom(_tabHistory.RecentDistinct(max, VisitExists, ex));
+    }
+
+    /// Last up to <paramref name="max"/> distinct recent cross-view tabs, excluding the current history visit
+    /// (falling back to <paramref name="fallbackExclude"/> when history has no current visit).
+    public IReadOnlyList<(Workspace View, TabBase Tab)> RecentTabsExcludingCurrent(int max = 8, TabBase? fallbackExclude = null)
+    {
+        var ex = _tabHistory.Current;
+        if (ex == null && fallbackExclude != null && Views.FirstOrDefault(v => v.Tabs.Contains(fallbackExclude)) is { } exWs)
+            ex = new TabVisit(exWs.Id, fallbackExclude.TabId);
+        return RecentTabsFrom(_tabHistory.RecentDistinct(max, VisitExists, ex));
+    }
+
+    List<(Workspace View, TabBase Tab)> RecentTabsFrom(IReadOnlyList<TabVisit> visits)
+    {
+        var list = new List<(Workspace View, TabBase Tab)>(visits.Count);
+        foreach (var v in visits)
+            if (ResolveVisit(v) is { } found) list.Add(found);
+        return list;
+    }
+
+    public bool GoBack() => StepTabHistory(forward: false);
+    public bool GoForward() => StepTabHistory(forward: true);
+
+    bool StepTabHistory(bool forward)
+    {
+        if (Quitting) return false;
+        var next = forward ? _tabHistory.GoForward(VisitExists) : _tabHistory.GoBack(VisitExists);
+        if (next is not { } visit || ResolveVisit(visit) is not var (ws, tab)) return false;
+        using (_tabHistory.BeginNavigating())
+            PickTab(ws, tab, forward ? "forward" : "back");
+        HistoryChanged?.Invoke();
+        return true;
+    }
+
+    internal void RecordTabVisit(Workspace ws, TabBase tab)
+    {
+        if (Quitting || _restoringStartup || _tabHistory.IsNavigating) return;
+        if (!Views.Contains(ws) || !ws.Tabs.Contains(tab) || tab is WindowTab { Released: true }) return;
+        if (_tabHistory.Record(ws.Id, tab.TabId))
+            HistoryChanged?.Invoke();
+    }
+
+    void PruneTabHistory()
+    {
+        if (_tabHistory.Prune(VisitExists))
+            HistoryChanged?.Invoke();
+    }
+
+    bool VisitExists(TabVisit v) => ResolveVisit(v) != null;
+
+    (Workspace View, TabBase Tab)? ResolveVisit(TabVisit? visit)
+    {
+        if (visit is not { } v) return null;
+        var ws = Views.FirstOrDefault(w => w.Id == v.WorkspaceId);
+        if (ws == null) return null;
+        var tab = ws.Tabs.FirstOrDefault(t => t.TabId == v.TabId && t is not WindowTab { Released: true });
+        return tab != null ? (ws, tab) : null;
+    }
 
     /// Show all windows ("Step out"): every attached window of every view is visible, still attached and
     /// owned by its view window, and the view windows say "Not focused". Picking a view (Open) ends it:
@@ -110,7 +267,7 @@ public sealed partial class ViewManager
         }
         if (Quitting) return;
         var s = _switcher = new QuickSwitcher(this, over);
-        s.Closed += (_, _) => { if (_switcher == s) _switcher = null; };
+        WatchSwitcherClose(s);
         s.Show();
     }
 
@@ -187,7 +344,7 @@ public sealed partial class ViewManager
         }
         var s = _switcher = new QuickSwitcher(this, order, start, front, fg, altUnknown: alt == ViewCyclePress.AltAt.Unknown,
             altStale: alt == ViewCyclePress.AltAt.Unconfirmed);
-        s.Closed += (_, _) => { if (_switcher == s) _switcher = null; };
+        WatchSwitcherClose(s);
         s.Show();
         s.StartWatching();
     }

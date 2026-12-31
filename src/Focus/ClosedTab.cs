@@ -163,14 +163,15 @@ public sealed record SavedTab(string Kind, string? Title = null, string? Url = n
     [property: JsonConverter(typeof(Store.Lenient<string?>))] string? Area = null,
     [property: JsonConverter(typeof(Store.Lenient<bool?>))] bool? Parked = null,
     [property: JsonConverter(typeof(PopOutRule.SavedJson))] int[]? Pop = null,
-    [property: JsonConverter(typeof(SplitSave.IdJson)), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? Pane = null)
+    [property: JsonConverter(typeof(SplitSave.IdJson)), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? Pane = null,
+    [property: JsonConverter(typeof(Store.Lenient<bool?>)), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? GlobalPin = null)
 {
     /// With the tab's area ("Top", "Left", "Bottom"; 2026-11-27). Older files have none: the tab goes where
     /// new tabs go, which an older settings file set from its tab layout (Settings.Parse).
     /// With its pane too (fractal), for the in-memory Undo records; a save writes the pane only for a split view
     /// (Store.ToSaved), so a one-pane view's file is unchanged.
     public static SavedTab? From(TabBase t) =>
-        ForTab(t) is { } s ? s with { Area = t.Area.ToString(), Pane = t.PaneId == Guid.Empty ? null : t.PaneId } : null;
+        ForTab(t) is { } s ? s with { Area = t.Area.ToString(), Pane = t.PaneId == Guid.Empty ? null : t.PaneId, GlobalPin = GlobalPinRules.SaveFlag(t.GlobalPin) } : null;
 
     public TabBase? ToTab()
     {
@@ -178,6 +179,7 @@ public sealed record SavedTab(string Kind, string? Title = null, string? Url = n
         if (tab is ClosedTab { IsApp: false } c) c.Parked = ParkRule.LoadFlag(Parked);
         if (tab != null && Enum.TryParse<TabArea>(Area, ignoreCase: true, out var a) && Enum.IsDefined(a) && !int.TryParse(Area, out _)) tab.Area = a;
         if (tab != null && Pane is { } p) tab.PaneId = p; // a pane the view no longer has means its first (ShownRules.PaneOf)
+        if (tab != null && GlobalPinRules.LoadFlag(GlobalPin)) tab.GlobalPin = true;
         return tab;
     }
 

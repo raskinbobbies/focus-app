@@ -28,6 +28,18 @@
                     <TextBlock x:Name="TypeHint" Text="Type to search" Margin="14,0,0,0" Visibility="Collapsed"
                                VerticalAlignment="Center" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
                 </Grid>
+                <!-- Empty-state mode toggle (hidden while cycling or typing). Focusable="False" keeps typing in Filter. -->
+                <Border x:Name="ModeRow" DockPanel.Dock="Top" Margin="0,6,0,0" HorizontalAlignment="Left"
+                        Background="{DynamicResource Subtle}" CornerRadius="8" Padding="2" SnapsToDevicePixels="True">
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="ViewsModeBtn" Style="{StaticResource Btn}" local:Ui.Radius="6" Content="Views"
+                                Focusable="False" Height="26" Padding="10,0" FontSize="12.5" Click="ViewsMode_Click"
+                                AutomationProperties.Name="Views"/>
+                        <Button x:Name="AllAppsModeBtn" Style="{StaticResource Btn}" local:Ui.Radius="6" Content="All Apps"
+                                Focusable="False" Height="26" Padding="10,0" FontSize="12.5" Margin="2,0,0,0" Click="AllAppsMode_Click"
+                                AutomationProperties.Name="All Apps"/>
+                    </StackPanel>
+                </Border>
                 <!-- Not focusable: the keyboard stays in the box, which moves the selection. -->
                 <ListBox x:Name="List" Margin="0,8,0,0" ItemTemplate="{StaticResource SwitcherRowTemplate}" MaxHeight="464" Focusable="False" BorderThickness="0"
                          Background="Transparent" Foreground="{DynamicResource Fg}"

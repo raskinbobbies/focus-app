@@ -210,7 +210,7 @@ public class PillWheelTests
     {
         var window = SourceText.Read("ViewWindow.xaml.cs");
         var pillClick = SourceText.Body(window, "void Pill_Click(");
-        Assert.Contains("menu.PreviewMouseWheel += (_, we) => DismissMenuOnWheel(menu, we);", pillClick);
+        Assert.Contains("menu.PreviewMouseWheel += (_, we) => { if (!IsInSubmenu(we.OriginalSource as DependencyObject, menu)) DismissMenuOnWheel(menu, we); };", pillClick);
 
         var ctor = SourceText.Body(window, "public ViewWindow(");
         Assert.Contains("ctx.PreviewMouseWheel += (_, we) => DismissMenuOnWheel(ctx, we);", ctor);

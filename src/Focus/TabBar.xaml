@@ -95,7 +95,7 @@
              the selected tab). The scrollbar is hidden so the strip keeps its height. -->
         <!-- TabIndex: the chrome's tab order (ViewWindow.xaml). -->
         <ListBox x:Name="Strip" Background="Transparent" Foreground="{DynamicResource Fg}" BorderThickness="0"
-                 AutomationProperties.Name="Tabs" KeyboardNavigation.TabIndex="2"
+                 AutomationProperties.Name="Tabs" KeyboardNavigation.TabIndex="4"
                  ItemTemplate="{StaticResource TabTemplate}" IsSynchronizedWithCurrentItem="False"
                  ScrollViewer.VerticalScrollBarVisibility="Disabled"
                  ScrollViewer.HorizontalScrollBarVisibility="Hidden">
@@ -114,7 +114,7 @@
 
         <!-- Vertical: sidebar list grouped Files · Web · Apps, groups collapsible. -->
         <ListBox x:Name="Side" Background="{DynamicResource Surface}" Foreground="{DynamicResource Fg}" BorderThickness="0" Visibility="Collapsed"
-                 AutomationProperties.Name="Tabs" KeyboardNavigation.TabIndex="2"
+                 AutomationProperties.Name="Tabs" KeyboardNavigation.TabIndex="4"
                  ItemTemplate="{StaticResource TabTemplate}" ItemContainerStyle="{StaticResource RowItem}"
                  IsSynchronizedWithCurrentItem="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.GroupStyle>

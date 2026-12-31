@@ -71,6 +71,8 @@ partial class ViewWindow
         var bar = new TabBar(TabArea.Top, t => ShownRules.PaneOf(ShownLayout(), t.PaneId) == id);
         WireList(bar); // as every tab list: a tab of another pane focuses its pane first (Activate)
         bar.DragHost = this; // drag tabs (or the selection) onto another pane: ViewWindow.PaneDrag.cs
+        bar.BackAsked += () => _views.GoBack();
+        bar.ForwardAsked += () => _views.GoForward();
         bar.EmptyClicked += () => FocusPane(id);
         var more = new Button
         {
@@ -129,6 +131,7 @@ partial class ViewWindow
         ws.ActiveTab = null;
         foreach (var bar in Bars) bar.Select(null);
         SyncEmailSelection();
+        SyncGlobalPinVisuals();
         AddressBar.Visibility = Visibility.Collapsed;
         UpdateEmpty();
     }

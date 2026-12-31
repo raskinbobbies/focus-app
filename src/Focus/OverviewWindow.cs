@@ -4,9 +4,11 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace FocusApp;
@@ -28,8 +30,10 @@ sealed class OverviewWindow : Window
     readonly ObservableCollection<Workspace> _all;
     /// The views watched now: _all as it was at the last change (a deleted view drops its tile and its watch).
     readonly List<Workspace> _views = [];
+    readonly HashSet<TabBase> _watchedTabs = [];
     readonly Func<TabBase, bool> _shown;
     readonly Action<Workspace, Guid?> _pick;
+    readonly Action<Workspace, TabBase>? _pickTab;
     readonly Action<Workspace>? _close;
     /// The tiles in world units; the stage clips it to the window and hosts the top-right close button.
     readonly Canvas _world = new();
@@ -40,22 +44,25 @@ sealed class OverviewWindow : Window
     readonly List<Workspace> _drawn = [];
     /// Each drawn tile's frame, in _drawn's order: an arrow key restyles two of them, nothing is drawn again (sweep2 5).
     readonly List<Border> _frames = [];
+    readonly ControlTemplate _chipTemplate = ChipTemplate();
     OverviewThumbs? _thumbs;
+    ContextMenu? _overflowMenu;
     /// What a landing does once the overview has closed (switch to the picked view and pane); null: just leave.
     Action? _landed;
     OverviewKeys.OvDrawKey? _lastDraw;
     string _filter = "";
     int _at, _cols = 1, _stateVersion;
-    bool _closed, _leaving, _drawQueued, _closingView;
+    bool _closed, _leaving, _drawQueued, _closingView, _mouseDown, _deferredDraw;
     internal bool Leaving => _leaving || _closed;
 
     /// Opens the overview over host, closing one already open. views: in grid order, watched. from: selected first.
     /// shown: on screen as it opened (only those can be live). pick: switch to that view, once closed.
     internal static OverviewWindow Open(Window host, ObservableCollection<Workspace> views, Workspace? from,
-        Func<TabBase, bool> shown, Action<Workspace, Guid?> pick, Action<Workspace>? close = null)
+        Func<TabBase, bool> shown, Action<Workspace, Guid?> pick, Action<Workspace, TabBase>? pickTab = null,
+        Action<Workspace>? close = null)
     {
         if (Current is { _leaving: false } open) open.Close();
-        var w = new OverviewWindow(host, views, from, shown, pick, close);
+        var w = new OverviewWindow(host, views, from, shown, pick, pickTab, close);
         Current = w;
         w.Show();
         if (!w._closed && !w.IsActive) w.BringToForeground(); // it takes the keys; Deactivated closes it
@@ -63,12 +70,13 @@ sealed class OverviewWindow : Window
     }
 
     OverviewWindow(Window host, ObservableCollection<Workspace> views, Workspace? from, Func<TabBase, bool> shown,
-        Action<Workspace, Guid?> pick, Action<Workspace>? close = null)
+        Action<Workspace, Guid?> pick, Action<Workspace, TabBase>? pickTab = null, Action<Workspace>? close = null)
     {
         _host = host;
         _all = views;
         _shown = shown;
         _pick = pick;
+        _pickTab = pickTab;
         _close = close;
         Owner = host;
         WindowStyle = WindowStyle.None;
@@ -103,7 +111,9 @@ sealed class OverviewWindow : Window
         PreviewKeyDown += (_, e) => { if (Press(Map(e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key), null)) e.Handled = true; };
         TextInput += (_, e) => { if (Press(OvKey.None, e.Text)) e.Handled = true; };
         Loaded += (_, _) => { BringToForeground(); Draw(); };
+        MouseLeftButtonDown += (_, e) => { if (!FromCloseButton(e.OriginalSource)) _mouseDown = true; };
         MouseLeftButtonUp += (_, e) => { if (!FromCloseButton(e.OriginalSource)) Click(e.GetPosition(_stage)); };
+        AddHandler(MouseLeftButtonUpEvent, new MouseButtonEventHandler((_, _) => { _mouseDown = false; FlushDeferredDraw(); }), handledEventsToo: true);
         // Switching away (Alt+Tab, a click on another app) leaves the overview: it never stays on top of that app.
         // A landing cut short by the switch drops its view switch: Focus never takes the front back from that app.
         Deactivated += (_, _) => { if (!_closed && !_leaving && !_closingView) { _landed = null; Close(); } };
@@ -151,6 +161,9 @@ sealed class OverviewWindow : Window
     void Click(Point p)
     {
         if (_closed || _leaving) return;
+        if (!_mouseDown) return;
+        _mouseDown = false;
+        if (_overflowMenu is { IsOpen: true }) { CloseOverflowMenu(); return; }
         var land = OverviewRules.Land(p.X, p.Y, OvCamera.Identity, _tiles);
         var id = OverviewKeys.PickedView(land);
         // A pane clicked: that view with that pane focused (OverviewZoom.LandPane); its name or frame: the view as it was.
@@ -168,6 +181,19 @@ sealed class OverviewWindow : Window
         Close();
     }
 
+    /// Closes the overview, then jumps directly to a specific tab inside view.
+    void LandTab(Workspace view, TabBase tab)
+    {
+        if (_closed || _leaving) return;
+        if (_pickTab != null)
+        {
+            Action pick = () => _pickTab(view, tab);
+            _landed = pick;
+            Close();
+        }
+        else Land(view, null);
+    }
+
     /// Sits exactly on the host window: Focus's own windows only, in pixels so a per-monitor DPI host fits.
     void CoverHost()
     {
@@ -182,7 +208,12 @@ sealed class OverviewWindow : Window
     {
         if (_closed || _drawQueued) return;
         _drawQueued = true;
-        Dispatcher.BeginInvoke(() => { _drawQueued = false; Draw(); }, DispatcherPriority.Background);
+        Dispatcher.BeginInvoke(() =>
+        {
+            _drawQueued = false;
+            if (ShouldDeferTabRedraw()) { _deferredDraw = true; return; }
+            Draw();
+        }, DispatcherPriority.Background);
     }
 
     /// Builds every tile again and registers the live pictures afresh (the old ones are unregistered first).
@@ -194,7 +225,9 @@ sealed class OverviewWindow : Window
         if (!(w > 0 && h > 0)) return;
         var dpi = VisualTreeHelper.GetDpi(this);
         if (!OverviewKeys.ShouldDraw(_lastDraw, w, h, dpi.DpiScaleX, dpi.DpiScaleY, _filter, _stateVersion, out var key)) return;
+        _deferredDraw = false;
         _lastDraw = key;
+        CloseOverflowMenu();
         _thumbs?.Dispose();
         _thumbs = new OverviewThumbs(new WindowInteropHelper(this).Handle);
         _world.Children.Clear();
@@ -202,11 +235,11 @@ sealed class OverviewWindow : Window
         _tiles.Clear();
         _frames.Clear();
         _drawn.Clear();
-        _drawn.AddRange(OverviewKeys.Matching(_views.Select(v => v.Name).ToList(), _filter).Select(i => _views[i]));
+        _drawn.AddRange(_views.Where(v => OverviewRules.MatchesView(v.Name, v.Tabs.Select(t => t.Title), _filter)));
         _at = Math.Clamp(_at, 0, Math.Max(0, _drawn.Count - 1));
         var window = new OvRect(0, 0, w, h);
         var area = new OvRect(Edge, Edge, w - 2 * Edge, h - 2 * Edge);
-        if (_filter.Length > 0) Put(Text($"Views matching “{_filter}”" + (_drawn.Count == 0 ? ": none" : ""), "Muted"),
+        if (_filter.Length > 0) Put(Text($"Views & tabs matching “{_filter}”" + (_drawn.Count == 0 ? ": none" : ""), "Muted"),
             new OvRect(Edge, 4, Math.Max(0, w - 2 * Edge), Edge - 8));
         _cols = OverviewRules.Grid(_drawn.Count, area.W, area.H, w / h, Gap, LabelH).Cols;
         var tiles = OverviewRules.Tiles(_drawn.Count, area, w / h, Gap, LabelH);
@@ -241,8 +274,29 @@ sealed class OverviewWindow : Window
 
     FrameworkElement Header(Workspace view)
     {
-        var name = Text(view.Name, "Fg");
-        name.VerticalAlignment = VerticalAlignment.Center;
+        var name = new Grid { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
+        name.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        name.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        name.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var dot = new Ellipse { Width = 8, Height = 8, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+        if (ViewBrush(view.Colour) is { } brush) dot.Fill = brush;
+        else dot.SetResourceReference(Shape.FillProperty, "Accent");
+        name.Children.Add(dot);
+        var title = Text(view.Name, "Fg");
+        title.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(title, 1);
+        name.Children.Add(title);
+        if (view.Tabs.Count > 0)
+        {
+            var count = new TextBlock
+            {
+                Text = $"· {view.Tabs.Count}", FontSize = 11, Margin = new Thickness(5, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            count.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            Grid.SetColumn(count, 2);
+            name.Children.Add(count);
+        }
         if (_close == null || _all.Count < 1) return name;
         var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -271,6 +325,7 @@ sealed class OverviewWindow : Window
         _frames.Add(frame);
         StyleFrame(_frames.Count - 1, selected);
         Put(frame, tile);
+        var (previewRect, chipRect) = OverviewRules.SplitTile(tile, view.Tabs.Count > 0);
         // The view's panes as its window shows them: the tree it is shown with (one pane with Split panes off) and the
         // same maths as the real window, each pane holding the tab it shows there (OverviewZoom.PaneTab).
         var shown = ShownRules.LayoutOf(view);
@@ -278,13 +333,252 @@ sealed class OverviewWindow : Window
         var panes = new List<(string, OvRect)>();
         foreach (var (pane, px) in layout.Panes)
         {
-            var rect = OverviewRules.PaneInTile(new OvRect(px.Left, px.Top, px.Width, px.Height), window, tile);
+            var rect = OverviewRules.PaneInTile(new OvRect(px.Left, px.Top, px.Width, px.Height), window, previewRect);
             panes.Add((pane.ToString(), rect));
             DrawPane(OverviewZoom.PaneTab(shown, view.FocusedPane, view.ActiveTab, view.PaneShown, view.Tabs, t => t.PaneId,
                 t => t.PoppedOut, pane), rect);
         }
+        if (chipRect.H > 0) DrawChipStrip(view, chipRect);
         _tiles.Add(new OvTile(view.Id.ToString(), labelRect, tile, panes));
     }
+
+    void DrawChipStrip(Workspace view, OvRect chipRect)
+    {
+        var innerW = Math.Max(0, chipRect.W - 2 * Inset);
+        var innerH = Math.Max(0, chipRect.H - Inset);
+        if (innerW <= 0 || innerH <= 0) return;
+        var titles = view.Tabs.Select(t => t.Title).ToList();
+        var activeIdx = view.ActiveTab != null ? view.Tabs.IndexOf(view.ActiveTab) : -1;
+        var plan = OverviewRules.PlanChips(titles, innerW, _filter, activeIdx);
+        if (plan.Visible.Count == 0 && plan.Overflow.Count == 0) return;
+
+        var row = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        for (var i = 0; i < plan.Visible.Count; i++)
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 170 });
+        if (plan.Overflow.Count > 0)
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var accentBrush = ViewBrush(view.Colour);
+        for (var i = 0; i < plan.Visible.Count; i++)
+        {
+            var tabIdx = plan.Visible[i];
+            var tab = view.Tabs[tabIdx];
+            var chip = TabChip(view, tab, tab == view.ActiveTab, plan.Matching.Contains(tabIdx), accentBrush);
+            var hasNext = i < plan.Visible.Count - 1 || plan.Overflow.Count > 0;
+            chip.Margin = new Thickness(0, 0, hasNext ? OverviewRules.ChipGap : 0, 0);
+            Grid.SetColumn(chip, i);
+            row.Children.Add(chip);
+        }
+
+        if (plan.Overflow.Count > 0)
+        {
+            var overflowTabs = plan.Overflow.Select(i => view.Tabs[i]).ToList();
+            var anyMatch = plan.Overflow.Any(plan.Matching.Contains);
+            var more = OverflowChip(view, overflowTabs, anyMatch);
+            Grid.SetColumn(more, plan.Visible.Count);
+            row.Children.Add(more);
+        }
+
+        var strip = new Border
+        {
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(OverviewRules.StripPadX, 1, OverviewRules.StripPadX, 1),
+            Child = row,
+        };
+        strip.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        Put(strip, new OvRect(chipRect.X + Inset, chipRect.Y, innerW, innerH));
+    }
+
+    Button TabChip(Workspace view, TabBase tab, bool active, bool matched, Brush? viewAccent)
+    {
+        var label = TitleOf(tab);
+        var content = new Grid();
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var icon = ChipIcon(tab, matched);
+        content.Children.Add(icon);
+        var text = new TextBlock
+        {
+            Text = label, FontSize = 11, Margin = new Thickness(4, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+            FontWeight = matched || active ? FontWeights.SemiBold : FontWeights.Normal,
+        };
+        Grid.SetColumn(text, 1);
+        content.Children.Add(text);
+        if (!matched && !SystemParameters.HighContrast && (tab is ClosedTab || tab.HelperStopped)) content.Opacity = 0.65;
+
+        var btn = new Button
+        {
+            Height = 20, Padding = new Thickness(5, 0, 6, 0),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Focusable = false, Cursor = Cursors.Hand, ToolTip = label,
+            Template = _chipTemplate, Content = content,
+        };
+        if (matched)
+        {
+            btn.SetResourceReference(BackgroundProperty, "Accent");
+            btn.SetResourceReference(ForegroundProperty, "AccentFg");
+            btn.SetResourceReference(BorderBrushProperty, "Accent");
+        }
+        else if (active)
+        {
+            btn.SetResourceReference(BackgroundProperty, "Content");
+            btn.SetResourceReference(ForegroundProperty, "Fg");
+            if (viewAccent != null) btn.BorderBrush = viewAccent;
+            else btn.SetResourceReference(BorderBrushProperty, "Accent");
+        }
+        else
+        {
+            btn.SetResourceReference(BackgroundProperty, "Subtle");
+            btn.SetResourceReference(ForegroundProperty, "Fg");
+            btn.SetResourceReference(BorderBrushProperty, "Stroke");
+        }
+        AutomationProperties.SetName(btn, label);
+        btn.MouseLeftButtonUp += (_, e) => e.Handled = true;
+        btn.Click += (_, e) => { e.Handled = true; LandTab(view, tab); };
+        return btn;
+    }
+
+    Button OverflowChip(Workspace view, List<TabBase> overflowTabs, bool anyMatch)
+    {
+        var tipLines = overflowTabs.Take(12).Select(TitleOf).ToList();
+        if (overflowTabs.Count > 12) tipLines.Add($"… and {overflowTabs.Count - 12} more");
+        var btn = new Button
+        {
+            Height = 20, MinWidth = 28, Padding = new Thickness(5, 0, 5, 0),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Focusable = false, Cursor = Cursors.Hand,
+            ToolTip = string.Join("\n", tipLines),
+            Template = _chipTemplate,
+            Content = new TextBlock
+            {
+                Text = $"+{overflowTabs.Count}", FontSize = 11, FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        if (anyMatch)
+        {
+            btn.SetResourceReference(BackgroundProperty, "Accent");
+            btn.SetResourceReference(ForegroundProperty, "AccentFg");
+            btn.SetResourceReference(BorderBrushProperty, "Accent");
+        }
+        else
+        {
+            btn.SetResourceReference(BackgroundProperty, "Subtle");
+            btn.SetResourceReference(ForegroundProperty, "Muted");
+            btn.SetResourceReference(BorderBrushProperty, "Stroke");
+        }
+        AutomationProperties.SetName(btn, $"{overflowTabs.Count} more tabs in {view.Name}");
+        btn.MouseLeftButtonUp += (_, e) => e.Handled = true;
+        btn.Click += (_, e) => { e.Handled = true; OpenOverflowMenu(btn, view, overflowTabs); };
+        return btn;
+    }
+
+    void CloseOverflowMenu()
+    {
+        _mouseDown = false;
+        var menu = _overflowMenu;
+        _overflowMenu = null;
+        if (menu is { IsOpen: true }) menu.IsOpen = false;
+    }
+
+    void OpenOverflowMenu(Button anchor, Workspace view, List<TabBase> overflowTabs)
+    {
+        if (_closed || _leaving) return;
+        CloseOverflowMenu();
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_overflowMenu, menu)) _overflowMenu = null;
+            _mouseDown = false;
+            FlushDeferredDraw();
+        };
+        foreach (var tab in overflowTabs)
+        {
+            var matched = OverviewRules.MatchesTab(tab.Title, _filter);
+            var dimmed = !SystemParameters.HighContrast && (tab is ClosedTab || tab.HelperStopped);
+            var icon = ChipIcon(tab, onAccent: false, inheritForeground: true);
+            var header = new TextBlock
+            {
+                Text = TitleOf(tab), MaxWidth = 280, TextTrimming = TextTrimming.CharacterEllipsis,
+                FontWeight = matched || tab == view.ActiveTab ? FontWeights.SemiBold : FontWeights.Normal,
+            };
+            if (dimmed)
+            {
+                icon.Opacity = 0.65;
+                header.Opacity = 0.65;
+            }
+            var item = new MenuItem { Icon = icon, Header = header };
+            item.Click += (_, e) => { e.Handled = true; LandTab(view, tab); };
+            menu.Items.Add(item);
+        }
+        _overflowMenu = menu;
+        menu.IsOpen = true;
+    }
+
+    static FrameworkElement ChipIcon(TabBase tab, bool onAccent, bool inheritForeground = false)
+    {
+        if (tab.Icon is { } src)
+        {
+            var img = new Image { Source = src, Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            return img;
+        }
+        var glyph = new TextBlock
+        {
+            Text = tab.FallbackGlyph, FontSize = 11, Width = 14,
+            TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
+        glyph.SetResourceReference(FontFamilyProperty, "Glyphs");
+        if (!inheritForeground) glyph.SetResourceReference(TextBlock.ForegroundProperty, onAccent ? "AccentFg" : "Muted");
+        return glyph;
+    }
+
+    static ControlTemplate ChipTemplate()
+    {
+        var bd = new FrameworkElementFactory(typeof(Border));
+        bd.Name = "Bd";
+        bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
+        bd.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+        bd.SetValue(SnapsToDevicePixelsProperty, true);
+        bd.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding(nameof(Background))
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent),
+        });
+        bd.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding(nameof(BorderBrush))
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent),
+        });
+        var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+        cp.SetBinding(MarginProperty, new System.Windows.Data.Binding(nameof(Padding))
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent),
+        });
+        cp.SetBinding(HorizontalAlignmentProperty, new System.Windows.Data.Binding(nameof(HorizontalContentAlignment))
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent),
+        });
+        cp.SetBinding(VerticalAlignmentProperty, new System.Windows.Data.Binding(nameof(VerticalContentAlignment))
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent),
+        });
+        bd.AppendChild(cp);
+        var hover = new Trigger { Property = IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(OpacityProperty, 0.85, "Bd"));
+        var tpl = new ControlTemplate(typeof(Button)) { VisualTree = bd };
+        tpl.Triggers.Add(hover);
+        return tpl;
+    }
+
+    static Brush? ViewBrush(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return null;
+        try { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
+        catch { return null; }
+    }
+
+    static string TitleOf(TabBase tab) => string.IsNullOrWhiteSpace(tab.Title) ? "(untitled)" : tab.Title;
 
     void DrawPane(TabBase? tab, OvRect rect)
     {
@@ -351,20 +645,52 @@ sealed class OverviewWindow : Window
         var dpi = VisualTreeHelper.GetDpi(this);
         foreach (var (tab, world) in _live)
         {
-            var r = OvCamera.Identity.Map(new OvRect(world.X + Inset, world.Y + Inset, world.W - 2 * Inset, world.H - 2 * Inset));
+            var r = OvCamera.Identity.Map(new OvRect(world.X + Inset, world.Y + Inset,
+                Math.Max(0, world.W - 2 * Inset), Math.Max(0, world.H - 2 * Inset)));
             int Px(double v, double s) => (int)Math.Round(v * s);
             _thumbs.Place(tab, Px(r.X, dpi.DpiScaleX), Px(r.Y, dpi.DpiScaleY), Px(r.Right, dpi.DpiScaleX), Px(r.Bottom, dpi.DpiScaleY));
         }
     }
 
-    /// Watches each view in _all now (and no longer one that's gone): its tabs and its active tab.
+    /// Watches each view in _all now (and no longer one that's gone): its tabs, tab titles/icons, and its active tab.
     void Watch()
     {
         foreach (var v in _views) { v.Tabs.CollectionChanged -= OnTabs; v.PropertyChanged -= OnView; }
+        foreach (var t in _watchedTabs) t.PropertyChanged -= OnTab;
         _views.Clear();
+        _watchedTabs.Clear();
         if (_closed) return;
         _views.AddRange(_all);
         foreach (var v in _views) { v.Tabs.CollectionChanged += OnTabs; v.PropertyChanged += OnView; }
+        SyncWatchedTabs();
+    }
+
+    void SyncWatchedTabs()
+    {
+        if (_closed) return;
+        var current = _views.SelectMany(v => v.Tabs).ToHashSet();
+        foreach (var t in _watchedTabs.Where(t => !current.Contains(t)).ToList()) { t.PropertyChanged -= OnTab; _watchedTabs.Remove(t); }
+        foreach (var t in current) if (_watchedTabs.Add(t)) t.PropertyChanged += OnTab;
+    }
+
+    bool ShouldDeferTabRedraw() => _overflowMenu is { IsOpen: true } || _mouseDown || Mouse.LeftButton == MouseButtonState.Pressed;
+
+    void FlushDeferredDraw()
+    {
+        if (!_deferredDraw || _closed || _leaving || ShouldDeferTabRedraw()) return;
+        _deferredDraw = false;
+        DrawSoon();
+    }
+
+    void OnTab(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_closed) return;
+        if (e.PropertyName is nameof(TabBase.Title) or nameof(TabBase.Icon))
+        {
+            _stateVersion++;
+            if (ShouldDeferTabRedraw()) { _deferredDraw = true; return; }
+            DrawSoon();
+        }
     }
 
     /// A view was added, deleted or moved: its tile follows. A deleted view's tabs leave with it (OnTabs drops their
@@ -380,7 +706,7 @@ sealed class OverviewWindow : Window
 
     void OnView(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(Workspace.ActiveTab) or nameof(Workspace.Name) or nameof(Workspace.Layout))
+        if (e.PropertyName is nameof(Workspace.ActiveTab) or nameof(Workspace.Name) or nameof(Workspace.Layout) or nameof(Workspace.Colour))
         {
             _stateVersion++;
             DrawSoon();
@@ -392,6 +718,7 @@ sealed class OverviewWindow : Window
     void OnTabs(object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (_closed) return;
+        SyncWatchedTabs();
         _stateVersion++;
         if (e.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Move) { DrawSoon(); return; }
         foreach (var (tab, _) in _live.ToList())
@@ -402,6 +729,7 @@ sealed class OverviewWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        CloseOverflowMenu();
         _all.CollectionChanged -= OnViews;
         Watch();
         _thumbs?.Dispose();

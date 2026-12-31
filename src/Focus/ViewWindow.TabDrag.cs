@@ -29,7 +29,9 @@ public partial class ViewWindow : ITabDragHost
         _litZone = null;
         _tabDrag = show; // the sidebar stays open (or closed) through it
         HidePaneDrop(close: true);
-        if (show) (_dropSpot, _paneSpot) = (null, null);
+        HideViewStripDropHighlight();
+        if (show) { HideViewStripPeek(); _stripDropTarget = null; (_dropSpot, _paneSpot) = (null, null); }
+        else Dispatcher.BeginInvoke(() => { if (!_tabDrag) _stripDropTarget = null; });
         if (!show || _ws == null || !Host.IsVisible || _strips.Count > 0) return; // split: the panes take drops (PaneDrag)
         double w = Host.ActualWidth, h = Host.ActualHeight, band = 44;
         bool top = _top.IsEmpty, bottom = _bottom.IsEmpty;
@@ -98,9 +100,20 @@ public partial class ViewWindow : ITabDragHost
     {
         if (p is { } at && _ws != null)
         {
+            if (ViewStripDropAt(tabs, at))
+            {
+                HidePaneDrop(close: false);
+                _paneSpot = null;
+                foreach (var bar in Bars) bar.HideMark();
+                LightZone(null);
+                _dropSpot = null;
+                return true;
+            }
+            ClearViewStripDropTarget();
             DragOverSide(); // over the rail: it opens, to drop between its rows
             return PaneSpotAt(tabs, at) || SpotAt(tabs, at) != null;
         }
+        ClearViewStripDropTarget();
         HidePaneDrop(close: false);
         _paneSpot = null;
         foreach (var bar in Bars) bar.HideMark();
@@ -112,6 +125,7 @@ public partial class ViewWindow : ITabDragHost
     /// their order. One tab dragged there is shown after the drop, like a browser; a selection keeps the shown tab.
     void ITabDragHost.Drop(IReadOnlyList<TabBase> tabs, Native.POINT p)
     {
+        if (DropOnViewStrip(tabs)) return;
         if (DropOnPane(tabs) || _ws is not { } ws || _dropSpot is not { } spot) return;
         _dropSpot = null;
         var (area, before) = spot;

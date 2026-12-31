@@ -117,21 +117,37 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Row 0: focus view picker + top tab area + buttons -->
+        <!-- Row 0: compact always-visible view strip (ViewWindow.ViewStrip.cs); collapsed (zero height) when off or < 2 views. -->
+        <Border x:Name="ViewStripRow" Grid.Row="0" Background="{DynamicResource Surface}"
+                BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1"
+                Visibility="Collapsed" SnapsToDevicePixels="True"
+                PreviewMouseWheel="ViewStrip_PreviewMouseWheel"
+                MouseRightButtonUp="ViewStrip_MouseRightButtonUp">
+            <ScrollViewer x:Name="ViewStripScroller" VerticalScrollBarVisibility="Disabled"
+                          HorizontalScrollBarVisibility="Hidden" Focusable="False" PanningMode="HorizontalOnly">
+                <StackPanel x:Name="ViewStripPanel" Orientation="Horizontal" Margin="8,3,8,3"
+                            VerticalAlignment="Center"/>
+            </ScrollViewer>
+        </Border>
+
+        <!-- Row 1: focus view picker + top tab area + buttons -->
         <!-- Also the window's title bar (ViewWindow.Caption.cs): its empty space drags the window. -->
-        <DockPanel x:Name="TopRow" Grid.Row="0" Background="{DynamicResource Surface}" LastChildFill="True">
+        <DockPanel x:Name="TopRow" Grid.Row="1" Background="{DynamicResource Surface}" LastChildFill="True">
             <!-- The view pill: click = view menu, double-click or F2 = rename, right-click = rename, colour, split, park, or close. -->
-            <!-- Tab order (KeyboardNavigation.TabIndex, one window-wide group, left-to-right across TopRow then Row 1):
-                 pill 1 · tabs 2 (TabBar.xaml; top, then bottom area) · + 3 · email strip 4 · task actions 5..9 ·
-                 update pill 10 · pop out 11 · overview 12 · minimise 13, maximise 14, close 15 · address bar 16 · reload 17 ·
+            <!-- Tab order (KeyboardNavigation.TabIndex, one window-wide group, left-to-right across TopRow then Row 2):
+                 pill 1 · back 2 · search 3 · tabs 4 (TabBar.xaml; top, then bottom area) · + 5 · launchpad 6 ·
+                 email strip 7 · task actions 8 · update pill 9 · pop out 10 · overview 11 ·
+                 minimise 12, maximise 13, close 14 · address bar 15 · reload 16 ·
                  then the empty state's buttons, the pane dividers (split view), the page and the toast.
                  The sidebar is an overlay window of its own: F6 moves into it and back. -->
             <!-- 4 + 28 + 4: no higher than the tab strip (37.3), so the row keeps its height. -->
-            <Grid DockPanel.Dock="Left" Margin="8,4" VerticalAlignment="Center">
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+            <Grid Margin="8,4,4,4" VerticalAlignment="Center">
                 <Button x:Name="Pill" Width="168" HorizontalContentAlignment="Stretch"
                         Foreground="{DynamicResource Fg}" Click="Pill_Click" PreviewMouseLeftButtonDown="Pill_PreviewMouseLeftButtonDown"
                         ContextMenuOpening="Pill_ContextMenuOpening" PreviewGotKeyboardFocus="Pill_PreviewGotKeyboardFocus"
@@ -181,6 +197,28 @@
                          AutomationProperties.Name="View name" KeyDown="RenameBox_KeyDown"
                          LostKeyboardFocus="RenameBox_LostKeyboardFocus"/>
             </Grid>
+            <Button x:Name="BackButton" Style="{StaticResource IconBtn}" Content="&#xE72B;"
+                    Width="28" Height="28" FontSize="14" Margin="0,0,2,0" VerticalAlignment="Center"
+                    IsEnabled="False" ToolTipService.ShowOnDisabled="True" ContextMenuService.ShowOnDisabled="True"
+                    Click="BackButton_Click" ToolTip="No recent tab"
+                    ToolTipOpening="BackButton_ToolTipOpening" ContextMenuOpening="BackButton_ContextMenuOpening"
+                    AutomationProperties.Name="Back"
+                    AutomationProperties.HelpText="Go back to the previous tab. Right-click for recent tabs."
+                    KeyboardNavigation.TabIndex="2">
+                <Button.ContextMenu><ContextMenu Closed="BackMenu_Closed"/></Button.ContextMenu>
+            </Button>
+            <Button x:Name="SearchButton" Style="{StaticResource IconBtn}" Content="&#xE721;"
+                    Width="28" Height="28" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center"
+                    PreviewMouseLeftButtonDown="SearchButton_PreviewMouseLeftButtonDown"
+                    Click="SearchButton_Click" ToolTip="Search views and tabs"
+                    AutomationProperties.Name="Search views and tabs" KeyboardNavigation.TabIndex="3"/>
+            <!-- Compact icon-only global quick-jump pins (ViewWindow.GlobalPins.cs); collapsed (zero width) when 0 pinned. -->
+            <StackPanel x:Name="GlobalPinsStrip" Orientation="Horizontal"
+                        VerticalAlignment="Center" Margin="0,0,4,0" Visibility="Collapsed">
+                <Border Width="1" Height="16" Background="{DynamicResource Stroke}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                <StackPanel x:Name="GlobalPinsPanel" Orientation="Horizontal" VerticalAlignment="Center"/>
+            </StackPanel>
+            </StackPanel>
             <!-- Active task timer badge (Step 2a): inline in TopRow beside the view pill; tooltip shows title + next step. -->
             <Border x:Name="TaskTimerBadge" DockPanel.Dock="Left" Visibility="Collapsed"
                     VerticalAlignment="Center" Margin="0,0,6,0" Height="26" CornerRadius="13" Padding="9,0"
@@ -198,11 +236,11 @@
                  the main window to the taskbar (or hides a popped-out view to the tray). Maximise's glyph and
                  Close's tooltip are set in code. -->
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Stretch">
-                <Button Style="{StaticResource CaptionBtn}" Content="&#xE921;" Click="Minimize_Click" MouseEnter="MinimizeHover" KeyboardNavigation.TabIndex="13"
+                <Button Style="{StaticResource CaptionBtn}" Content="&#xE921;" Click="Minimize_Click" MouseEnter="MinimizeHover" KeyboardNavigation.TabIndex="12"
                         ToolTip="Minimise" AutomationProperties.Name="Minimise"/>
                 <Button x:Name="MaxButton" Style="{StaticResource CaptionBtn}" Content="&#xE922;" Click="Maximize_Click"
-                        KeyboardNavigation.TabIndex="14" AutomationProperties.Name="Maximise"/>
-                <Button x:Name="CloseButton" Style="{StaticResource CaptionCloseBtn}" Click="Close_Click" KeyboardNavigation.TabIndex="15"
+                        KeyboardNavigation.TabIndex="13" AutomationProperties.Name="Maximise"/>
+                <Button x:Name="CloseButton" Style="{StaticResource CaptionCloseBtn}" Click="Close_Click" KeyboardNavigation.TabIndex="14"
                         ToolTip="Minimize to taskbar (Quit from tray)" AutomationProperties.Name="Close"
                         AutomationProperties.HelpText="Minimizes Focus to the taskbar; quit Focus from the tray"/>
             </StackPanel>
@@ -212,11 +250,11 @@
             <StackPanel x:Name="ChromeCluster" DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,0" VerticalAlignment="Center">
                 <!-- Pop out (main window) or Pop back in (a popped-out view's own window); set in code. -->
                 <Button x:Name="PopButton" Style="{StaticResource IconBtn}" Margin="0,0,2,0"
-                        VerticalAlignment="Center" Click="Pop_Click" KeyboardNavigation.TabIndex="11"/>
+                        VerticalAlignment="Center" Click="Pop_Click" KeyboardNavigation.TabIndex="10"/>
                 <!-- The tooltip names Alt+Q only while the shortcut is on (ToolTipOpening, OverviewKeys.Tip). -->
                 <Button x:Name="OverviewButton" Style="{StaticResource IconBtn}" Content="&#xE80A;" Click="Overview_Click"
                         ToolTip="Overview of all views" ToolTipOpening="OverviewButton_ToolTipOpening"
-                        AutomationProperties.Name="Overview" KeyboardNavigation.TabIndex="12"/>
+                        AutomationProperties.Name="Overview" KeyboardNavigation.TabIndex="11"/>
             </StackPanel>
             <!-- Persistent cobalt Update pill: visible whenever UpdateService reports a newer release. -->
             <Button x:Name="UpdatePillButton" DockPanel.Dock="Right" Visibility="Collapsed"
@@ -224,7 +262,7 @@
                     Background="{DynamicResource Accent}" Foreground="{DynamicResource AccentFg}"
                     FontSize="12" FontWeight="SemiBold" Cursor="Hand"
                     FocusVisualStyle="{StaticResource FocusRingPill}"
-                    Click="UpdatePill_Click" KeyboardNavigation.TabIndex="10"
+                    Click="UpdatePill_Click" KeyboardNavigation.TabIndex="9"
                     AutomationProperties.Name="Update available">
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
@@ -275,7 +313,7 @@
                 <Button x:Name="TaskActionsButton" Style="{StaticResource Btn}"
                         Height="24" Padding="8,0" FontSize="12" Margin="0,0,4,0"
                         Click="TaskActions_Click" ToolTip="Task actions (Done, Snooze, Note, Reply with files)"
-                        AutomationProperties.Name="Task actions" KeyboardNavigation.TabIndex="6">
+                        AutomationProperties.Name="Task actions" KeyboardNavigation.TabIndex="8">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="Task" VerticalAlignment="Center"/>
                         <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="9"
@@ -289,7 +327,7 @@
                         VerticalAlignment="Center" Margin="2,0,4,0" Visibility="Collapsed">
                 <Border Width="1" Height="16" Background="{DynamicResource Stroke}" Margin="4,0,6,0" VerticalAlignment="Center"/>
                 <ListBox x:Name="EmailTabs" MaxWidth="180" Background="Transparent" Foreground="{DynamicResource Fg}" BorderThickness="0" Padding="0"
-                         AutomationProperties.Name="Email tabs" KeyboardNavigation.TabIndex="5"
+                         AutomationProperties.Name="Email tabs" KeyboardNavigation.TabIndex="7"
                          ItemTemplate="{StaticResource EmailTabTemplate}" ItemContainerStyle="{StaticResource EmailTabItemStyle}"
                          IsSynchronizedWithCurrentItem="False"
                          ScrollViewer.CanContentScroll="False"
@@ -303,12 +341,12 @@
             <!-- Launchpad toggle button: quick access to pinned apps & default browser bookmarks at any time. -->
             <Button x:Name="LaunchpadButton" DockPanel.Dock="Right" Style="{StaticResource RoundIconBtn}" Content="&#xE71D;"
                     Margin="0,0,4,0" VerticalAlignment="Center"
-                    Click="Launchpad_Click" ToolTip="Launchpad (apps &amp; bookmarks)" KeyboardNavigation.TabIndex="4"
+                    Click="Launchpad_Click" ToolTip="Launchpad (apps &amp; bookmarks)" KeyboardNavigation.TabIndex="6"
                     AutomationProperties.Name="Launchpad" AutomationProperties.HelpText="Open Launchpad with apps and browser bookmarks"/>
             <!-- New web tab · Add open window. Docked immediately to the right of TopSlot. -->
             <Button x:Name="AddButton" DockPanel.Dock="Right" Style="{StaticResource RoundIconBtn}" Content="&#xE710;"
                     Margin="4,0,4,0" VerticalAlignment="Center"
-                    Click="Add_Click" ToolTip="Add a web tab or an open window" KeyboardNavigation.TabIndex="3"
+                    Click="Add_Click" ToolTip="Add a web tab or an open window" KeyboardNavigation.TabIndex="5"
                     AutomationProperties.Name="Add" AutomationProperties.HelpText="Add a web tab or an open window">
                 <Button.ContextMenu>
                     <ContextMenu Closed="AddMenu_Closed">
@@ -324,10 +362,10 @@
             <ContentControl x:Name="TopSlot" Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
         </DockPanel>
 
-        <!-- Row 1: the left tab area's rail · content. The rail's space is empty here: the tab bar lives in an
+        <!-- Row 2: the left tab area's rail · content. The rail's space is empty here: the tab bar lives in an
              overlay window over it (ViewWindow.Sidebar.cs), so its open width can cover attached app windows and
              web pages without resizing them. -->
-        <Grid Grid.Row="1">
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="SideCol" Width="0"/>
                 <ColumnDefinition Width="*"/>
@@ -347,9 +385,9 @@
                         <Button DockPanel.Dock="Right" Style="{StaticResource IconBtn}" Content="&#xE72C;" FontSize="14"
                                 Width="28" Height="28" Margin="0,0,2,0" local:Ui.Radius="14" Click="Refresh_Click"
                                 BorderBrush="{DynamicResource SubtleDeep}" FocusVisualStyle="{StaticResource FocusRingRound}"
-                                ToolTip="Reload" KeyboardNavigation.TabIndex="17"/>
+                                ToolTip="Reload" KeyboardNavigation.TabIndex="16"/>
                         <TextBox x:Name="AddressBar" Style="{StaticResource BareField}" Visibility="Collapsed"
-                                 AutomationProperties.Name="Address" KeyDown="AddressBar_KeyDown" KeyboardNavigation.TabIndex="16"
+                                 AutomationProperties.Name="Address" KeyDown="AddressBar_KeyDown" KeyboardNavigation.TabIndex="15"
                                  TextChanged="AddressBar_TextChanged"/>
                     </DockPanel>
                 </Border>
@@ -417,8 +455,8 @@
             </DockPanel>
         </Grid>
 
-        <!-- Row 2: the bottom tab area, hidden while it has no tabs; the content area shrinks while it shows. -->
-        <Border x:Name="BottomRow" Grid.Row="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Stroke}"
+        <!-- Row 3: the bottom tab area, hidden while it has no tabs; the content area shrinks while it shows. -->
+        <Border x:Name="BottomRow" Grid.Row="3" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Stroke}"
                 BorderThickness="0,1,0,0" Padding="8,0" Visibility="Collapsed">
             <ContentControl x:Name="BottomSlot" Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
         </Border>

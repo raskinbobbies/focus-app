@@ -16,6 +16,8 @@ namespace FocusApp;
 public sealed record SwitcherItem(string Label, string? Colour, string Glyph, string Detail, string Key,
     bool Current, Action Run)
 {
+    /// Stable identity for selection preservation across rebuilds (disambiguates identical titles).
+    public string? KeyId { get; init; }
     /// A tab's row on the view overlay's apps list: its app icon (else Glyph shows its fallback glyph).
     public ImageSource? Icon { get; init; }
     /// Greyed (a closed tab, or an admin tab whose helper stopped): still picked as a click on its tab would.
@@ -65,6 +67,8 @@ public partial class QuickSwitcher : Window
     // Cycle mode only: the views offered (kept in the search until something is typed), the one in front when it opened, and the window to give the
     // keyboard back to on Esc.
     List<Workspace>? _cycle;
+    SwitcherMode _mode = SwitcherMode.Views;
+    string _lastQuery = "";
     readonly Workspace? _front;
     readonly IntPtr _returnTo;
     Workspace? _picked;
@@ -188,7 +192,8 @@ public partial class QuickSwitcher : Window
         if (order != null && start >= 0 && start < order.Count) _picked = order[start];
         InitializeComponent();
         _views.ViewsChanged += Rebuild;
-        Closed += (_, _) => { _s.MarkClosed(); _views.ViewsChanged -= Rebuild; StopWatching(); };
+        _views.HistoryChanged += Rebuild;
+        Closed += (_, _) => { _s.MarkClosed(); _views.ViewsChanged -= Rebuild; _views.HistoryChanged -= Rebuild; StopWatching(); };
         Deactivated += (_, _) => CloseSoon(); // a click outside, or a picked view came to the front
         if (Cycling)
         {
@@ -216,6 +221,7 @@ public partial class QuickSwitcher : Window
                 if (!held) ReleaseIfLetGo();
             };
         }
+        if (!Cycling) RefreshBackgroundTabTitles();
         Rebuild();
         SourceInitialized += (_, _) => Place();
         SourceInitialized += (_, _) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(NoKeyMenu);
@@ -318,6 +324,7 @@ public partial class QuickSwitcher : Window
         Root.HorizontalAlignment = HorizontalAlignment.Stretch;
         Root.Width = double.NaN;
         Filter.Focus();
+        RefreshBackgroundTabTitles();
         if (text.Length > 0) Insert(text); // rebuilds the list
         else
         {
@@ -353,13 +360,15 @@ public partial class QuickSwitcher : Window
             Native.SetWindowPos(hwnd, IntPtr.Zero, a.Pill.Left, a.Pill.Top, 0, 0, flags);
             var dpi = Native.GetDpiForWindow(hwnd);
             Width = OverlayPlace.SearchWidth(a.Pill.Width - 2 * a.PillInset, dpi, Root.Margin.Left + Root.Margin.Right, 420);
-            // Root's margins 8 + 12, the card's border 2 and padding 16, the box 38 and the list's 8 next to it.
-            List.MaxHeight = OverlayPlace.SearchListHeight(OverlayPlace.ListRoom(a.Pill, a.Work, a.Gap), dpi, 84, 464);
+            // Root's margins 8 + 12, the card's border 2 and padding 16, the box 38, mode toggle 36, and the list's 8 next to it.
+            List.MaxHeight = OverlayPlace.SearchListHeight(OverlayPlace.ListRoom(a.Pill, a.Work, a.Gap), dpi, 120, 464);
             if (OverlayPlace.OpensUp(a.Pill, a.Work))
             {
                 // Above the pill: the box at the bottom, next to the pill, so it stays still while the results above
                 // it change. The rows keep their order.
                 DockPanel.SetDock(FilterRow, Dock.Bottom);
+                DockPanel.SetDock(ModeRow, Dock.Bottom);
+                ModeRow.Margin = new Thickness(0, 0, 0, 6);
                 List.Margin = new Thickness(0, 0, 0, 8);
                 _slideFrom = 8; // it comes from the pill
             }
@@ -402,9 +411,14 @@ public partial class QuickSwitcher : Window
 
     void Rebuild()
     {
-        if (Cycling) { RebuildCycle(_cycle!); return; }
+        if (_s.Closing || _s.InPick) return;
+        if (Cycling) { ModeRow.Visibility = Visibility.Collapsed; RebuildCycle(_cycle!); return; }
         var q = Filter.Text.Trim();
+        var showToggle = AllAppsRules.ShowModeToggle(Cycling, q);
+        ModeRow.Visibility = showToggle ? Visibility.Visible : Visibility.Collapsed;
+        if (showToggle) UpdateModeButtons();
         if (q.Length > 0) _cycle = null;
+        if (q.Length == 0 && _mode == SwitcherMode.AllApps) { RebuildAllApps(); return; }
         _cycle?.RemoveAll(v => !_views.Views.Contains(v));
         _cycle?.AddRange(_views.Views.Except(_cycle).ToList());
         var items = new List<SwitcherItem>();
@@ -414,7 +428,7 @@ public partial class QuickSwitcher : Window
             var name = ViewName(ws);
             if (q.Length > 0 && !name.Contains(q, StringComparison.CurrentCultureIgnoreCase)) continue;
             items.Add(new SwitcherItem(name, ws.Colour, "", (ws.Parked ? "Parked · " : "") + (ws.TabCount == 1 ? "1 tab" : $"{ws.TabCount} tabs"),
-                i < 9 ? $"{i + 1}" : "", _views.IsShowing(ws) && !_views.ShowingAll, () => _views.Open(ws)));
+                i < 9 ? $"{i + 1}" : "", _views.IsShowing(ws) && !_views.ShowingAll, () => _views.Open(ws)) { KeyId = $"view:{ws.Id}" });
         }
         var viewRows = items.Count;
         // A new name: the existing new-view path, which gives it the next free colour. Above the tabs, so a name
@@ -424,8 +438,9 @@ public partial class QuickSwitcher : Window
         {
             create = items.Count;
             items.Add(new SwitcherItem($"Create view “{q}”", null, "", "", "", false,
-                () => _views.Open(_views.AddWorkspace(q))) { Kind = "create view" });
+                () => _views.Open(_views.AddWorkspace(q))) { Kind = "create view", KeyId = $"create:{q}" });
         }
+        if (q.Length == 0) AddRecentSection(items);
         var tabs = TabRows(q);
         if (tabs.Count > 0) items.Add(new SwitcherItem("Tabs", null, "", "", "", false, () => { }) { Header = true });
         var firstTab = tabs.Count > 0 ? items.Count : -1;
@@ -434,15 +449,90 @@ public partial class QuickSwitcher : Window
         var settings = SettingsIndex.Best(q);
         if (settings.Count > 0) items.Add(new SwitcherItem("Settings", null, "", "", "", false, () => { }) { Header = true });
         items.AddRange(settings.Select(h => new SwitcherItem(h.Entry.Title, null, "", SettingsIndex.Pages[h.Entry.Page], "", false,
-            () => SettingsWindow.Open(_views.FrontWindow, _views, h.Entry.Page, h.Entry.Title)) { Kind = "setting" }));
+            () => SettingsWindow.Open(_views.FrontWindow, _views, h.Entry.Page, h.Entry.Title)) { Kind = "setting", KeyId = $"setting:{h.Entry.Id}" }));
         if (q.Length == 0 || ShowAllLabel.Contains(q, StringComparison.CurrentCultureIgnoreCase))
-            items.Add(new SwitcherItem(ShowAllLabel, null, "", "", "0", _views.ShowingAll, _views.ShowAll) { Kind = "show all" });
-        var keep = (List.SelectedItem as SwitcherItem)?.Label;
+            items.Add(new SwitcherItem(ShowAllLabel, null, "", "", "0", _views.ShowingAll, _views.ShowAll) { Kind = "show all", KeyId = "show-all" });
+        var keep = SelectionKey(List.SelectedItem as SwitcherItem);
+        var sameQuery = string.Equals(q, _lastQuery, StringComparison.Ordinal);
+        _lastQuery = q;
         List.ItemsSource = items;
-        // Typed: the first matching view, else the first matching tab, else Create view.
-        var at = q.Length == 0 ? items.FindIndex(it => it.Label == keep)
-            : viewRows > 0 ? 0 : firstTab >= 0 ? firstTab : create;
+        // Unchanged query (e.g. background ViewsChanged/HistoryChanged): preserve selection by KeyId; else pick best hit.
+        var best = viewRows > 0 ? 0 : firstTab >= 0 ? firstTab : create;
+        var at = sameQuery || q.Length == 0 ? items.FindIndex(it => !it.Header && SelectionKey(it) == keep) : best;
+        if (at < 0 && q.Length > 0) at = best;
         List.SelectedIndex = at >= 0 ? at : TabSearch.Step(-1, 1, Pickable(items));
+    }
+
+    static string? SelectionKey(SwitcherItem? item) => item?.KeyId ?? item?.Label;
+
+    void RebuildAllApps()
+    {
+        _lastQuery = "";
+        var items = new List<SwitcherItem>();
+        AddRecentSection(items);
+        var current = _views.ShowingAll ? null : _views.Views.Where(_views.IsShowing).ToHashSet();
+        var groups = AllAppsRules.GroupAllApps(_views.Views, ws => current?.Contains(ws) == true, ws => _views.OrderedViewTabs(ws));
+        foreach (var group in groups)
+        {
+            var ws = group.View;
+            var count = group.Tabs.Count == 1 ? "1 tab" : $"{group.Tabs.Count} tabs";
+            var heading = $"{ViewName(ws)} · {(ws.Parked ? "Parked · " : "")}{count}";
+            items.Add(new SwitcherItem(heading, null, "", "", "", false, () => { }) { Header = true });
+            foreach (var tab in group.Tabs) items.Add(TabItem(ws, tab));
+        }
+        if (items.Count == 0)
+            items.Add(new SwitcherItem("No open apps", null, "", "", "", false, () => { }) { Header = true });
+        var keep = SelectionKey(List.SelectedItem as SwitcherItem);
+        List.ItemsSource = items;
+        var at = items.FindIndex(it => !it.Header && SelectionKey(it) == keep);
+        List.SelectedIndex = at >= 0 ? at : TabSearch.Step(-1, 1, Pickable(items));
+    }
+
+    void AddRecentSection(List<SwitcherItem> items)
+    {
+        var recent = AllAppsRules.CapRecent(_views.RecentTabsExcludingCurrent(AllAppsRules.MaxRecent), x => (x.View.Id, x.Tab.TabId));
+        if (recent.Count == 0) return;
+        items.Add(new SwitcherItem("Recent", null, "", "", "", false, () => { }) { Header = true });
+        foreach (var (ws, tab) in recent) items.Add(TabItem(ws, tab, kind: "recent tab"));
+    }
+
+    SwitcherItem TabItem(Workspace ws, TabBase tab, string kind = "tab") =>
+        new(string.IsNullOrWhiteSpace(tab.Title) ? "(untitled)" : tab.Title, null,
+            tab.Icon == null ? tab.FallbackGlyph : "", ViewName(ws), "", false, () => _views.PickTab(ws, tab, "quick switcher"))
+        { Kind = kind, KeyId = kind == "recent tab" ? $"recent:{ws.Id}:{tab.TabId}" : $"tab:{ws.Id}:{tab.TabId}", Icon = tab.Icon, Dim = tab.IsClosed || tab.HelperStopped, DetailColour = ws.Colour };
+
+    void UpdateModeButtons()
+    {
+        StyleSegment(ViewsModeBtn, _mode == SwitcherMode.Views);
+        StyleSegment(AllAppsModeBtn, _mode == SwitcherMode.AllApps);
+    }
+
+    static void StyleSegment(Button btn, bool active)
+    {
+        btn.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+        if (active)
+        {
+            btn.SetResourceReference(BackgroundProperty, "MenuHover");
+            btn.SetResourceReference(BorderBrushProperty, "MenuHover");
+            btn.SetResourceReference(ForegroundProperty, "MenuHoverFg");
+        }
+        else
+        {
+            btn.Background = Brushes.Transparent;
+            btn.SetResourceReference(BorderBrushProperty, "Subtle");
+            btn.SetResourceReference(ForegroundProperty, "Muted");
+        }
+    }
+
+    void ViewsMode_Click(object sender, RoutedEventArgs e) => SetMode(SwitcherMode.Views);
+    void AllAppsMode_Click(object sender, RoutedEventArgs e) => SetMode(SwitcherMode.AllApps);
+
+    void SetMode(SwitcherMode mode)
+    {
+        if (_mode == mode) { Filter.Focus(); return; }
+        _mode = mode;
+        Rebuild();
+        Filter.Focus();
     }
 
     static string ViewName(Workspace ws) => string.IsNullOrWhiteSpace(ws.Name) ? "(unnamed)" : ws.Name;
@@ -454,21 +544,64 @@ public partial class QuickSwitcher : Window
         if (q.Length == 0) return [];
         var all = _views.Views.SelectMany(ws => ws.Tabs.Select(t => (Ws: ws, Tab: t)));
         var current = _views.ShowingAll ? null : _views.Views.Where(_views.IsShowing).ToHashSet();
-        return TabSearch.Find(all, m => m.Tab.Title, m => OtherNames(m.Tab), m => current?.Contains(m.Ws) == true, q)
+        return TabSearch.Find(all, m => m.Tab.Title, m => OtherNames(m.Tab, m.Ws), m => current?.Contains(m.Ws) == true, q)
             .Select(m => new SwitcherItem(string.IsNullOrWhiteSpace(m.Tab.Title) ? "(untitled)" : m.Tab.Title, null,
                 m.Tab.Icon == null ? m.Tab.FallbackGlyph : "", ViewName(m.Ws), "", false, () => _views.PickTab(m.Ws, m.Tab))
-            { Kind = "tab", Icon = m.Tab.Icon, Dim = m.Tab.IsClosed || m.Tab.HelperStopped, DetailColour = m.Ws.Colour }).ToList();
+            { Kind = "tab", KeyId = $"tab:{m.Ws.Id}:{m.Tab.TabId}", Icon = m.Tab.Icon, Dim = m.Tab.IsClosed || m.Tab.HelperStopped, DetailColour = m.Ws.Colour }).ToList();
     }
 
-    /// What else a tab is found by besides its title: a page's address, a workbook's or document's file name.
-    /// (An email's subject is its window's title, so the title covers it.)
-    static IEnumerable<string?> OtherNames(TabBase t) => t switch
+    /// What else a tab is found by besides its title: its view's name, its app/process/exe and friendly app name,
+    /// a page's address, or a workbook's/document's file name.
+    static IEnumerable<string?> OtherNames(TabBase t, Workspace ws)
     {
-        WebTab w => [w.Url, w.View?.Source?.ToString()],
-        WindowTab { FilePath: { } f } => [System.IO.Path.GetFileName(f)],
-        ClosedTab { Path: { } f } => [System.IO.Path.GetFileName(f)],
-        _ => [],
-    };
+        yield return ViewName(ws);
+        switch (t)
+        {
+            case WebTab w:
+                yield return w.Url;
+                yield return w.View?.Source?.ToString();
+                break;
+            case WindowTab w:
+                if (w.Process != "?") yield return w.Process;
+                yield return w.ExeFile;
+                yield return TabSearch.FriendlyAppName(w.ExeFile) ?? TabSearch.FriendlyAppName(w.Process);
+                if (w.FilePath is { } f) yield return System.IO.Path.GetFileName(f);
+                break;
+            case ClosedTab c:
+                if (c.App != "?") yield return c.App;
+                if (!(c.IsApp && RestoreListed.Tab(Settings.Current.HandsOffApps, c.Window?.Exe, c.App)))
+                    yield return c.AppName;
+                var friendlyApp = TabSearch.FriendlyAppName(c.App);
+                yield return friendlyApp;
+                if (TabSearch.FriendlyAppName(c.Window?.Exe) is { } friendlyExe
+                    && !string.Equals(friendlyExe, friendlyApp, StringComparison.OrdinalIgnoreCase))
+                    yield return friendlyExe;
+                if (c.Path is { } p) yield return System.IO.Path.GetFileName(p);
+                break;
+        }
+    }
+
+    /// Refreshes cached titles of attached background app windows once when search opens, so inactive tabs whose
+    /// titles changed are found. Never touches released, elevated, or Hands-off windows.
+    void RefreshBackgroundTabTitles()
+    {
+        foreach (var ws in _views.Views)
+        {
+            foreach (var tab in ws.Tabs)
+            {
+                if (tab is not WindowTab w) continue;
+                if (w.Released || w.GivenBack || w.HelperStopped || w.Saved.ViaHelper) continue;
+                if (w.Hwnd == IntPtr.Zero || Settings.Current.HandsOffApps.MatchesOrUnknown(w.ExeFile)) continue;
+                try
+                {
+                    var pid = Native.GetPid(w.Hwnd);
+                    if (pid == 0 || pid != w.Saved.Pid || HandsOff.LookPid(pid, w.Saved.Pid) != ZSeen.Fine) continue;
+                    if (Native.IsWindow(w.Hwnd)) w.RefreshTitle();
+                }
+                catch (Exception) { }
+            }
+        }
+    }
 
     static List<bool> Pickable(IEnumerable<SwitcherItem> items) => items.Select(it => !it.Header).ToList();
 
@@ -642,7 +775,7 @@ public partial class QuickSwitcher : Window
                 Pick(item);
                 break;
             case >= Key.D0 and <= Key.D9 or >= Key.NumPad0 and <= Key.NumPad9
-                when Filter.Text.Length == 0 && Keyboard.Modifiers == (alt ? ModifierKeys.Alt : ModifierKeys.None):
+                when Filter.Text.Length == 0 && _mode == SwitcherMode.Views && Keyboard.Modifiers == (alt ? ModifierKeys.Alt : ModifierKeys.None):
                 var digit = (key >= Key.NumPad0 ? key - Key.NumPad0 : key - Key.D0).ToString();
                 if (List.Items.OfType<SwitcherItem>().FirstOrDefault(it => it.Key == digit) is { } numbered) Pick(numbered);
                 break;

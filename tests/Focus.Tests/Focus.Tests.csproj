@@ -22,6 +22,7 @@
     <Compile Include="..\..\src\Focus\SafeFile.cs" Link="Rules\SafeFile.cs" />
     <Compile Include="..\..\src\Focus\CloseNames.cs" Link="Rules\CloseNames.cs" />
     <Compile Include="..\..\src\Focus\ViewMenuRules.cs" Link="Rules\ViewMenuRules.cs" />
+    <Compile Include="..\..\src\Focus\ViewStripRules.cs" Link="Rules\ViewStripRules.cs" />
     <Compile Include="..\..\src\Focus\PillFocusRule.cs" Link="Rules\PillFocusRule.cs" />
     <Compile Include="..\..\src\Focus\LateRecords.cs" Link="Rules\LateRecords.cs" />
     <Compile Include="..\..\src\Focus\LateViews.cs" Link="Rules\LateViews.cs" />
@@ -77,7 +78,10 @@
     <!-- Never CloseAsk.Calls.cs, which can post to a real window. CloseAskTests.cs has fake calls instead. -->
     <Compile Include="..\..\src\Focus\CloseAsk.cs" Link="Rules\CloseAsk.cs" />
     <Compile Include="..\..\src\Focus\TabShowRules.cs" Link="Rules\TabShowRules.cs" />
+    <Compile Include="..\..\src\Focus\TabHistory.cs" Link="Rules\TabHistory.cs" />
+    <Compile Include="..\..\src\Focus\GlobalPinRules.cs" Link="Rules\GlobalPinRules.cs" />
     <Compile Include="..\..\src\Focus\TabSearch.cs" Link="Rules\TabSearch.cs" />
+    <Compile Include="..\..\src\Focus\AllAppsRules.cs" Link="Rules\AllAppsRules.cs" />
     <Compile Include="..\..\src\Focus\TaskbarRules.cs" Link="Rules\TaskbarRules.cs" />
     <Compile Include="..\..\src\Focus\TaskbarTabsRule.cs" Link="Rules\TaskbarTabsRule.cs" />
     <Compile Include="..\..\src\Focus\SortRules.cs" Link="Rules\SortRules.cs" />

@@ -26,6 +26,9 @@ public partial class TabBar : TabListBase
     public event Action<TabGroup>? GroupFolded;
     /// Ctrl+wheel over the bar (either way): open the overview (fractal 9a).
     public event Action? OverviewAsked;
+    /// Mouse side buttons (XButton1 / XButton2) over Focus's tab bar chrome: step cross-view tab history.
+    public event Action? BackAsked;
+    public event Action? ForwardAsked;
 
     public static readonly DependencyProperty RailProperty = DependencyProperty.Register(nameof(Rail), typeof(bool),
         typeof(TabBar), new PropertyMetadata(false, (d, _) => ((TabBar)d).ApplyRail()));
@@ -83,6 +86,12 @@ public partial class TabBar : TabListBase
             if ((System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) == 0) return;
             e.Handled = true;
             OverviewAsked?.Invoke();
+        };
+        // Mouse side buttons on TabBar chrome only: back / forward in cross-view tab history.
+        PreviewMouseDown += (_, e) =>
+        {
+            if (e.ChangedButton == System.Windows.Input.MouseButton.XButton1) { e.Handled = true; BackAsked?.Invoke(); }
+            else if (e.ChangedButton == System.Windows.Input.MouseButton.XButton2) { e.Handled = true; ForwardAsked?.Invoke(); }
         };
         // The scrollbar is hidden; the mouse wheel scrolls the strip sideways, about a tab per notch.
         Strip.PreviewMouseWheel += (_, e) =>

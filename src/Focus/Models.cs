@@ -13,6 +13,8 @@ namespace FocusApp;
 
 public abstract class TabBase : INotifyPropertyChanged
 {
+    /// Stable in-memory identity for cross-view tab navigation history.
+    public Guid TabId { get; internal set; } = Guid.NewGuid();
     string _title = "New tab";
     public string Title { get => _title; set { if (_title == value) return; _title = value; OnChanged(); OnChanged(nameof(Tip)); } }
     bool _helperStopped;
@@ -54,6 +56,9 @@ public abstract class TabBase : INotifyPropertyChanged
     /// In its view window's multi-select (Ctrl/Shift+click, ViewWindow.SelectedTabs). Not saved; never
     /// means shown: only the active tab is shown.
     public bool IsPicked { get => _picked; set { if (_picked == value) return; _picked = value; OnChanged(); } }
+    bool _globalPin;
+    /// Pinned to the compact quick-jump strip across all views (max GlobalPinRules.MaxPins). Saved with the view.
+    public bool GlobalPin { get => _globalPin; set { if (_globalPin == value) return; _globalPin = value; OnChanged(); } }
 
     public event PropertyChangedEventHandler? PropertyChanged;
     protected void OnChanged([CallerMemberName] string? name = null) =>
@@ -344,6 +349,8 @@ public sealed class Workspace : INotifyPropertyChanged
             // A fresh tab taking another's place (re-attached, reopened) stays in that tab's area.
             if (e is { Action: NotifyCollectionChangedAction.Replace, OldItems: [TabBase old], NewItems: [TabBase fresh] })
             {
+                fresh.TabId = old.TabId;
+                fresh.GlobalPin |= old.GlobalPin;
                 fresh.Area = old.Area;
                 fresh.PaneId = old.PaneId;
             }

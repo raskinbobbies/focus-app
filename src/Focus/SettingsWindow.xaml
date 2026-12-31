@@ -680,6 +680,17 @@
         </DockPanel>
         <TextBlock Text="A window opened from an app in a view joins that view." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
         </StackPanel>
+        <StackPanel local:SettingRow.Id="ViewStrip">
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource InfoTip}" Margin="8,0,0,0" AutomationProperties.Name="About: Show view strip"
+                    AutomationProperties.HelpText="Shows a slim bar of view pills above the tab strip whenever you have two or more views. Hover a view to peek at its tabs, middle-click to close a view, or drag tabs onto a pill to move them.">
+                <Button.ToolTip><ToolTip Style="{StaticResource InfoToolTip}"/></Button.ToolTip>
+            </Button>
+            <CheckBox x:Name="ViewStrip" Content="Show view strip" Style="{StaticResource Switch}" Click="ViewStrip_Click"
+                      AutomationProperties.HelpText="Shows a slim bar of view pills above the tab strip whenever you have two or more views. Hover a view to peek at its tabs, middle-click to close a view, or drag tabs onto a pill to move them."/>
+        </DockPanel>
+        <TextBlock Text="A slim row of all views above the tab bar when you have two or more views." Style="{StaticResource Line}" Margin="0,-4,0,8"/>
+        </StackPanel>
         </StackPanel>
         <StackPanel x:Name="RulesPage" AutomationProperties.Name="Rules">
         <TextBlock Text="Rules" Style="{StaticResource PageTitle}"/>

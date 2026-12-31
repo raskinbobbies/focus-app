@@ -27,9 +27,9 @@ public class SettingsLayoutTests
         ("GeneralPage", "General", ["Looks", "Startup", "Overlay", "OverlayFullScreen", "TaskOpenViews", "TaskOpenViewsStatus", "GeneralMore", "SavePower"],
             ["Checked=Look_Checked", "Checked=Look_Checked", "Checked=Look_Checked", "Click=Startup_Click", "Click=Overlay_Click",
              "Click=OverlayFullScreen_Click", "Click=TaskOpenViews_Click", "Click=SavePower_Click"]),
-        ("ViewsPage", "Views & tabs", ["Areas", "Webs", "WebInBrowser", "WebBuiltIn", "SplitPanes", "NewWindowsJoin"],
+        ("ViewsPage", "Views & tabs", ["Areas", "Webs", "WebInBrowser", "WebBuiltIn", "SplitPanes", "NewWindowsJoin", "ViewStrip"],
             ["Checked=Area_Checked", "Checked=Area_Checked", "Checked=Area_Checked", "Checked=Web_Checked", "Checked=Web_Checked",
-             "Click=SplitPanes_Click", "Click=NewWindowsJoin_Click"]),
+             "Click=SplitPanes_Click", "Click=NewWindowsJoin_Click", "Click=ViewStrip_Click"]),
         ("RulesPage", "Rules", ["NoRules", "RuleRows"], ["PreviewMouseWheel=List_PreviewMouseWheel"]),
         ("AppsPage", "Apps & windows",
             ["NoIgnored", "Ignored", "PickButton", "AppName", "Positions", "HelperState", "HelperStartButton",
@@ -259,6 +259,7 @@ public class SettingsLayoutTests
         Assert.Empty(s.SortRules);
         Assert.True(s.NewViewsShowTitleBars);
         Assert.True(s.ShowViewOverlay);
+        Assert.True(s.ShowViewStrip);
         Assert.False(s.HideOverlayInFullScreen);
         Assert.True(s.OverviewShortcut);
         Assert.Equal(SwitcherShortcut.CtrlAltK, s.SwitcherShortcut);

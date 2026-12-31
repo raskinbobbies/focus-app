@@ -75,6 +75,8 @@ public partial class ViewWindow : Window, IViewHost
         InitToast(); // and the toast, which floats over the content area (ViewWindow.ToastOverlay.cs)
         InitTaskBar(); // active task timer badge + actions in TopRow (ViewWindow.TaskBar.cs)
         InitEmailStrip(); // compact icon-only email tabs on the right side of TopRow (ViewWindow.EmailStrip.cs)
+        InitViewStrip(); // compact always-visible view strip above TopRow (ViewWindow.ViewStrip.cs)
+        InitGlobalPins(); // compact icon-only global quick-jump pins beside SearchButton (ViewWindow.GlobalPins.cs)
         InitLaunchpad(); // empty-view launchpad ("Mini Desktop") in Host below ClosedPane & PaneLayer
         foreach (var bar in Bars) bar.ItemsChanged += UpdateAreas;
         foreach (var bar in Bars)
@@ -83,7 +85,12 @@ public partial class ViewWindow : Window, IViewHost
             bar.GroupFolded += UnpickGroup;
             // Open only: the rest of a touchpad's wheel burst mustn't close it again.
             bar.OverviewAsked += () => { if (OverviewWindow.Current == null) _views.ToggleOverview("Ctrl+wheel"); };
+            bar.BackAsked += () => _views.GoBack();
+            bar.ForwardAsked += () => _views.GoForward();
         }
+        TopRow.PreviewMouseDown += Chrome_PreviewMouseDown;
+        ViewStripRow.PreviewMouseDown += Chrome_PreviewMouseDown;
+        PreviewMouseUp += (_, _) => _mouseActivatePending = false;
         UpdateAreas();
         PopButton.Content = shared ? "" : ""; // open in new window / back to window
         PopButton.ToolTip = shared ? "Pop out this view: give it its own window" : "Pop back in this view: show it in the main window";
@@ -103,6 +110,9 @@ public partial class ViewWindow : Window, IViewHost
         PreviewMouseDown += (_, _) => ClearPillFocusRing();
         _views.ShowingAllChanged += ShowStepOut;
         Closed += (_, _) => _views.ShowingAllChanged -= ShowStepOut;
+        _views.HistoryChanged += SyncBackButton;
+        Closed += (_, _) => _views.HistoryChanged -= SyncBackButton;
+        SyncBackButton();
         _views.Updates.Changed += SyncUpdatePill;
         SyncUpdatePill();
         // The wheel over the view pill steps through views like the view overlay's views half (ViewWheel). Only
@@ -169,6 +179,7 @@ public partial class ViewWindow : Window, IViewHost
                 _taskbarTabs?.ReapplyActive();
                 ScheduleSettledPreview();
             }
+            SyncGlobalPinVisuals();
             SavePlacement();
             _views.Save();
         };
@@ -178,9 +189,11 @@ public partial class ViewWindow : Window, IViewHost
             (_active as WindowTab)?.RefreshTitle();
             // Focus is in front: its active tab goes above any admin window shown behind it.
             if (HoldsAdminWindows()) RaiseShown(); // every pane's shown window
-            if (_ws != null) { _views.Focused(_ws); _views.RefreshMail(_ws); } // read/unread may have changed
+            if (_ws != null) { _views.Focused(_ws, recordVisit: !SuppressVisitOnActivate()); _views.RefreshMail(_ws); } // read/unread may have changed
+            SyncGlobalPinVisuals();
         };
         Deactivated += (_, _) => ClearPillFocusRing();
+        Deactivated += (_, _) => { _suppressVisitOnActivate = false; _mouseActivatePending = false; _pinClickWasForeground = null; };
         HwndSource.FromHwnd(_hwnd).AddHook(WndProc);
         RemoveCaption(); // after the hook: it answers the frame change
         InitThumbnails(); // taskbar thumbnail and Peek show the view (ViewWindow.Thumbnail.cs)
@@ -313,6 +326,9 @@ public partial class ViewWindow : Window, IViewHost
         AddressBar.Visibility = Visibility.Collapsed; // Activate shows it again for a web tab
         RefreshTaskBar();
         WatchEmailTabs(next);
+        HideViewStripPeek();
+        RefreshViewStrip();
+        SyncGlobalPinVisuals();
         FlushChromeLayout();
         // Never a popped-out tab (Decision 19): those show as their own windows, below.
         var show = next.ActiveTab is { } a && next.Tabs.Contains(a) && !IsPopped(a) ? a : null;
@@ -397,6 +413,9 @@ public partial class ViewWindow : Window, IViewHost
         AddressBar.Visibility = Visibility.Collapsed;
         RefreshTaskBar();
         WatchEmailTabs(null);
+        HideViewStripPeek();
+        RefreshViewStrip();
+        SyncGlobalPinVisuals();
         Launchpad.Unbind();
         UpdateEmpty();
         ApplySidePinned();
@@ -772,6 +791,7 @@ public partial class ViewWindow : Window, IViewHost
             ?? (_ws.ActiveTab is { } a && !IsPopped(a) ? a : null) ?? _ws.Tabs.FirstOrDefault(t => !IsPopped(t));
         foreach (var bar in Bars) bar.Select(null);
         SyncEmailSelection();
+        SyncGlobalPinVisuals();
         Select(select, cause: "re-attached after a cancelled logoff");
         ShowPoppedWindows(place: true);
         UpdateEmpty();
@@ -850,7 +870,9 @@ public partial class ViewWindow : Window, IViewHost
             AutomationProperties.SetName(item, v.Name);
             AutomationProperties.SetHelpText(item, item.InputGestureText + ". Delete closes this view.");
             // Decision 6: switching shows that view in the main window (or raises its popped-out window).
-            item.Click += (_, _) => _views.Open(v);
+            if (v.Tabs.Count > 0) AddViewTabSubmenu(item, v);
+            item.Click += (_, ce) => { if (ReferenceEquals(ce.OriginalSource, item) && !item.HasItems) _views.Open(v); };
+            item.PreviewMouseLeftButtonUp += (_, me) => OpenViewFromParentRow(item, v, menu, me);
             menu.Items.Add(item);
         }
         if (_workspaces.Count > 0) menu.Items.Add(new Separator());
@@ -867,9 +889,17 @@ public partial class ViewWindow : Window, IViewHost
         var settings = new MenuItem { Header = "Settings…" };
         settings.Click += (_, _) => Dispatcher.BeginInvoke(() => SettingsWindow.Open(this, _views)); // after the menu has closed
         menu.Items.Add(settings);
-        // Delete on a highlighted view row: the keyboard's way to its ✕ (Decision 11).
+        // Enter switches views even when a tab submenu is attached; Delete closes the highlighted view (Decision 11).
         menu.PreviewKeyDown += (_, ke) =>
         {
+            if (ke.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None
+                && Keyboard.FocusedElement is MenuItem { Tag: Workspace enterView, HasItems: true })
+            {
+                ke.Handled = true;
+                menu.IsOpen = false;
+                Dispatcher.BeginInvoke(() => _views.Open(enterView));
+                return;
+            }
             if (ke.Key == Key.Delete && ke.IsRepeat) { ke.Handled = true; return; } // one view per press
             if (ke.Key != Key.Delete || Keyboard.Modifiers != ModifierKeys.None || _workspaces.Count < 1
                 || Keyboard.FocusedElement is not MenuItem { Tag: Workspace v }) return;
@@ -886,7 +916,7 @@ public partial class ViewWindow : Window, IViewHost
             menu.IsOpen = false;
             BeginRename();
         };
-        menu.PreviewMouseWheel += (_, we) => DismissMenuOnWheel(menu, we);
+        menu.PreviewMouseWheel += (_, we) => { if (!IsInSubmenu(we.OriginalSource as DependencyObject, menu)) DismissMenuOnWheel(menu, we); };
         menu.Closed += (_, _) => ClearPillFocusRing();
         menu.IsOpen = true;
     }
@@ -966,22 +996,28 @@ public partial class ViewWindow : Window, IViewHost
         }
     }
 
-    /// A view menu row: dot and name, then a ✕ that closes that view (Decision 11). The ✕ shows on
-    /// hover and on the current view's row.
+    /// A view menu row: dot and name, tiny inline cached app-icon badges (up to 4 + +N), then a ✕ that closes
+    /// that view (Decision 11). The ✕ shows on hover and on the current view's row.
     Grid ViewRow(Workspace v, ContextMenu menu)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "ViewName" });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "ViewBadges" });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.Children.Add(Dot(v.Colour, v.Name));
+        if (ViewIconBadges(v) is { } badges)
+        {
+            Grid.SetColumn(badges, 1);
+            grid.Children.Add(badges);
+        }
         var x = new Button
         {
-            Margin = new Thickness(16, 0, 0, 0), IsEnabled = _workspaces.Count >= 1,
+            Margin = new Thickness(10, 0, 0, 0), IsEnabled = _workspaces.Count >= 1,
             ToolTip = $"Close view “{v.Name}”",
             Visibility = v == _ws ? Visibility.Visible : Visibility.Hidden,
         };
         x.SetResourceReference(StyleProperty, "TabCloseBtn");
-        Grid.SetColumn(x, 1);
+        Grid.SetColumn(x, 2);
         grid.Children.Add(x);
         x.Click += (_, ce) =>
         {
@@ -996,6 +1032,100 @@ public partial class ViewWindow : Window, IViewHost
             item.MouseLeave += (_, _) => { if (v != _ws) x.Visibility = Visibility.Hidden; };
         };
         return grid;
+    }
+
+    /// Up to 4 cached 14×14 tab icons/fallback glyphs plus "+N" overflow (never calls Win32).
+    StackPanel? ViewIconBadges(Workspace v)
+    {
+        var tabs = _views.OrderedViewTabs(v);
+        if (tabs.Count == 0) return null;
+        var slice = AllAppsRules.SliceBadges(tabs);
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var glyphs = (FontFamily)FindResource("Glyphs");
+        foreach (var tab in slice.Visible)
+        {
+            if (tab.Icon != null)
+            {
+                var img = new Image { Source = tab.Icon, Width = 14, Height = 14, Margin = new Thickness(0, 0, 3, 0), VerticalAlignment = VerticalAlignment.Center };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                panel.Children.Add(img);
+            }
+            else
+            {
+                var glyph = new TextBlock { Text = tab.FallbackGlyph, FontFamily = glyphs, FontSize = 11, Width = 14, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 0, 3, 0), VerticalAlignment = VerticalAlignment.Center };
+                glyph.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                panel.Children.Add(glyph);
+            }
+        }
+        if (slice.Overflow > 0)
+        {
+            var more = new TextBlock { Text = AllAppsRules.OverflowText(slice.Overflow), FontSize = 11, Margin = new Thickness(2, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            more.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            panel.Children.Add(more);
+        }
+        return panel;
+    }
+
+    /// Hover submenu listing a view's tabs so 1 click jumps straight to a specific tab.
+    void AddViewTabSubmenu(MenuItem parent, Workspace v)
+    {
+        var glyphs = (FontFamily)FindResource("Glyphs");
+        foreach (var tab in _views.OrderedViewTabs(v))
+        {
+            var title = string.IsNullOrWhiteSpace(tab.Title) ? "(untitled)" : tab.Title;
+            var header = new TextBlock
+            {
+                Text = title, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center,
+                FontWeight = v == _ws && tab == _active ? FontWeights.SemiBold : FontWeights.Normal,
+                Opacity = (tab.IsClosed || tab.HelperStopped) ? 0.5 : 1,
+            };
+            var sub = new MenuItem { Header = header };
+            if (tab.Icon != null)
+            {
+                var img = new Image { Source = tab.Icon, Width = 16, Height = 16 };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                sub.Icon = img;
+            }
+            else
+            {
+                var glyph = new TextBlock { Text = tab.FallbackGlyph, FontFamily = glyphs, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                glyph.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                sub.Icon = glyph;
+            }
+            AutomationProperties.SetName(sub, title);
+            sub.Click += (_, ce) => { ce.Handled = true; _views.PickTab(v, tab, "view menu"); };
+            parent.Items.Add(sub);
+        }
+    }
+
+    /// True when the event target lives inside an open view-tab submenu (so wheel-scrolling a long submenu doesn't dismiss the menu).
+    static bool IsInSubmenu(DependencyObject? source, ContextMenu root)
+    {
+        for (var cur = source; cur != null && !ReferenceEquals(cur, root);
+            cur = (cur is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(cur) : null)
+                ?? LogicalTreeHelper.GetParent(cur))
+        {
+            if (cur is MenuItem m && LogicalTreeHelper.GetParent(m) is MenuItem { Tag: Workspace }) return true;
+            if (cur is Popup p && (p.TemplatedParent is MenuItem { Tag: Workspace } || LogicalTreeHelper.GetParent(p) is MenuItem { Tag: Workspace })) return true;
+        }
+        return false;
+    }
+
+    /// In WPF, a MenuItem with child submenu items does not fire Click on its header row; handle mouse-up
+    /// directly on the parent row while ignoring clicks on the ✕ close button, submenu popup, or child tab rows.
+    void OpenViewFromParentRow(MenuItem parent, Workspace v, ContextMenu menu, MouseButtonEventArgs e)
+    {
+        if (!parent.HasItems) return;
+        for (var cur = e.OriginalSource as DependencyObject; cur != null && !ReferenceEquals(cur, parent);
+            cur = (cur is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(cur) : null)
+                ?? LogicalTreeHelper.GetParent(cur))
+        {
+            if (cur is Button or MenuItem or Popup) return;
+        }
+        e.Handled = true;
+        menu.IsOpen = false;
+        _views.Open(v);
     }
 
     /// A menu row's header: the view's colour dot and its name (also the tray menu's). A TextBlock,
@@ -1393,11 +1523,14 @@ public partial class ViewWindow : Window, IViewHost
         if (_active is WebTab oldWeb && oldWeb.View != null) oldWeb.View.Visibility = Visibility.Collapsed;
         _active = tab;
         if (_ws != null) _ws.ActiveTab = tab;
+        if (_ws != null && !_noKeyboard && TabHistory.ShouldRecordCause(_selectCause))
+            _views.RecordTabVisit(_ws, tab);
         NoteShown(was, tab);
         // Only one item is selected across the tab bars and email strip.
         foreach (var list in Bars)
             if (tab.IsEmail || list != ListFor(tab)) list.Select(null);
         SyncEmailSelection();
+        SyncGlobalPinVisuals();
 
         var deferHideOld = false;
         switch (tab)
@@ -1823,6 +1956,19 @@ public partial class ViewWindow : Window, IViewHost
             makeTask.Click += (_, _) => _ = _views.CreateTaskFromViewAsync(ws, TaskCreateRules.FromTab(tab));
             menu.Items.Add(makeTask);
         }
+        if (tabs.Count == 1)
+        {
+            var canPin = GlobalPinRules.CanPin(_views.GlobalPinCount, tab.GlobalPin);
+            var pinItem = new MenuItem
+            {
+                Header = GlobalPinRules.PinMenuText(tab.GlobalPin),
+                IsEnabled = canPin,
+                ToolTip = canPin ? null : GlobalPinRules.CapTooltip,
+            };
+            ToolTipService.SetShowOnDisabled(pinItem, true);
+            pinItem.Click += (_, _) => Dispatcher.BeginInvoke(() => _views.SetGlobalPin(ws, tab, !tab.GlobalPin));
+            menu.Items.Add(pinItem);
+        }
         menu.Items.Add(new Separator());
         // As the tab's grey button (Delete): a web tab closes, an app window goes back to the desktop. An app tab
         // also gets Close window, as its ✕ does (the app may ask to save): "close" only ever means that.
@@ -2160,6 +2306,7 @@ public partial class ViewWindow : Window, IViewHost
     }
 
     bool _launchpadOpen;
+    internal bool IsLaunchpadOpen => _launchpadOpen || Launchpad.Visibility == Visibility.Visible;
 
     static bool HasDockedContent(Workspace? ws) =>
         ws?.Tabs.Any(t => t is not WindowTab { PoppedOut: true }) == true;
@@ -2248,6 +2395,7 @@ public partial class ViewWindow : Window, IViewHost
         PopButton.IsEnabled = !unbound;
         OverviewButton.IsEnabled = state.OverviewEnabled;
         if (!hasDockedContent || showLaunchpad) AddressBar.Visibility = Visibility.Collapsed;
+        SyncGlobalPinVisuals();
     }
 
     void NewViewEmpty_Click(object sender, RoutedEventArgs e) => _views.NewView();
@@ -2271,9 +2419,88 @@ public partial class ViewWindow : Window, IViewHost
 
     void Overview_Click(object sender, RoutedEventArgs e) => _views.ToggleOverview("chrome button");
 
+    bool IsOverviewOpen => OverviewWindow.Current != null;
+
     /// Alt+Q in the tooltip only while Settings → Overview shortcut is on (the floating pill does the same).
     void OverviewButton_ToolTipOpening(object sender, ToolTipEventArgs e) =>
         OverviewButton.ToolTip = OverviewKeys.Tip(Settings.Current.OverviewShortcut);
+
+    bool _suppressSearchClick;
+
+    bool SuppressVisitOnActivate()
+    {
+        var flag = _suppressVisitOnActivate;
+        _suppressVisitOnActivate = false;
+        return flag || Mouse.XButton1 == MouseButtonState.Pressed || Mouse.XButton2 == MouseButtonState.Pressed
+            || OverviewWindow.Current is { Leaving: true };
+    }
+
+    void BackButton_Click(object sender, RoutedEventArgs e) => _views.GoBack();
+
+    void SearchButton_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) =>
+        _suppressSearchClick = _views.SwitcherOpen || _views.SwitcherJustClosed();
+
+    void SearchButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSearchClick) { _suppressSearchClick = false; return; }
+        if (_views.SwitcherJustClosed()) return;
+        _views.ToggleSwitcher();
+    }
+
+    void Chrome_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.XButton1) { _views.GoBack(); e.Handled = true; }
+        else if (e.ChangedButton == MouseButton.XButton2) { _views.GoForward(); e.Handled = true; }
+    }
+
+    void SyncBackButton()
+    {
+        var target = _views.BackTarget;
+        BackButton.IsEnabled = target != null;
+        var tip = target is { } t ? TabHistory.BackTooltip(t.Tab.Title, t.View.Name) : TabHistory.BackTooltip(null, null);
+        BackButton.ToolTip = tip;
+        AutomationProperties.SetName(BackButton, target != null ? tip : "Back");
+    }
+
+    void BackButton_ToolTipOpening(object sender, ToolTipEventArgs e) => SyncBackButton();
+
+    void BackMenu_Closed(object sender, RoutedEventArgs e) => ClearPillFocusRing();
+
+    void BackButton_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        var menu = BackButton.ContextMenu;
+        menu.Items.Clear();
+        var recent = _views.RecentTabsExcludingCurrent(8, _active);
+        if (recent.Count == 0) { menu.Items.Add(new MenuItem { Header = "No recent tabs", IsEnabled = false }); return; }
+        foreach (var (ws, tab) in recent)
+        {
+            var title = string.IsNullOrWhiteSpace(tab.Title) ? "(untitled)" : tab.Title;
+            var dot = new Ellipse { Width = 8, Height = 8, Margin = new Thickness(10, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
+            try { if (ws.Colour != null) dot.Fill = (Brush)new BrushConverter().ConvertFromString(ws.Colour)!; } catch (FormatException) { }
+            var viewLabel = new TextBlock { Text = ws.Name, MaxWidth = 110, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+            viewLabel.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new TextBlock { Text = title, MaxWidth = 240, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(dot);
+            row.Children.Add(viewLabel);
+            var item = new MenuItem { Header = row };
+            if (tab.Icon != null)
+            {
+                var img = new Image { Source = tab.Icon, Width = 16, Height = 16 };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                item.Icon = img;
+            }
+            else
+            {
+                var glyph = new TextBlock { Text = tab.FallbackGlyph, FontFamily = (FontFamily)FindResource("Glyphs"), FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                glyph.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                item.Icon = glyph;
+            }
+            AutomationProperties.SetName(item, $"{title}, {ws.Name}");
+            item.Click += (_, _) => Dispatcher.BeginInvoke(() => _views.PickTab(ws, tab, "recent menu"));
+            menu.Items.Add(item);
+        }
+    }
 
     // ───────────── App windows as tabs ─────────────
 

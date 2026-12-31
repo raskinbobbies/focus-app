@@ -124,8 +124,18 @@ public sealed partial class ViewManager
         OfficeDocs.MultiWorkbookClosing += OnOfficeMultiWorkbookClose;
         Views.CollectionChanged += (_, e) =>
         {
-            foreach (var w in e.OldItems?.Cast<Workspace>() ?? []) w.PropertyChanged -= ViewChanged;
-            foreach (var w in e.NewItems?.Cast<Workspace>() ?? []) w.PropertyChanged += ViewChanged;
+            foreach (var w in e.OldItems?.Cast<Workspace>() ?? []) { w.PropertyChanged -= ViewChanged; w.Tabs.CollectionChanged -= ViewTabsChanged; }
+            foreach (var w in e.NewItems?.Cast<Workspace>() ?? []) { w.PropertyChanged += ViewChanged; w.Tabs.CollectionChanged += ViewTabsChanged; }
+            if (e.Action is System.Collections.Specialized.NotifyCollectionChangedAction.Remove
+                or System.Collections.Specialized.NotifyCollectionChangedAction.Reset
+                or System.Collections.Specialized.NotifyCollectionChangedAction.Replace)
+                PruneTabHistory();
+            if (e.Action is System.Collections.Specialized.NotifyCollectionChangedAction.Remove
+                or System.Collections.Specialized.NotifyCollectionChangedAction.Reset
+                or System.Collections.Specialized.NotifyCollectionChangedAction.Replace
+                or System.Collections.Specialized.NotifyCollectionChangedAction.Move
+                || e.NewItems?.Cast<Workspace>().Any(v => v.Tabs.Any(t => t.GlobalPin)) == true)
+                NotifyGlobalPinsChanged();
             ViewsChanged?.Invoke();
         };
         // A view added or closed mid-drag: the strip must never offer a deleted view.
@@ -141,7 +151,21 @@ public sealed partial class ViewManager
     {
         if (e.PropertyName is nameof(Workspace.Name) or nameof(Workspace.Colour) or nameof(Workspace.TabCount))
             ViewsChanged?.Invoke();
-        if (e.PropertyName is nameof(Workspace.Name) or nameof(Workspace.Colour) && sender is Workspace ws) CategoryChanged(ws);
+        if (e.PropertyName == nameof(Workspace.TabCount)) PruneTabHistory();
+        if (e.PropertyName is nameof(Workspace.Name) or nameof(Workspace.Colour))
+        {
+            if (sender is Workspace ws) CategoryChanged(ws);
+            HistoryChanged?.Invoke();
+            if (sender is Workspace w && w.Tabs.Any(t => t.GlobalPin)) NotifyGlobalPinsChanged();
+        }
+    }
+
+    void ViewTabsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset
+            || e.OldItems?.OfType<TabBase>().Any(t => t.GlobalPin) == true
+            || e.NewItems?.OfType<TabBase>().Any(t => t.GlobalPin) == true)
+            NotifyGlobalPinsChanged();
     }
 
     /// The WebView2 environment every web tab shares. May be faulted (no runtime, a broken install).
@@ -303,6 +327,7 @@ public sealed partial class ViewManager
         if (fromFile)
         {
             foreach (var ws in list) Views.Add(ws);
+            EnforceGlobalPinCap();
             Settings.Current.ForgetViewsExcept(Views.Select(w => w.Id));
         }
         StartOutlook(); // after the views are loaded: each one gets its category
@@ -369,11 +394,18 @@ public sealed partial class ViewManager
             return;
         }
         var active = _lastFocused;
-        // A parked view stays asleep (Decision 17): its tabs reopen only when it is opened.
-        foreach (var ws in Views.Where(w => w.PoppedOut && w.IsOpen && !w.Parked).ToList()) Open(ws);
-        var first = active is { PoppedOut: false, Parked: false } ? active : Views.FirstOrDefault(w => !w.PoppedOut && !w.Parked);
-        if (first != null) Open(first);
-        else if (_popped.Count == 0 && Views.Count > 0) Open(Views.FirstOrDefault(w => !w.Parked) ?? active ?? Views[0]); // every view popped out and closed: show one
+        _restoringStartup = true;
+        try
+        {
+            // A parked view stays asleep (Decision 17): its tabs reopen only when it is opened.
+            foreach (var ws in Views.Where(w => w.PoppedOut && w.IsOpen && !w.Parked).ToList()) Open(ws);
+            var first = active is { PoppedOut: false, Parked: false } ? active : Views.FirstOrDefault(w => !w.PoppedOut && !w.Parked);
+            if (first != null) Open(first);
+            else if (_popped.Count == 0 && Views.Count > 0) Open(Views.FirstOrDefault(w => !w.Parked) ?? active ?? Views[0]); // every view popped out and closed: show one
+        }
+        finally { _restoringStartup = false; }
+        if (FrontWindow is { View: { } startWs } && ((IViewHost)FrontWindow).ActiveTab is { } startTab)
+            RecordTabVisit(startWs, startTab);
         // App windows still open from before go back into their views, once the view windows have loaded.
         Application.Current.Dispatcher.BeginInvoke(() => { AdoptOpenWindows(); OfferHiddenAdminOrphans(); }, DispatcherPriority.Background);
     }
@@ -419,7 +451,8 @@ public sealed partial class ViewManager
             if (w.View != ws)
             {
                 var wasShown = ((IViewHost)w).IsShown;
-                if (wasShown) w.PrepareForSwitch();
+                using (_tabHistory.BeginNavigating())
+                    if (wasShown) w.PrepareForSwitch();
                 w.SwitchTo(ws, cause);
                 // SwitchTo already placed and foregrounded the active tab on a visible host.
                 if (wasShown) positionActive = false;
@@ -459,7 +492,8 @@ public sealed partial class ViewManager
         var w = _popped[ws] = new ViewWindow(this, ws, shared: false);
         w.EnsureHandle(); // places it; the owner handle must exist before the windows move
         MoveTabs(ws, main, w);
-        if (main.View == null && NextShared(ws) is { } next) main.SwitchTo(next);
+        if (main.View == null && NextShared(ws) is { } next)
+            using (_tabHistory.BeginNavigating()) main.SwitchTo(next);
         Open(ws);
         if (main.View == null) HideMainIfOtherVisible(main, "pop out left no docked view");
         if (!main.IsVisible) main.HandToastTo(w); // a pending Undo stays reachable
@@ -646,13 +680,15 @@ public sealed partial class ViewManager
         _recent.FirstOrDefault(v => v != ws && Views.Contains(v) && !v.PoppedOut && !v.Parked)
         ?? Views.FirstOrDefault(v => v != ws && !v.PoppedOut && !v.Parked);
 
-    public void Focused(Workspace ws)
+    public void Focused(Workspace ws, bool recordVisit = true)
     {
         _lastFocused = ws;
         var moved = _recent.Count == 0 || _recent[0] != ws;
         _recent.Remove(ws);
         _recent.Insert(0, ws);
         if (moved) RecentChanged?.Invoke();
+        if (recordVisit && HostWindowOf(ws) is IViewHost { ActiveTab: { } tab } && ws.Tabs.Contains(tab))
+            RecordTabVisit(ws, tab);
     }
 
     bool HasOtherVisibleWindow(ViewWindow exclude) => AllWindows.Any(v => v != exclude && v.IsVisible);
@@ -1759,6 +1795,7 @@ public sealed partial class ViewManager
         if (c.SidebarExpanded is { } x) Settings.Current.SidebarExpanded[c.Id] = x;
         if (c.EmailPanel != null || c.SidebarExpanded != null) Settings.Current.Save();
         Views.Insert(Math.Min(c.Index, Views.Count), ws);
+        EnforceGlobalPinCap(trimLast: ws);
         if (ws.PoppedOut && !ws.IsOpen) { Save(); return; } // back in the tray and menu only
         Open(ws); // in front: the main window switches to it, or its own window opens; saves
         if (ws.PoppedOut && _main is { IsVisible: true, View: null }) HideMainIfOtherVisible(_main, "restore popped-out view");
@@ -1851,9 +1888,13 @@ public sealed partial class ViewManager
                 }
                 // Some single-instance apps call SetForegroundWindow without a fresh EVENT_OBJECT_SHOW (or right after):
                 // route a hidden attached window through the same wake/re-hide check.
-                if (_attached.Contains(hwnd) && !ShowingAll && FindWindowTab(hwnd) is { Tab.GivenBack: false } fgTab
-                    && !OnScreen(fgTab.Ws, fgTab.Tab) && _reshown.Add(hwnd))
-                    Application.Current.Dispatcher.BeginInvoke(() => HideIfNotShown(hwnd), DispatcherPriority.Background);
+                if (_attached.Contains(hwnd) && !ShowingAll && FindWindowTab(hwnd) is { Tab.GivenBack: false } fgTab)
+                {
+                    var onScreen = OnScreen(fgTab.Ws, fgTab.Tab);
+                    if (onScreen && Native.GetForegroundWindow() == hwnd) RecordTabVisit(fgTab.Ws, fgTab.Tab);
+                    if (!onScreen && _reshown.Add(hwnd))
+                        Application.Current.Dispatcher.BeginInvoke(() => HideIfNotShown(hwnd), DispatcherPriority.Background);
+                }
                 break;
             // A hidden browser tab's title changed (e.g. a silent link open into an existing SW_HIDE browser window
             // without EVENT_OBJECT_SHOW / EVENT_SYSTEM_FOREGROUND): coalesce a check on the UI dispatcher.

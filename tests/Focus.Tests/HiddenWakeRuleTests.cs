@@ -179,7 +179,8 @@ public class HiddenWakeRuleTests
 
         var handleWinEvent = Body(vm, "void HandleWinEvent(uint evt");
         Assert.Contains("case Native.EVENT_SYSTEM_FOREGROUND:", handleWinEvent);
-        Assert.Contains("!OnScreen(fgTab.Ws, fgTab.Tab) && _reshown.Add(hwnd)", handleWinEvent);
+        Assert.Contains("var onScreen = OnScreen(fgTab.Ws, fgTab.Tab);", handleWinEvent);
+        Assert.Contains("!onScreen && _reshown.Add(hwnd)", handleWinEvent);
 
         var noteForeground = Body(Read("ViewManager.NewWindows.cs"), "void NoteForeground(IntPtr hwnd)");
         Assert.Contains("chain.Windows.Count > 0 && HiddenWakeRule.IsShellSurface(Native.GetClass(hwnd))", noteForeground);

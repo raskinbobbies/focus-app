@@ -41,9 +41,22 @@ public sealed record OvTile(string ViewId, OvRect Label, OvRect Frame, IReadOnly
 /// Where a click lands: a view, and the pane in it (null: the view as it was).
 public readonly record struct OvLand(string ViewId, string? PaneId);
 
+/// Layout plan for one view card's tab chip strip: ordered tab indices shown as chips, indices collapsed
+/// into the +N overflow chip, and indices matching the active overview filter.
+public sealed record OvChipPlan(
+    IReadOnlyList<int> Visible,
+    IReadOnlyList<int> Overflow,
+    IReadOnlySet<int> Matching);
+
 /// The overview's pure rules (fractal PR 7): the Hands off gate for pictures, the grid of views, and the camera.
 public static class OverviewRules
 {
+    public const double ChipStripHeight = 26;
+    public const double MinPreviewHeight = 36;
+    public const double ChipMinWidth = 72;
+    public const double ChipGap = 4;
+    public const double OverflowChipWidth = 32;
+    public const double StripPadX = 4;
     /// The one Hands off gate for overview pictures. Fails closed: an exe name Focus couldn't read, or one on the
     /// list, gives IconOnly, whether the list is empty or not. Admin windows (ViaHelper) are Live only (Medium
     /// can't read their pixels, so never LastSeen). Web pages and closed tabs have no app window: IconOnly.
@@ -134,5 +147,95 @@ public static class OverviewRules
             if (t.Frame.Contains(wx, wy) || t.Label.Contains(wx, wy)) return new(t.ViewId, null);
         }
         return null;
+    }
+
+    /// Splits a view tile into the top preview rect (panes & DWM live thumbnails) and the bottom tab chip strip.
+    /// Preview.Bottom <= ChipStrip.Y always, so DWM thumbnails never overlap the chips. Returns a zero-height
+    /// chip strip when hasTabs is false or the tile is too small to preserve a readable preview above the strip.
+    public static (OvRect Preview, OvRect ChipStrip) SplitTile(OvRect tile, bool hasTabs,
+        double stripHeight = ChipStripHeight, double minPreviewHeight = MinPreviewHeight)
+    {
+        if (!hasTabs || !Positive(tile.W) || !Positive(tile.H) || !Positive(stripHeight))
+            return (tile, new OvRect(tile.X, tile.Bottom, Math.Max(0, tile.W), 0));
+        var minPrev = double.IsFinite(minPreviewHeight) && minPreviewHeight > 0 ? minPreviewHeight : 0;
+        if (tile.H < stripHeight + minPrev)
+            return (tile, new OvRect(tile.X, tile.Bottom, tile.W, 0));
+        var previewH = tile.H - stripHeight;
+        return (
+            new OvRect(tile.X, tile.Y, tile.W, previewH),
+            new OvRect(tile.X, tile.Y + previewH, tile.W, stripHeight));
+    }
+
+    /// Whether a single tab title matches a non-empty overview filter (case-insensitive).
+    public static bool MatchesTab(string? tabTitle, string? filter) =>
+        !string.IsNullOrEmpty(filter)
+        && !string.IsNullOrEmpty(tabTitle)
+        && tabTitle.Contains(filter, StringComparison.CurrentCultureIgnoreCase);
+
+    /// Whether a view matches the overview filter: empty filter matches all views; otherwise matches when the
+    /// view name OR any of its tab titles contains the filter (case-insensitive).
+    public static bool MatchesView(string? viewName, IEnumerable<string?>? tabTitles, string? filter)
+    {
+        if (string.IsNullOrEmpty(filter)) return true;
+        if (!string.IsNullOrEmpty(viewName) && viewName.Contains(filter, StringComparison.CurrentCultureIgnoreCase))
+            return true;
+        if (tabTitles == null) return false;
+        foreach (var title in tabTitles)
+            if (!string.IsNullOrEmpty(title) && title.Contains(filter, StringComparison.CurrentCultureIgnoreCase))
+                return true;
+        return false;
+    }
+
+    /// Plans which tab chips fit in stripWidth and which overflow into the +N chip. Matching tabs are pushed to
+    /// the front (in original order) when filtering; without a filter, an active tab that would otherwise overflow
+    /// is kept visible in the last visible slot so the active tab stays obvious.
+    public static OvChipPlan PlanChips(IReadOnlyList<string?> tabTitles, double stripWidth, string? filter = null,
+        int activeIndex = -1, double minChipWidth = ChipMinWidth, double gap = ChipGap,
+        double overflowWidth = OverflowChipWidth, double padX = StripPadX)
+    {
+        var n = tabTitles.Count;
+        if (n == 0 || !Positive(stripWidth))
+            return new OvChipPlan([], [], new HashSet<int>());
+
+        var matching = new HashSet<int>();
+        if (!string.IsNullOrEmpty(filter))
+        {
+            for (var i = 0; i < n; i++)
+                if (MatchesTab(tabTitles[i], filter)) matching.Add(i);
+        }
+
+        var ordered = new List<int>(n);
+        if (matching.Count > 0)
+        {
+            for (var i = 0; i < n; i++) if (matching.Contains(i)) ordered.Add(i);
+            for (var i = 0; i < n; i++) if (!matching.Contains(i)) ordered.Add(i);
+        }
+        else
+        {
+            for (var i = 0; i < n; i++) ordered.Add(i);
+        }
+
+        var usable = Math.Max(0, stripWidth - 2 * Math.Max(0, padX));
+        var step = Math.Max(1, minChipWidth) + Math.Max(0, gap);
+        var maxNoOverflow = (int)Math.Floor((usable + Math.Max(0, gap)) / step);
+        int visibleCount;
+        if (n <= maxNoOverflow || (n == 1 && usable >= overflowWidth))
+            visibleCount = n;
+        else if (usable < overflowWidth)
+            visibleCount = 0;
+        else
+            visibleCount = Math.Clamp((int)Math.Floor((usable - overflowWidth) / step), 0, n);
+
+        if (matching.Count == 0 && activeIndex >= 0 && activeIndex < n && visibleCount > 0 && visibleCount < n)
+        {
+            var pos = ordered.IndexOf(activeIndex);
+            if (pos >= visibleCount)
+            {
+                ordered.RemoveAt(pos);
+                ordered.Insert(visibleCount - 1, activeIndex);
+            }
+        }
+
+        return new OvChipPlan(ordered.Take(visibleCount).ToList(), ordered.Skip(visibleCount).ToList(), matching);
     }
 }
