@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
@@ -22,6 +23,7 @@ public partial class ViewWindow
     readonly HashSet<TabBase> _stripTabs = [];
     readonly DispatcherTimer _peekOpen = new() { Interval = TimeSpan.FromMilliseconds(ViewStripRules.HoverOpenMs) };
     readonly DispatcherTimer _peekClose = new() { Interval = TimeSpan.FromMilliseconds(ViewStripRules.HoverCloseMs) };
+    readonly DispatcherTimer _peekWatch = new() { Interval = TimeSpan.FromMilliseconds(ViewStripRules.HoverWatchMs) };
     Popup? _peekPopup;
     Border? _peekCard;
     Workspace? _peekView, _peekPendingView, _stripDropTarget, _activePillPress;
@@ -30,7 +32,7 @@ public partial class ViewWindow
     int _lastPillSlotBudget = -1;
     bool _stripDirty, _rebuildingStrip;
 
-    static readonly ControlTemplate StripPillTemplate = MakeHoverTemplate(14, "SubtleDeep", overlay: true);
+    static readonly ControlTemplate StripPillTemplate = MakeHoverTemplate(14, "Subtle", overlay: true);
     static readonly ControlTemplate PeekRowTemplate = MakeHoverTemplate(6, "MenuHover", overlay: false);
     static readonly Style PeekRowStyle = MakePeekRowStyle();
 
@@ -38,6 +40,7 @@ public partial class ViewWindow
     {
         _peekOpen.Tick += PeekOpen_Tick;
         _peekClose.Tick += PeekClose_Tick;
+        _peekWatch.Tick += PeekWatch_Tick;
         _workspaces.CollectionChanged += Strip_CollectionChanged;
         void HidePeek(object? _, EventArgs __) => HideViewStripPeek();
         void RefreshBudgetIfChanged()
@@ -49,12 +52,12 @@ public partial class ViewWindow
         void OnChromeVisibilityChanged(object? _, DependencyPropertyChangedEventArgs __) => RefreshBudgetIfChanged();
         void OnForegroundChanged(IntPtr fg)
         {
-            if ((_peekPopup?.IsOpen == true || _peekPendingView != null)
-                && (IsOverviewOpen || _views.SwitcherOpen || (fg != _hwnd && OwnsForeground() != true)))
+            if (_peekPopup?.IsOpen == true || _peekPendingView != null)
                 HideViewStripPeek();
         }
         _views.ForegroundChanged += OnForegroundChanged;
         _views.ActiveTaskChanged += RefreshBudgetIfChanged;
+        Theme.Changed += ScheduleViewStripRefresh;
         Deactivated += HidePeek;
         LocationChanged += HidePeek;
         SizeChanged += OnSizeChanged;
@@ -68,6 +71,7 @@ public partial class ViewWindow
             _workspaces.CollectionChanged -= Strip_CollectionChanged;
             _views.ForegroundChanged -= OnForegroundChanged;
             _views.ActiveTaskChanged -= RefreshBudgetIfChanged;
+            Theme.Changed -= ScheduleViewStripRefresh;
             SizeChanged -= OnSizeChanged;
             UpdatePillButton.IsVisibleChanged -= OnChromeVisibilityChanged;
             HideViewStripPeek();
@@ -151,6 +155,7 @@ public partial class ViewWindow
         var label = ViewStripRules.OverflowLabel(_views.ShowingAll, _workspaces.Count, overflowCount);
         PillLabel.Text = label;
         PillLabel.Visibility = label.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Pill.Tag = label.Length > 0 ? "Badged" : null;
         AutomationProperties.SetName(Pill,
             _views.ShowingAll ? "Not focused: all windows are showing. Pick a view"
             : _workspaces.Count == 0 ? "No views"
@@ -199,9 +204,24 @@ public partial class ViewWindow
 
     static void ApplyPillVisual(Border chrome, bool active, bool dropLit)
     {
-        chrome.SetResourceReference(Border.BackgroundProperty, dropLit || active ? "SubtleDeep" : "Subtle");
-        chrome.SetResourceReference(Border.BorderBrushProperty, dropLit || active ? "Accent" : "Stroke");
-        chrome.BorderThickness = new Thickness(dropLit ? 2 : active ? 1.5 : 1);
+        if (dropLit)
+        {
+            chrome.SetResourceReference(Border.BackgroundProperty, "SubtleDeep");
+            chrome.SetResourceReference(Border.BorderBrushProperty, "Accent");
+            chrome.BorderThickness = new Thickness(2);
+        }
+        else if (active)
+        {
+            chrome.SetResourceReference(Border.BackgroundProperty, "Content");
+            chrome.SetResourceReference(Border.BorderBrushProperty, SystemParameters.HighContrast ? "Accent" : "Stroke");
+            chrome.BorderThickness = new Thickness(SystemParameters.HighContrast ? 2 : 1);
+        }
+        else
+        {
+            chrome.Background = Brushes.Transparent;
+            chrome.BorderBrush = Brushes.Transparent;
+            chrome.BorderThickness = new Thickness(1);
+        }
     }
 
     static TextBlock StripText(string text, double size, string? fgKey, FontWeight? weight = null, double maxWidth = double.PositiveInfinity, Thickness margin = default, double opacity = 1)
@@ -241,9 +261,36 @@ public partial class ViewWindow
     }
 
     void OpenStripMenu(ContextMenu menu) { _openStripMenu = menu; menu.Closed += (_, _) => { if (ReferenceEquals(_openStripMenu, menu)) _openStripMenu = null; }; menu.IsOpen = true; }
-    bool CanOpenViewStripPeek() => ViewStripRules.ShouldOpenPeek(ViewStripPanel.IsVisible && !_renaming, _tabDrag, _openStripMenu != null || Pill.ContextMenu?.IsOpen == true, OwnsForeground() == true, IsOverviewOpen, _views.SwitcherOpen);
 
-    void OnStripPillEnter(Workspace v, Button pill) { if (!CanOpenViewStripPeek()) return; _peekClose.Stop(); if (_peekPopup?.IsOpen == true && _peekView == v) return; (_peekPendingView, _peekPendingPill) = (v, pill); _peekOpen.Stop(); _peekOpen.Start(); }
+    IntPtr PeekHwnd() => _peekCard != null && PresentationSource.FromVisual(_peekCard) is HwndSource hs ? hs.Handle : IntPtr.Zero;
+
+    static bool IsPointOnWindow(Native.POINT p, IntPtr targetHwnd) =>
+        targetHwnd != IntPtr.Zero
+        && Native.WindowFromPoint(p) is var hit && hit != IntPtr.Zero
+        && (hit == targetHwnd || (Native.GetPid(hit) == (uint)Environment.ProcessId && Native.Root(hit) == targetHwnd));
+
+    static bool IsCursorOverExposed(FrameworkElement? el, Native.POINT p, IntPtr expectedRoot) =>
+        el != null && el.IsVisible && Contains(el, p.X, p.Y) && IsPointOnWindow(p, expectedRoot);
+
+    bool IsCursorOnExposedPill(Button? pill) =>
+        pill != null && Native.GetCursorPos(out var p) && IsCursorOverExposed(pill, p, _hwnd);
+
+    bool IsCursorOnExposedPeekOrAnchor(Native.POINT p) =>
+        IsCursorOverExposed(_peekAnchor, p, _hwnd)
+        || (PeekHwnd() is var ph && ph != IntPtr.Zero && IsCursorOverExposed(_peekCard, p, ph));
+
+    bool IsCursorOnExposedPeekOrAnchor() =>
+        Native.GetCursorPos(out var p) && IsCursorOnExposedPeekOrAnchor(p);
+
+    bool CanOpenViewStripPeek(Button pill) => ViewStripRules.ShouldOpenPeek(
+        ViewStripPanel.IsVisible && !_renaming && IsVisible && WindowState != WindowState.Minimized,
+        _tabDrag,
+        _openStripMenu != null || Pill.ContextMenu?.IsOpen == true,
+        IsCursorOnExposedPill(pill),
+        IsOverviewOpen,
+        _views.SwitcherOpen);
+
+    void OnStripPillEnter(Workspace v, Button pill) { if (!CanOpenViewStripPeek(pill)) return; _peekClose.Stop(); if (_peekPopup?.IsOpen == true && _peekView == v) return; (_peekPendingView, _peekPendingPill) = (v, pill); _peekOpen.Stop(); _peekOpen.Start(); }
     void OnStripPillLeave(Workspace v) { if (_rebuildingStrip) return; if (_peekPendingView == v) { _peekOpen.Stop(); (_peekPendingView, _peekPendingPill) = (null, null); } if (_peekPopup?.IsOpen == true) { _peekClose.Stop(); _peekClose.Start(); } }
 
     void PeekOpen_Tick(object? sender, EventArgs e)
@@ -251,7 +298,7 @@ public partial class ViewWindow
         _peekOpen.Stop();
         var (v, pill) = (_peekPendingView, _peekPendingPill);
         (_peekPendingView, _peekPendingPill) = (null, null);
-        if (v == null || pill == null || !(pill.IsMouseOver || (Native.GetCursorPos(out var cur) && Contains(pill, cur.X, cur.Y))) || !_workspaces.Contains(v) || !CanOpenViewStripPeek()) return;
+        if (v == null || pill == null || !_workspaces.Contains(v) || !CanOpenViewStripPeek(pill)) return;
         if (_peekPopup == null)
         {
             _peekCard = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(6), MinWidth = 220, MaxWidth = 340, Margin = new Thickness(10, 4, 10, 12), SnapsToDevicePixels = true, Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Direction = 270, Color = Colors.Black, Opacity = 0.22 } };
@@ -265,13 +312,36 @@ public partial class ViewWindow
         PopulatePeekCard(v);
         _peekPopup.PlacementTarget = pill;
         _peekPopup.IsOpen = true;
+        _peekWatch.Start();
+    }
+
+    void PeekWatch_Tick(object? sender, EventArgs e)
+    {
+        if (_closed || _peekPopup?.IsOpen != true) { _peekWatch.Stop(); return; }
+        var canStayOpen = ViewStripRules.ShouldKeepPeekOpen(
+            ViewStripPanel.IsVisible && !_renaming && IsVisible && WindowState != WindowState.Minimized,
+            _tabDrag,
+            _openStripMenu != null || Pill.ContextMenu?.IsOpen == true,
+            IsOverviewOpen,
+            _views.SwitcherOpen);
+        if (!canStayOpen || !Native.GetCursorPos(out var p)) { HideViewStripPeek(); return; }
+        var cursorInBounds = (_peekAnchor != null && Contains(_peekAnchor, p.X, p.Y))
+            || (_peekCard != null && Contains(_peekCard, p.X, p.Y))
+            || (_peekPendingPill != null && Contains(_peekPendingPill, p.X, p.Y));
+        var cursorExposed = cursorInBounds
+            && (IsCursorOnExposedPeekOrAnchor(p) || IsCursorOverExposed(_peekPendingPill, p, _hwnd));
+        switch (ViewStripRules.DecidePeekWatch(canStayOpen, cursorExposed, cursorInBounds))
+        {
+            case PeekWatchAction.Keep: _peekClose.Stop(); break;
+            case PeekWatchAction.StartClose: if (!_peekClose.IsEnabled) _peekClose.Start(); break;
+            case PeekWatchAction.HideNow: HideViewStripPeek(); break;
+        }
     }
 
     void PeekClose_Tick(object? sender, EventArgs e)
     {
         _peekClose.Stop();
-        if (_peekCard?.IsMouseOver == true || _peekAnchor?.IsMouseOver == true) return;
-        if (Native.GetCursorPos(out var p) && ((_peekCard != null && Contains(_peekCard, p.X, p.Y)) || (_peekAnchor != null && Contains(_peekAnchor, p.X, p.Y)))) return;
+        if (IsCursorOnExposedPeekOrAnchor() || IsCursorOnExposedPill(_peekPendingPill)) return;
         HideViewStripPeek();
     }
 
@@ -279,6 +349,7 @@ public partial class ViewWindow
     {
         _peekOpen.Stop();
         _peekClose.Stop();
+        _peekWatch.Stop();
         (_peekPendingView, _peekPendingPill, _peekView, _peekAnchor) = (null, null, null, null);
         if (_peekPopup != null) { _peekPopup.IsOpen = false; _peekPopup.PlacementTarget = null; }
         if (_peekCard != null) _peekCard.Child = null;
@@ -376,7 +447,7 @@ public partial class ViewWindow
         var bd = new FrameworkElementFactory(typeof(Border)) { Name = "Bd" };
         bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
         var t = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-        if (overlay) { var grid = new FrameworkElementFactory(typeof(Grid)); bd.SetResourceReference(Border.BackgroundProperty, hoverKey); bd.SetValue(UIElement.OpacityProperty, 0.0); bd.SetValue(UIElement.IsHitTestVisibleProperty, false); grid.AppendChild(cp); grid.AppendChild(bd); tpl.VisualTree = grid; t.Setters.Add(new Setter(UIElement.OpacityProperty, 0.45, "Bd")); }
+        if (overlay) { var grid = new FrameworkElementFactory(typeof(Grid)); grid.SetValue(Panel.BackgroundProperty, Brushes.Transparent); bd.SetResourceReference(Border.BackgroundProperty, hoverKey); bd.SetValue(UIElement.OpacityProperty, 0.0); bd.SetValue(UIElement.IsHitTestVisibleProperty, false); grid.AppendChild(bd); grid.AppendChild(cp); tpl.VisualTree = grid; t.Setters.Add(new Setter(UIElement.OpacityProperty, 1.0, "Bd")); }
         else { bd.SetValue(Border.BackgroundProperty, Brushes.Transparent); bd.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty)); bd.AppendChild(cp); tpl.VisualTree = bd; t.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension(hoverKey), "Bd")); t.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("MenuHoverFg"))); }
         tpl.Triggers.Add(t);
         tpl.Seal();

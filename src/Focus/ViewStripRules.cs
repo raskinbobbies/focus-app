@@ -1,13 +1,16 @@
 namespace FocusApp;
 
+public enum PeekWatchAction { Keep, StartClose, HideNow }
+
 /// Pure rules for inline compact [● Name] view pills in TopRow and their hover tab peek.
 public static class ViewStripRules
 {
     public const int HoverOpenMs = 250;
     public const int HoverCloseMs = 220;
-    // Back (30) + Search (34) + Add (40) + Launchpad (36) + ChromeCluster (74) + Caption (138)
-    // + ViewPillsArea margins (12) + window frame (16) = 380 DIPs.
-    public const double BaseChromeWidth = 380;
+    public const int HoverWatchMs = 250;
+    // ViewPillsArea margins (12) + left dividers (9 + 7) + Back (30) + Search (32) + Add (34) + Launchpad (32)
+    // + ChromeCluster incl. divider (75) + Caption (138) + window frame (16) = 385 DIPs.
+    public const double BaseChromeWidth = 385;
     public const double MinTopSlotWidth = 220;
     public const double MenuPillReserve = 52;
     public const double ShowingAllMenuReserve = 96;
@@ -77,10 +80,23 @@ public static class ViewStripRules
         bool stripVisible,
         bool tabDragActive,
         bool menuOpen,
-        bool ownsForeground = true,
+        bool pillExposedUnderCursor = true,
         bool overviewOpen = false,
         bool switcherOpen = false) =>
-        stripVisible && !tabDragActive && !menuOpen && ownsForeground && !overviewOpen && !switcherOpen;
+        stripVisible && !tabDragActive && !menuOpen && pillExposedUnderCursor && !overviewOpen && !switcherOpen;
+
+    public static bool ShouldKeepPeekOpen(
+        bool stripVisible,
+        bool draggingTab,
+        bool menuOpen,
+        bool overviewOpen = false,
+        bool switcherOpen = false) =>
+        stripVisible && !draggingTab && !menuOpen && !overviewOpen && !switcherOpen;
+
+    public static PeekWatchAction DecidePeekWatch(bool canStayOpen, bool cursorExposed, bool cursorInBounds) =>
+        !canStayOpen || (cursorInBounds && !cursorExposed) ? PeekWatchAction.HideNow
+        : cursorExposed ? PeekWatchAction.Keep
+        : PeekWatchAction.StartClose;
 
     public static bool CanMiddleClickClose(int viewCount) => viewCount >= 1;
 

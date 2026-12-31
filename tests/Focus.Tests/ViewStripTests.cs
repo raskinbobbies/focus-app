@@ -16,7 +16,7 @@ public class ViewStripTests
     [InlineData(1500, 0, false, 5), InlineData(1500, 260, false, 5), InlineData(1920, 400, false, 5)]
     public void MaxInlinePills_AdaptsToWindowWidthExtraChromeAndShowingAll(double width, double extraChrome, bool showingAll, int expected)
     {
-        Assert.Equal((380, 220, 52, 96, 115),
+        Assert.Equal((385, 220, 52, 96, 115),
             (ViewStripRules.BaseChromeWidth, ViewStripRules.MinTopSlotWidth, ViewStripRules.MenuPillReserve,
                 ViewStripRules.ShowingAllMenuReserve, ViewStripRules.PillSlotWidth));
         Assert.Equal(expected, ViewStripRules.MaxInlinePills(width, extraChrome, showingAll));
@@ -73,7 +73,7 @@ public class ViewStripTests
     [Fact]
     public void OverflowLabel_Peek_MiddleClick_DropTarget_And_Help_Rules()
     {
-        Assert.Equal((250, 220), (ViewStripRules.HoverOpenMs, ViewStripRules.HoverCloseMs));
+        Assert.Equal((250, 220, 250), (ViewStripRules.HoverOpenMs, ViewStripRules.HoverCloseMs, ViewStripRules.HoverWatchMs));
         Assert.Equal("Not focused", ViewStripRules.OverflowLabel(showingAll: true, viewCount: 3, overflowCount: 2));
         Assert.Equal("No views", ViewStripRules.OverflowLabel(showingAll: false, viewCount: 0, overflowCount: 0));
         Assert.Equal("+3", ViewStripRules.OverflowLabel(showingAll: false, viewCount: 7, overflowCount: 3));
@@ -83,10 +83,23 @@ public class ViewStripTests
         Assert.False(ViewStripRules.ShouldOpenPeek(false, false, false));
         Assert.False(ViewStripRules.ShouldOpenPeek(true, true, false));
         Assert.False(ViewStripRules.ShouldOpenPeek(true, false, true));
-        Assert.False(ViewStripRules.ShouldOpenPeek(true, false, false, ownsForeground: false));
+        Assert.False(ViewStripRules.ShouldOpenPeek(true, false, false, pillExposedUnderCursor: false));
         Assert.False(ViewStripRules.ShouldOpenPeek(true, false, false, overviewOpen: true));
         Assert.False(ViewStripRules.ShouldOpenPeek(true, false, false, switcherOpen: true));
-        Assert.True(ViewStripRules.ShouldOpenPeek(true, false, false, ownsForeground: true, overviewOpen: false, switcherOpen: false));
+        Assert.True(ViewStripRules.ShouldOpenPeek(true, false, false, pillExposedUnderCursor: true, overviewOpen: false, switcherOpen: false));
+
+        Assert.True(ViewStripRules.ShouldKeepPeekOpen(true, false, false, false, false));
+        Assert.False(ViewStripRules.ShouldKeepPeekOpen(false, false, false, false, false));
+        Assert.False(ViewStripRules.ShouldKeepPeekOpen(true, true, false, false, false));
+        Assert.False(ViewStripRules.ShouldKeepPeekOpen(true, false, true, false, false));
+        Assert.False(ViewStripRules.ShouldKeepPeekOpen(true, false, false, true, false));
+        Assert.False(ViewStripRules.ShouldKeepPeekOpen(true, false, false, false, true));
+
+        Assert.Equal(PeekWatchAction.HideNow, ViewStripRules.DecidePeekWatch(canStayOpen: false, cursorExposed: true, cursorInBounds: true));
+        Assert.Equal(PeekWatchAction.HideNow, ViewStripRules.DecidePeekWatch(canStayOpen: false, cursorExposed: false, cursorInBounds: false));
+        Assert.Equal(PeekWatchAction.Keep, ViewStripRules.DecidePeekWatch(canStayOpen: true, cursorExposed: true, cursorInBounds: true));
+        Assert.Equal(PeekWatchAction.HideNow, ViewStripRules.DecidePeekWatch(canStayOpen: true, cursorExposed: false, cursorInBounds: true));
+        Assert.Equal(PeekWatchAction.StartClose, ViewStripRules.DecidePeekWatch(canStayOpen: true, cursorExposed: false, cursorInBounds: false));
 
         Assert.False(ViewStripRules.CanMiddleClickClose(0));
         Assert.True(ViewStripRules.CanMiddleClickClose(1));
@@ -163,7 +176,19 @@ public class ViewStripTests
         Assert.DoesNotContain("SetResourceReference(Control.ForegroundProperty", peekRow);
         Assert.Contains("new Setter(Control.ForegroundProperty, new DynamicResourceExtension(\"Fg\"))", Body(strip, "static Style MakePeekRowStyle()"));
         Assert.Contains("StripText(tab.FallbackGlyph, size - 2, null,", Body(strip, "static UIElement MakeCachedTabIcon("));
-        Assert.Contains("Pill.ContextMenu?.IsOpen == true", Body(strip, "bool CanOpenViewStripPeek()"));
+        var canOpen = Body(strip, "bool CanOpenViewStripPeek(Button pill)");
+        Assert.Contains("Pill.ContextMenu?.IsOpen == true", canOpen);
+        Assert.Contains("IsCursorOnExposedPill(pill)", canOpen);
+        Assert.Contains("WindowState != WindowState.Minimized", canOpen);
+        Assert.Contains("IsOverviewOpen", canOpen);
+        Assert.Contains("_views.SwitcherOpen", canOpen);
+        Assert.DoesNotContain("OwnsForeground", canOpen);
+        Assert.DoesNotContain("pill == null", canOpen);
+        Assert.Contains("_peekWatch.Tick += PeekWatch_Tick;", initStrip);
+        var onFg = Body(initStrip, "void OnForegroundChanged(IntPtr fg)");
+        Assert.Contains("if (_peekPopup?.IsOpen == true || _peekPendingView != null)", onFg);
+        Assert.Contains("HideViewStripPeek();", onFg);
+        Assert.DoesNotContain("IsCursorOnExposed", onFg);
         Assert.Contains("_views.Open(v, \"view strip\")", strip);
         Assert.Contains("_views.CloseViewNow(v)", strip);
         Assert.Contains("_views.PickTab(v, tab, \"view strip\")", strip);
@@ -173,15 +198,46 @@ public class ViewStripTests
         Assert.Contains("if (_closed) return;", Body(strip, "void RefreshViewStrip()"));
         Assert.Contains("if (_closed) return;", Body(strip, "void SyncStripWatchers()"));
         Assert.Contains("_views.OrderedViewTabs(v)", Body(strip, "void PopulatePeekCard("));
-        Assert.Contains("CanOpenViewStripPeek()", Body(strip, "void OnStripPillEnter("));
-        Assert.Contains("CanOpenViewStripPeek()", Body(strip, "void PeekOpen_Tick("));
-        Assert.Contains("IsOverviewOpen || _views.SwitcherOpen", strip);
-        Assert.Contains("_peekPopup.PlacementTarget = null;", Body(strip, "void HideViewStripPeek("));
-        Assert.Contains("_peekCard.Child = null;", Body(strip, "void HideViewStripPeek("));
+        Assert.Contains("CanOpenViewStripPeek(pill)", Body(strip, "void OnStripPillEnter("));
+        var peekOpen = Body(strip, "void PeekOpen_Tick(");
+        Assert.Contains("CanOpenViewStripPeek(pill)", peekOpen);
+        Assert.Contains("Focusable = false", peekOpen);
+        Assert.Contains("_peekWatch.Start();", peekOpen);
+        var peekWatch = Body(strip, "void PeekWatch_Tick(");
+        Assert.Contains("ViewStripRules.ShouldKeepPeekOpen(", peekWatch);
+        Assert.Contains("ViewStripRules.DecidePeekWatch(", peekWatch);
+        Assert.Contains("Contains(_peekPendingPill, p.X, p.Y)", peekWatch);
+        Assert.Contains("IsCursorOnExposedPeekOrAnchor(p)", peekWatch);
+        Assert.Contains("_peekClose.Start();", peekWatch);
+        Assert.Contains("IsCursorOnExposedPeekOrAnchor()", Body(strip, "void PeekClose_Tick("));
+        var pointOnWin = Body(strip, "static bool IsPointOnWindow(");
+        Assert.Contains("Native.WindowFromPoint(p)", pointOnWin);
+        Assert.Contains("Native.GetPid(hit) == (uint)Environment.ProcessId", pointOnWin);
+        Assert.True(pointOnWin.IndexOf("Native.GetPid(hit) == (uint)Environment.ProcessId", StringComparison.Ordinal)
+            < pointOnWin.IndexOf("Native.Root(hit) == targetHwnd", StringComparison.Ordinal));
+        var overExposed = Body(strip, "static bool IsCursorOverExposed(");
+        Assert.True(overExposed.IndexOf("Contains(el, p.X, p.Y)", StringComparison.Ordinal) < overExposed.IndexOf("IsPointOnWindow(p, expectedRoot)", StringComparison.Ordinal));
+        var hidePeek = Body(strip, "void HideViewStripPeek(");
+        Assert.Contains("_peekWatch.Stop();", hidePeek);
+        Assert.Contains("_peekPopup.PlacementTarget = null;", hidePeek);
+        Assert.Contains("_peekCard.Child = null;", hidePeek);
         Assert.Contains("ReferenceEquals(_openStripMenu, menu)", strip);
         Assert.Contains("_rebuildingStrip = true;", Body(strip, "void RefreshViewStrip()"));
         Assert.Contains("b.Freeze();", Body(strip, "static Brush? TryBrush("));
         Assert.Contains("MenuHoverFg", Body(strip, "static ControlTemplate MakeHoverTemplate("));
+        Assert.Contains("Theme.Changed += ScheduleViewStripRefresh;", initStrip);
+        Assert.Contains("Theme.Changed -= ScheduleViewStripRefresh;", initStrip);
+
+        // Calm active pill (Content + Stroke, HC keeps Accent 2px), ghost inactive pills, Accent 2px drop target.
+        var applyVisual = Body(strip, "static void ApplyPillVisual(");
+        Assert.Contains("chrome.SetResourceReference(Border.BackgroundProperty, \"Content\");", applyVisual);
+        Assert.Contains("SystemParameters.HighContrast ? \"Accent\" : \"Stroke\"", applyVisual);
+        Assert.Contains("chrome.Background = Brushes.Transparent;", applyVisual);
+        Assert.Contains("chrome.BorderBrush = Brushes.Transparent;", applyVisual);
+        Assert.Contains("chrome.SetResourceReference(Border.BackgroundProperty, \"SubtleDeep\");", applyVisual);
+        Assert.Contains("chrome.SetResourceReference(Border.BorderBrushProperty, \"Accent\");", applyVisual);
+        Assert.Contains("chrome.BorderThickness = new Thickness(2);", applyVisual);
+        Assert.Contains("Pill.Tag = label.Length > 0 ? \"Badged\" : null;", Body(strip, "void SyncPillMenuButton("));
         var vw = Read("ViewWindow.xaml.cs");
         var ctor = Body(vw, "public ViewWindow(");
         Assert.Contains("ViewPillsArea.PreviewMouseWheel += (_, e) =>", ctor);
