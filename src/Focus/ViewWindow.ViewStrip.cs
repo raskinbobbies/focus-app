@@ -9,10 +9,11 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using FocusApp.Tasks;
 
 namespace FocusApp;
 
-/// Compact always-visible view strip above TopRow (Row 0): one-click switch, cached icon preview,
+/// Inline compact [● Name] view pills in TopRow: one-click switch, double-click active pill to rename,
 /// hover-intent tab peek popup, middle-click close, right-click options, and tab-drag drop targets.
 public partial class ViewWindow
 {
@@ -23,33 +24,41 @@ public partial class ViewWindow
     readonly DispatcherTimer _peekClose = new() { Interval = TimeSpan.FromMilliseconds(ViewStripRules.HoverCloseMs) };
     Popup? _peekPopup;
     Border? _peekCard;
-    Workspace? _peekView, _peekPendingView, _stripDropTarget;
+    Workspace? _peekView, _peekPendingView, _stripDropTarget, _activePillPress;
     Button? _peekAnchor, _peekPendingPill;
     ContextMenu? _openStripMenu;
+    int _lastPillSlotBudget = -1;
     bool _stripDirty, _rebuildingStrip;
 
-    static readonly ControlTemplate StripPillTemplate = MakeHoverTemplate(12, "SubtleDeep", overlay: true);
+    static readonly ControlTemplate StripPillTemplate = MakeHoverTemplate(14, "SubtleDeep", overlay: true);
     static readonly ControlTemplate PeekRowTemplate = MakeHoverTemplate(6, "MenuHover", overlay: false);
+    static readonly Style PeekRowStyle = MakePeekRowStyle();
 
     void InitViewStrip()
     {
         _peekOpen.Tick += PeekOpen_Tick;
         _peekClose.Tick += PeekClose_Tick;
         _workspaces.CollectionChanged += Strip_CollectionChanged;
-        void OnSetting() => Dispatcher.BeginInvoke(ScheduleViewStripRefresh);
         void HidePeek(object? _, EventArgs __) => HideViewStripPeek();
+        void RefreshBudgetIfChanged()
+        {
+            if (!_closed && ViewStripRules.MaxInlinePills(ActualWidth, ExtraViewStripChromeWidth(), _views.ShowingAll) != _lastPillSlotBudget)
+                ScheduleViewStripRefresh();
+        }
+        void OnSizeChanged(object? _, SizeChangedEventArgs __) { HideViewStripPeek(); RefreshBudgetIfChanged(); }
+        void OnChromeVisibilityChanged(object? _, DependencyPropertyChangedEventArgs __) => RefreshBudgetIfChanged();
         void OnForegroundChanged(IntPtr fg)
         {
             if ((_peekPopup?.IsOpen == true || _peekPendingView != null)
                 && (IsOverviewOpen || _views.SwitcherOpen || (fg != _hwnd && OwnsForeground() != true)))
                 HideViewStripPeek();
         }
-        Settings.ViewStripChanged += OnSetting;
-        Settings.ReadLateMerged += OnSetting;
         _views.ForegroundChanged += OnForegroundChanged;
+        _views.ActiveTaskChanged += RefreshBudgetIfChanged;
         Deactivated += HidePeek;
         LocationChanged += HidePeek;
-        SizeChanged += HidePeek;
+        SizeChanged += OnSizeChanged;
+        UpdatePillButton.IsVisibleChanged += OnChromeVisibilityChanged;
         StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) HideViewStripPeek(); };
         IsVisibleChanged += (_, _) => { if (!IsVisible) HideViewStripPeek(); };
         PreviewMouseDown += (_, e) => { if (_peekPopup?.IsOpen == true && _peekCard != null && !IsDescendantOf(e.OriginalSource as DependencyObject, _peekCard)) HideViewStripPeek(); };
@@ -57,9 +66,10 @@ public partial class ViewWindow
         {
             _closed = true;
             _workspaces.CollectionChanged -= Strip_CollectionChanged;
-            Settings.ViewStripChanged -= OnSetting;
-            Settings.ReadLateMerged -= OnSetting;
             _views.ForegroundChanged -= OnForegroundChanged;
+            _views.ActiveTaskChanged -= RefreshBudgetIfChanged;
+            SizeChanged -= OnSizeChanged;
+            UpdatePillButton.IsVisibleChanged -= OnChromeVisibilityChanged;
             HideViewStripPeek();
             foreach (var v in _stripViews) { v.PropertyChanged -= Strip_PropertyChanged; v.Tabs.CollectionChanged -= Strip_CollectionChanged; }
             foreach (var t in _stripTabs) t.PropertyChanged -= Strip_PropertyChanged;
@@ -74,9 +84,9 @@ public partial class ViewWindow
 
     void Strip_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(Workspace.Name) or nameof(Workspace.Colour) or nameof(Workspace.Parked) or nameof(TabBase.Icon))
+        if (e.PropertyName is nameof(Workspace.Name) or nameof(Workspace.Colour) or nameof(Workspace.Parked))
             ScheduleViewStripRefresh();
-        else if (e.PropertyName is nameof(Workspace.ActiveTab) or nameof(TabBase.Title) or nameof(TabBase.IsClosed) or nameof(TabBase.HelperStopped)
+        else if (e.PropertyName is nameof(Workspace.ActiveTab) or nameof(TabBase.Title) or nameof(TabBase.Icon) or nameof(TabBase.IsClosed) or nameof(TabBase.HelperStopped)
             && !_closed && _peekPopup?.IsOpen == true && _peekView is { } pv && (ReferenceEquals(sender, pv) || (sender is TabBase tb && pv.Tabs.Contains(tb))))
             PopulatePeekCard(pv);
     }
@@ -99,28 +109,30 @@ public partial class ViewWindow
         Dispatcher.BeginInvoke(() => { _stripDirty = false; RefreshViewStrip(); }, DispatcherPriority.Loaded);
     }
 
+    /// Static estimates of window-level optional TopRow chrome (never reads ActualWidth or per-view
+    /// task/email visibility, so inline pill count stays stable across view switches and never oscillates
+    /// with global pins or email strip clamping).
+    double ExtraViewStripChromeWidth() =>
+        (ActiveTaskDisplay.FindLinkedView(_views.ActiveTask, _workspaces) != null ? 172 : 0)
+        + (UpdatePillButton.Visibility == Visibility.Visible ? 86 : 0);
+
     void RefreshViewStrip()
     {
         if (_closed) return;
         if (!_tabDrag) _stripDropTarget = null;
-        if (!ViewStripRules.ShouldShow(Settings.Current.ShowViewStrip, _workspaces.Count))
-        {
-            HideViewStripPeek();
-            ClearViewStripDropTarget();
-            ViewStripRow.Visibility = Visibility.Collapsed;
-            ViewStripPanel.Children.Clear();
-            _stripPills.Clear();
-            return;
-        }
-        if (_peekView != null && !_workspaces.Contains(_peekView)) HideViewStripPeek();
-        if (_peekPendingView != null && !_workspaces.Contains(_peekPendingView)) { _peekOpen.Stop(); (_peekPendingView, _peekPendingPill) = (null, null); }
-        ViewStripRow.Visibility = Visibility.Visible;
+        if (_views.ShowingAll || _activePillPress != _ws) _activePillPress = null;
+        var extra = ExtraViewStripChromeWidth();
+        _lastPillSlotBudget = ViewStripRules.MaxInlinePills(ActualWidth, extra, _views.ShowingAll);
+        var (visible, overflow) = ViewStripRules.SelectVisibleViews(ActualWidth, _workspaces, _ws, _views.ShowingAll, extra);
+        if (_peekView != null && !visible.Contains(_peekView)) HideViewStripPeek();
+        if (_peekPendingView != null && !visible.Contains(_peekPendingView)) { _peekOpen.Stop(); (_peekPendingView, _peekPendingPill) = (null, null); }
+        ViewStripPanel.Visibility = visible.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         _rebuildingStrip = true;
         try
         {
             ViewStripPanel.Children.Clear();
             _stripPills.Clear();
-            foreach (var v in _workspaces)
+            foreach (var v in visible)
             {
                 var (pill, chrome) = BuildViewStripPill(v);
                 _stripPills.Add((v, pill, chrome));
@@ -130,34 +142,54 @@ public partial class ViewWindow
             }
         }
         finally { _rebuildingStrip = false; }
+        SyncPillMenuButton(overflow);
+        RefreshGlobalPinsIfBudgetChanged();
+    }
+
+    void SyncPillMenuButton(int overflowCount)
+    {
+        var label = ViewStripRules.OverflowLabel(_views.ShowingAll, _workspaces.Count, overflowCount);
+        PillLabel.Text = label;
+        PillLabel.Visibility = label.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(Pill,
+            _views.ShowingAll ? "Not focused: all windows are showing. Pick a view"
+            : _workspaces.Count == 0 ? "No views"
+            : overflowCount > 0 ? $"{overflowCount} more {(overflowCount == 1 ? "view" : "views")}. All views menu"
+            : _ws != null ? $"View: {_ws.Name}. All views menu" : "All views");
     }
 
     (Button Pill, Border Chrome) BuildViewStripPill(Workspace v)
     {
-        var active = v == _ws;
+        var active = v == _ws && !_views.ShowingAll;
         var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         var dot = new Ellipse { Width = 8, Height = 8, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
         if (TryBrush(v.Colour) is { } brush) dot.Fill = brush; else dot.SetResourceReference(Shape.FillProperty, "Accent");
         row.Children.Add(dot);
-        row.Children.Add(StripText(v.Name, 12, "Fg", active ? FontWeights.SemiBold : FontWeights.Normal, maxWidth: 140));
+        row.Children.Add(StripText(v.Name, 12.5, "Fg", active ? FontWeights.SemiBold : FontWeights.Normal, maxWidth: 76));
 
-        // Read ONLY cached tab.Icon / tab.FallbackGlyph — never call Win32.
-        var tabs = _views.OrderedViewTabs(v);
-        if (tabs.Count > 0)
-        {
-            var preview = ViewStripRules.SliceIcons(tabs);
-            var icons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            foreach (var tab in preview.Items) icons.Children.Add(MakeCachedTabIcon(tab, 13));
-            if (preview.Overflow > 0) icons.Children.Add(StripText(ViewStripRules.OverflowText(preview.Overflow), 10.5, "Muted", margin: new Thickness(1, 0, 0, 0)));
-            row.Children.Add(icons);
-        }
-
-        var chrome = new Border { Height = 24, CornerRadius = new CornerRadius(12), Padding = new Thickness(8, 0, 8, 0), SnapsToDevicePixels = true, Child = row };
+        var tabCount = _views.OrderedViewTabs(v).Count;
+        var chrome = new Border { Height = 28, CornerRadius = new CornerRadius(14), Padding = new Thickness(9, 0, 9, 0), SnapsToDevicePixels = true, Child = row };
         ApplyPillVisual(chrome, active, _tabDrag && v == _stripDropTarget);
-        var pill = new Button { Tag = v, Content = chrome, Margin = new Thickness(0, 0, 5, 0), Cursor = Cursors.Hand, Focusable = false, IsTabStop = false, Opacity = v.Parked ? 0.55 : 1.0, Template = StripPillTemplate };
+        var pill = new Button { Tag = v, Content = chrome, Margin = new Thickness(0, 0, 4, 0), Cursor = Cursors.Hand, Focusable = false, IsTabStop = false, Opacity = !SystemParameters.HighContrast && v.Parked ? 0.55 : 1.0, Template = StripPillTemplate };
         AutomationProperties.SetName(pill, v.Name);
-        AutomationProperties.SetHelpText(pill, ViewStripRules.AccessibleHelp(v.Name, tabs.Count, v.Parked));
-        pill.Click += (_, _) => { HideViewStripPeek(); _views.Open(v, "view strip"); };
+        AutomationProperties.SetHelpText(pill, ViewStripRules.AccessibleHelp(v.Name, tabCount, v.Parked));
+        pill.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ClickCount == 1) { _activePillPress = v == _ws && !_views.ShowingAll ? v : null; return; }
+            if (ViewStripRules.ShouldBeginActivePillRename(e.ClickCount, _ws, v, _activePillPress, _views.ShowingAll))
+            {
+                _activePillPress = null;
+                e.Handled = true;
+                HideViewStripPeek();
+                BeginRename();
+            }
+            else _activePillPress = null;
+        };
+        pill.Click += (_, _) =>
+        {
+            HideViewStripPeek();
+            if (v != _ws || _views.ShowingAll) _views.Open(v, "view strip");
+        };
         pill.PreviewMouseDown += (_, e) => { if (e.ChangedButton != MouseButton.Middle) return; e.Handled = true; HideViewStripPeek(); if (ViewStripRules.CanMiddleClickClose(_workspaces.Count)) Dispatcher.BeginInvoke(() => _views.CloseViewNow(v)); };
         pill.MouseRightButtonUp += (_, e) => { e.Handled = true; HideViewStripPeek(); ShowViewStripPillMenu(v, pill); };
         pill.MouseEnter += (_, _) => OnStripPillEnter(v, pill);
@@ -167,7 +199,7 @@ public partial class ViewWindow
 
     static void ApplyPillVisual(Border chrome, bool active, bool dropLit)
     {
-        chrome.SetResourceReference(Border.BackgroundProperty, dropLit ? "SubtleDeep" : active ? "Content" : "Subtle");
+        chrome.SetResourceReference(Border.BackgroundProperty, dropLit || active ? "SubtleDeep" : "Subtle");
         chrome.SetResourceReference(Border.BorderBrushProperty, dropLit || active ? "Accent" : "Stroke");
         chrome.BorderThickness = new Thickness(dropLit ? 2 : active ? 1.5 : 1);
     }
@@ -182,15 +214,11 @@ public partial class ViewWindow
     static UIElement MakeCachedTabIcon(TabBase tab, double size)
     {
         if (tab.Icon is { } src) { var img = new Image { Source = src, Width = size, Height = size, Margin = new Thickness(0, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center }; RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality); return img; }
-        var g = StripText(tab.FallbackGlyph, size - 2, "Muted", margin: new Thickness(0, 0, 2, 0));
+        var g = StripText(tab.FallbackGlyph, size - 2, null, margin: new Thickness(0, 0, 2, 0));
         (g.Width, g.TextAlignment) = (size, TextAlignment.Center);
         g.SetResourceReference(TextBlock.FontFamilyProperty, "Glyphs");
         return g;
     }
-
-    void ViewStrip_PreviewMouseWheel(object sender, MouseWheelEventArgs e) { if (ViewStripScroller.ScrollableWidth <= 0) return; HideViewStripPeek(); ViewStripScroller.ScrollToHorizontalOffset(ViewStripScroller.HorizontalOffset - e.Delta * 0.5); e.Handled = true; }
-    void ViewStrip_MouseRightButtonUp(object sender, MouseButtonEventArgs e) { e.Handled = true; ShowViewStripBackgroundMenu(); }
-    void ShowViewStripBackgroundMenu() { HideViewStripPeek(); var m = new ContextMenu { Placement = PlacementMode.MousePoint }; AddHideViewStripItem(m); OpenStripMenu(m); }
 
     void ShowViewStripPillMenu(Workspace v, Button pill)
     {
@@ -209,14 +237,11 @@ public partial class ViewWindow
             if (!v.Parked && CloseViewWindowsRule.ShowMenuItem(v.Tabs.Any(t => t is WindowTab { CanCloseWindow: true, Released: false }), v.Parked))
                 menu.Items.Add(Item(CloseNames.CloseViewAndWindows, () => Dispatcher.BeginInvoke(() => _ = _views.CloseViewAndWindowsAsync(v)), _workspaces.Count >= 1));
         }
-        menu.Items.Add(new Separator());
-        AddHideViewStripItem(menu);
         OpenStripMenu(menu);
     }
 
-    static void AddHideViewStripItem(ContextMenu menu) { var h = new MenuItem { Header = "Hide view strip" }; h.Click += (_, _) => { Settings.Current.ShowViewStrip = false; Settings.Current.Save(); }; menu.Items.Add(h); }
     void OpenStripMenu(ContextMenu menu) { _openStripMenu = menu; menu.Closed += (_, _) => { if (ReferenceEquals(_openStripMenu, menu)) _openStripMenu = null; }; menu.IsOpen = true; }
-    bool CanOpenViewStripPeek() => ViewStripRules.ShouldOpenPeek(ViewStripRow.Visibility == Visibility.Visible, _tabDrag, _openStripMenu != null, OwnsForeground() == true, IsOverviewOpen, _views.SwitcherOpen);
+    bool CanOpenViewStripPeek() => ViewStripRules.ShouldOpenPeek(ViewStripPanel.IsVisible && !_renaming, _tabDrag, _openStripMenu != null || Pill.ContextMenu?.IsOpen == true, OwnsForeground() == true, IsOverviewOpen, _views.SwitcherOpen);
 
     void OnStripPillEnter(Workspace v, Button pill) { if (!CanOpenViewStripPeek()) return; _peekClose.Stop(); if (_peekPopup?.IsOpen == true && _peekView == v) return; (_peekPendingView, _peekPendingPill) = (v, pill); _peekOpen.Stop(); _peekOpen.Start(); }
     void OnStripPillLeave(Workspace v) { if (_rebuildingStrip) return; if (_peekPendingView == v) { _peekOpen.Stop(); (_peekPendingView, _peekPendingPill) = (null, null); } if (_peekPopup?.IsOpen == true) { _peekClose.Stop(); _peekClose.Start(); } }
@@ -293,21 +318,20 @@ public partial class ViewWindow
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         if (isCurrent) { var bar = new Border { Width = 3, Height = 14, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center }; bar.SetResourceReference(Border.BackgroundProperty, "Accent"); row.Children.Add(bar); }
-        var icon = MakeCachedTabIcon(tab, 14);
+        var icon = MakeCachedTabIcon(tab, 16);
         Grid.SetColumn(icon, 1);
         row.Children.Add(icon);
-        var label = StripText(string.IsNullOrWhiteSpace(tab.Title) ? "(untitled)" : tab.Title, 12.5, null, isCurrent ? FontWeights.SemiBold : FontWeights.Normal, margin: new Thickness(4, 0, 4, 0), opacity: tab.IsClosed || tab.HelperStopped ? 0.55 : 1.0);
+        var label = StripText(string.IsNullOrWhiteSpace(tab.Title) ? "(untitled)" : tab.Title, 12.5, null, isCurrent ? FontWeights.SemiBold : FontWeights.Normal, margin: new Thickness(4, 0, 4, 0), opacity: !SystemParameters.HighContrast && (tab.IsClosed || tab.HelperStopped) ? 0.55 : 1.0);
         Grid.SetColumn(label, 2);
         row.Children.Add(label);
-        var btn = new Button { Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(4, 0, 6, 0), Cursor = Cursors.Hand, Focusable = false, Template = PeekRowTemplate };
-        btn.SetResourceReference(Control.ForegroundProperty, "Fg");
+        var btn = new Button { Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(4, 0, 6, 0), Cursor = Cursors.Hand, Focusable = false, Style = PeekRowStyle };
         btn.Click += (_, _) => { HideViewStripPeek(); _views.PickTab(v, tab, "view strip"); };
         return btn;
     }
 
     bool ViewStripDropAt(IReadOnlyList<TabBase> tabs, Native.POINT p)
     {
-        if (!ViewStripRow.IsVisible || _ws is not { } ws || !Contains(ViewStripRow, p.X, p.Y)) return false;
+        if (!ViewStripPanel.IsVisible || _renaming || _ws is not { } ws || !Contains(ViewStripPanel, p.X, p.Y)) return false;
         var target = ViewStripRules.ResolveDropTarget(ws, _stripPills.FirstOrDefault(x => Contains(x.Pill, p.X, p.Y)).View);
         if (target == null || !tabs.Any(ws.Tabs.Contains)) return false;
         SetViewStripDropTarget(target);
@@ -325,10 +349,11 @@ public partial class ViewWindow
         return true;
     }
 
-    void SetViewStripDropTarget(Workspace? target) { if (_stripDropTarget == target) return; _stripDropTarget = target; foreach (var (v, _, c) in _stripPills) ApplyPillVisual(c, v == _ws, v == _stripDropTarget); }
+    void SetViewStripDropTarget(Workspace? target) { if (_stripDropTarget == target) return; _stripDropTarget = target; foreach (var (v, _, c) in _stripPills) ApplyPillVisual(c, v == _ws && !_views.ShowingAll, v == _stripDropTarget); }
     void ClearViewStripDropTarget() => SetViewStripDropTarget(null);
     /// Clears drop highlight without clearing _stripDropTarget (EndDrag calls DragZones(false) right before Drop).
-    void HideViewStripDropHighlight() { foreach (var (v, _, c) in _stripPills) ApplyPillVisual(c, v == _ws, dropLit: false); }
+    void HideViewStripDropHighlight() { foreach (var (v, _, c) in _stripPills) ApplyPillVisual(c, v == _ws && !_views.ShowingAll, dropLit: false); }
+
     static Brush? TryBrush(string? hex)
     {
         try
@@ -339,6 +364,7 @@ public partial class ViewWindow
         }
         catch (FormatException) { return null; }
     }
+
     static bool IsDescendantOf(DependencyObject? src, DependencyObject root) { for (var d = src; d != null; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d)) if (ReferenceEquals(d, root)) return true; return false; }
 
     static ControlTemplate MakeHoverTemplate(double radius, string hoverKey, bool overlay)
@@ -355,5 +381,14 @@ public partial class ViewWindow
         tpl.Triggers.Add(t);
         tpl.Seal();
         return tpl;
+    }
+
+    static Style MakePeekRowStyle()
+    {
+        var s = new Style(typeof(Button));
+        s.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("Fg")));
+        s.Setters.Add(new Setter(Control.TemplateProperty, PeekRowTemplate));
+        s.Seal();
+        return s;
     }
 }

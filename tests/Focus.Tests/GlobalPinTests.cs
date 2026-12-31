@@ -119,14 +119,29 @@ public class GlobalPinTests
     }
 
     [Theory]
-    [InlineData(double.NaN, 180)]
-    [InlineData(120, 180)]
-    [InlineData(30, 180)]
-    [InlineData(0, 150)]
-    [InlineData(-40, 110)]
-    [InlineData(-150, 64)]
-    public void EmailStripMaxWidth_clamps_smoothly_when_pin_budget_is_tight(double availableWidth, double expected) =>
-        Assert.Equal(expected, GlobalPinRules.EmailStripMaxWidth(availableWidth));
+    [InlineData(double.NaN, true, 180, 180)]
+    [InlineData(120, true, 180, 180)]
+    [InlineData(30, true, 180, 180)]
+    [InlineData(0, true, 180, 150)]
+    [InlineData(-40, true, 180, 110)]
+    [InlineData(-150, true, 180, 64)]
+    [InlineData(double.NaN, false, 180, 180)]
+    [InlineData(20, false, 180, 180)]
+    [InlineData(0, false, 180, 180)]
+    [InlineData(-30, false, 180, 150)]
+    [InlineData(-80, false, 180, 100)]
+    [InlineData(-116, false, 180, 64)]
+    [InlineData(-249, false, 180, 64)]
+    // 3 emails (96 DIPs natural width): shrinks from 96 -> 66 at 30-DIP deficit and clamps at 64.
+    [InlineData(30, true, 96, 180)]
+    [InlineData(0, true, 96, 66)]
+    [InlineData(-30, false, 96, 66)]
+    [InlineData(-50, false, 96, 64)]
+    // 1-2 emails (<= 64 DIPs natural width): left untouched.
+    [InlineData(-50, true, 32, 180)]
+    [InlineData(-50, false, 64, 180)]
+    public void EmailStripMaxWidth_clamps_smoothly_with_and_without_pins(double availableWidth, bool hasPins, double baseMaxWidth, double expected) =>
+        Assert.Equal(expected, GlobalPinRules.EmailStripMaxWidth(availableWidth, hasPins, baseMaxWidth));
 
     [Fact]
     public void IsPinActive_and_MergeOrdered_handle_popped_emails_closed_tabs_launchpad_and_history_current()
@@ -252,7 +267,12 @@ public class GlobalPinTests
         Assert.Contains("Panel.BackgroundProperty, Brushes.Transparent", gp);
         Assert.Contains("!SystemParameters.HighContrast ? 0.6 : 1.0", gp);
         Assert.Contains("GlobalPinRules.VisiblePinCount(avail, pinned.Count)", gp);
-        Assert.Contains("EmailTabs.MaxWidth = GlobalPinRules.EmailStripMaxWidth(avail);", gp);
+        Assert.Contains("ViewStripRules.BaseChromeWidth + ViewStripRules.MinTopSlotWidth", Body(gp, "double AvailableGlobalPinWidth()"));
+        var refreshPins = Body(gp, "void RefreshGlobalPins(");
+        Assert.Contains("EmailTabs.MaxWidth = GlobalPinRules.EmailStripMaxWidth(avail, hasPins: pinned.Count > 0, baseMaxWidth: EmailNaturalWidth());", refreshPins);
+        Assert.True(refreshPins.IndexOf("EmailTabs.MaxWidth = GlobalPinRules.EmailStripMaxWidth(avail, hasPins: pinned.Count > 0, baseMaxWidth: EmailNaturalWidth());", StringComparison.Ordinal)
+            < refreshPins.IndexOf("if (pinned.Count == 0)", StringComparison.Ordinal));
+        Assert.Contains("GlobalPinRules.EmailStripMaxWidth(avail, hasPins: hasPins, baseMaxWidth: EmailNaturalWidth())", Body(gp, "void RefreshGlobalPinsIfBudgetChanged()"));
         Assert.Contains("BuildGlobalPinOverflowButton(", gp);
         Assert.Contains("_pinOverflowClosedAt", gp);
         Assert.Contains("SyncGlobalPinOverflowVisual();", Body(gp, "void SyncGlobalPinVisuals("));

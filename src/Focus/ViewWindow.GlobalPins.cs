@@ -32,6 +32,7 @@ public partial class ViewWindow
         _views.ShowingAllChanged += SyncGlobalPinVisuals;
         FrameworkElement[] watchedChrome = [TaskTimerBadge, TaskActionsPanel, UpdatePillButton, EmailStrip];
         SizeChanged += OnGlobalPinsSizeChanged;
+        ViewPillsArea.SizeChanged += OnGlobalPinsSizeChanged;
         EmailStrip.SizeChanged += OnGlobalPinsSizeChanged;
         foreach (var e in watchedChrome) e.IsVisibleChanged += OnGlobalPinsChromeChanged;
         _emailTabs.CollectionChanged += OnGlobalPinsEmailsChanged;
@@ -42,6 +43,7 @@ public partial class ViewWindow
             _views.HistoryChanged -= SyncGlobalPinVisuals;
             _views.ShowingAllChanged -= SyncGlobalPinVisuals;
             SizeChanged -= OnGlobalPinsSizeChanged;
+            ViewPillsArea.SizeChanged -= OnGlobalPinsSizeChanged;
             EmailStrip.SizeChanged -= OnGlobalPinsSizeChanged;
             foreach (var e in watchedChrome) e.IsVisibleChanged -= OnGlobalPinsChromeChanged;
             _emailTabs.CollectionChanged -= OnGlobalPinsEmailsChanged;
@@ -59,13 +61,16 @@ public partial class ViewWindow
     void OnGlobalPinsChromeChanged(object? sender, DependencyPropertyChangedEventArgs e) => RefreshGlobalPinsIfBudgetChanged();
     void OnGlobalPinsEmailsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => RefreshGlobalPinsIfBudgetChanged();
 
+    double EmailNaturalWidth() => _emailTabs.Count > 0 ? Math.Min(180.0, _emailTabs.Count * 32.0) : 180.0;
+
     void RefreshGlobalPinsIfBudgetChanged()
     {
         if (_closed) return;
+        var hasPins = _globalPinTotalCount > 0;
         var avail = AvailableGlobalPinWidth();
-        var wantEmailMax = _globalPinTotalCount > 0 ? GlobalPinRules.EmailStripMaxWidth(avail) : 180;
+        var wantEmailMax = GlobalPinRules.EmailStripMaxWidth(avail, hasPins: hasPins, baseMaxWidth: EmailNaturalWidth());
         if (Math.Abs(EmailTabs.MaxWidth - wantEmailMax) > 0.5
-            || (_globalPinTotalCount > 0 && GlobalPinRules.VisiblePinCount(avail, _globalPinTotalCount) != _lastVisiblePinCount))
+            || (hasPins && GlobalPinRules.VisiblePinCount(avail, _globalPinTotalCount) != _lastVisiblePinCount))
             ScheduleGlobalPinsRefresh();
     }
 
@@ -74,8 +79,15 @@ public partial class ViewWindow
         if (ActualWidth <= 0) return double.NaN;
         static double Outer(FrameworkElement e, double fallback) =>
             e.Visibility == Visibility.Visible ? (e.ActualWidth > 0 ? e.ActualWidth : fallback) + e.Margin.Left + e.Margin.Right : 0;
-        var emailOuter = EmailStrip.Visibility == Visibility.Visible ? Math.Min(180, _emailTabs.Count * 32) + 17 + EmailStrip.Margin.Left + EmailStrip.Margin.Right : 0;
-        var reserved = 180 + 30 + 34 + 11 + 138 + 72 + 200
+        var pillsWidth = ViewPillsArea.ActualWidth > 0
+            ? ViewPillsArea.ActualWidth
+            : Math.Max(ViewPillsArea.MinWidth, _stripPills.Count * 88 + 38);
+        var emailOuter = EmailStrip.Visibility == Visibility.Visible
+            ? EmailNaturalWidth() + 11 + EmailStrip.Margin.Left + EmailStrip.Margin.Right
+            : 0;
+        var pinsChrome = _globalPinTotalCount > 0 ? 11 : 0;
+        var reserved = ViewStripRules.BaseChromeWidth + ViewStripRules.MinTopSlotWidth
+            + pillsWidth + pinsChrome
             + Outer(TaskTimerBadge, 88) + Outer(TaskActionsPanel, 74) + Outer(UpdatePillButton, 84) + emailOuter;
         return ActualWidth - reserved;
     }
@@ -113,11 +125,11 @@ public partial class ViewWindow
         _globalPinButtons.Clear();
         _globalPinOverflowTabs.Clear();
         _globalPinOverflowChrome = null;
-        if (pinned.Count == 0) { _lastVisiblePinCount = 0; EmailTabs.MaxWidth = 180; GlobalPinsStrip.Visibility = Visibility.Collapsed; return; }
+        var avail = AvailableGlobalPinWidth();
+        EmailTabs.MaxWidth = GlobalPinRules.EmailStripMaxWidth(avail, hasPins: pinned.Count > 0, baseMaxWidth: EmailNaturalWidth());
+        if (pinned.Count == 0) { _lastVisiblePinCount = 0; GlobalPinsStrip.Visibility = Visibility.Collapsed; return; }
         GlobalPinsStrip.Visibility = Visibility.Visible;
         var ownsFg = OwnsForeground() == true;
-        var avail = AvailableGlobalPinWidth();
-        EmailTabs.MaxWidth = GlobalPinRules.EmailStripMaxWidth(avail);
         var visible = GlobalPinRules.VisiblePinCount(avail, pinned.Count);
         _lastVisiblePinCount = visible;
         for (var i = 0; i < visible; i++)

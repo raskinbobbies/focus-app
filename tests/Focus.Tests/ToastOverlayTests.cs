@@ -84,8 +84,8 @@ public class ToastOverlayTests
     {
         var xaml = Read("ViewWindow.xaml");
         Assert.DoesNotContain("local:Toast", xaml);
-        Assert.DoesNotContain("Grid.Row=\"4\"", xaml);
-        Assert.Equal(4, xaml.Split("<RowDefinition ").Length - 1);
+        Assert.DoesNotContain("Grid.Row=\"3\"", xaml);
+        Assert.Equal(3, xaml.Split("<RowDefinition ").Length - 1);
 
         var code = Read("ViewWindow.ToastOverlay.cs");
         Assert.Contains("public readonly Toast ToastBar = new();", code);

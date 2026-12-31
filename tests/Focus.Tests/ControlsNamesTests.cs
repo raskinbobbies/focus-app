@@ -114,7 +114,7 @@ public class ControlsNamesTests
         Assert.True(TabOf("PopButton") < TabOf("OverviewButton"));
         Assert.True(TabOf("OverviewButton") < TabOf("MaxButton"));
         Assert.True(TabOf("MaxButton") < TabOf("AddressBar"));
-        Assert.Equal("Switch view · scroll to step · right-click to rename, colour, split, park, or close",
+        Assert.Equal("All views · + New view · Settings",
             (string?)Named(row, "Pill").Attribute("ToolTip"));
     }
 

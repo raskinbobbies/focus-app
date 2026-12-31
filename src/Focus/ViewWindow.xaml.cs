@@ -75,7 +75,7 @@ public partial class ViewWindow : Window, IViewHost
         InitToast(); // and the toast, which floats over the content area (ViewWindow.ToastOverlay.cs)
         InitTaskBar(); // active task timer badge + actions in TopRow (ViewWindow.TaskBar.cs)
         InitEmailStrip(); // compact icon-only email tabs on the right side of TopRow (ViewWindow.EmailStrip.cs)
-        InitViewStrip(); // compact always-visible view strip above TopRow (ViewWindow.ViewStrip.cs)
+        InitViewStrip(); // inline compact view pills in TopRow (ViewWindow.ViewStrip.cs)
         InitGlobalPins(); // compact icon-only global quick-jump pins beside SearchButton (ViewWindow.GlobalPins.cs)
         InitLaunchpad(); // empty-view launchpad ("Mini Desktop") in Host below ClosedPane & PaneLayer
         foreach (var bar in Bars) bar.ItemsChanged += UpdateAreas;
@@ -89,7 +89,6 @@ public partial class ViewWindow : Window, IViewHost
             bar.ForwardAsked += () => _views.GoForward();
         }
         TopRow.PreviewMouseDown += Chrome_PreviewMouseDown;
-        ViewStripRow.PreviewMouseDown += Chrome_PreviewMouseDown;
         PreviewMouseUp += (_, _) => _mouseActivatePending = false;
         UpdateAreas();
         PopButton.Content = shared ? "" : ""; // open in new window / back to window
@@ -122,13 +121,14 @@ public partial class ViewWindow : Window, IViewHost
         {
             var closed = false;
             var wheel = _pillWheel = new ViewWheel(_views, Dispatcher, () => closed, "view pill", () => _ws);
-            Pill.PreviewMouseWheel += (_, e) =>
+            ViewPillsArea.PreviewMouseWheel += (_, e) =>
             {
                 e.Handled = true;
-                // Pressed: a click is under way. Renaming: the name box sits over the pill.
+                HideViewStripPeek();
+                // Pressed: a click is under way. Renaming: the name box sits over the pills.
                 if (!Pill.IsPressed) TurnPillWheel(e.Delta);
             };
-            Pill.MouseLeave += (_, _) => wheel.Leave();
+            ViewPillsArea.MouseLeave += (_, _) => { if (!_rebuildingStrip) wheel.Leave(); };
             if (Pill.ContextMenu is { } ctx)
                 ctx.PreviewMouseWheel += (_, we) => DismissMenuOnWheel(ctx, we);
             Closed += (_, _) => { closed = _pillWheelClosed = true; wheel.Stop(); };
@@ -139,17 +139,13 @@ public partial class ViewWindow : Window, IViewHost
         ShowStepOut();
     }
 
-    /// Show all windows: the pill and title say "Not focused" instead of the view until a view is picked.
+    /// Show all windows: the menu button and title say "Not focused" until a view is picked.
     void ShowStepOut()
     {
         var all = _views.ShowingAll;
-        PillDot.Visibility = all || _ws == null ? Visibility.Collapsed : Visibility.Visible;
-        PillName.Visibility = all ? Visibility.Collapsed : Visibility.Visible;
-        PillStepOut.Visibility = all ? Visibility.Visible : Visibility.Collapsed;
-        if (all) AutomationProperties.SetName(Pill, "Not focused: all windows are showing. Pick a view");
-        else Pill.SetBinding(AutomationProperties.NameProperty, new System.Windows.Data.Binding(nameof(Workspace.Name)) { StringFormat = "View: {0}", FallbackValue = "No views" });
         if (all) Title = "Not focused - Focus";
         else Title = _ws != null ? $"{_ws.Name} - Focus" : "Focus";
+        RefreshViewStrip();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -319,13 +315,13 @@ public partial class ViewWindow : Window, IViewHost
         next.Tabs.CollectionChanged += TabsChanged;
         Title = $"{next.Name} - Focus";
         Pill.DataContext = next;
-        PillDot.Visibility = _views.ShowingAll ? Visibility.Collapsed : Visibility.Visible;
         foreach (var bar in Bars) bar.Workspace = next;
         BuildPanes(place: false);
         _views.RefreshMail(next); // at most every 10 s per view, so flicking through views doesn't queue lists
         AddressBar.Visibility = Visibility.Collapsed; // Activate shows it again for a web tab
         RefreshTaskBar();
         WatchEmailTabs(next);
+        _activePillPress = null;
         HideViewStripPeek();
         RefreshViewStrip();
         SyncGlobalPinVisuals();
@@ -408,11 +404,11 @@ public partial class ViewWindow : Window, IViewHost
         foreach (var bar in Bars) bar.Workspace = null;
         BuildPanes();
         Pill.DataContext = null;
-        PillDot.Visibility = Visibility.Collapsed;
         Title = _views.ShowingAll ? "Not focused - Focus" : "Focus";
         AddressBar.Visibility = Visibility.Collapsed;
         RefreshTaskBar();
         WatchEmailTabs(null);
+        _activePillPress = null;
         HideViewStripPeek();
         RefreshViewStrip();
         SyncGlobalPinVisuals();
@@ -799,11 +795,6 @@ public partial class ViewWindow : Window, IViewHost
 
     // ───────────── Focus views (workspaces) ─────────────
 
-    // When and where (screen pixels) the pill was last pressed. The first click opens the view
-    // menu, which then swallows the second press, so the menu checks it against these the way
-    // Windows does: press to press, within the double-click time and rectangle.
-    long _pillPressAt;
-    Point _pillPressPos;
     bool _renaming;
     bool _renameByKeyboard;
     bool _pillKeyboardNav;
@@ -827,17 +818,6 @@ public partial class ViewWindow : Window, IViewHost
 
     void PillContextMenu_Closed(object sender, RoutedEventArgs e) => ClearPillFocusRing();
 
-    void Pill_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        _pillPressAt = Environment.TickCount64;
-        _pillPressPos = Pill.PointToScreen(e.GetPosition(Pill));
-    }
-
-    bool IsSecondPress(Point screen) =>
-        Environment.TickCount64 - _pillPressAt <= Native.GetDoubleClickTime()
-        && Math.Abs(screen.X - _pillPressPos.X) * 2 <= Native.GetSystemMetrics(Native.SM_CXDOUBLECLK)
-        && Math.Abs(screen.Y - _pillPressPos.Y) * 2 <= Native.GetSystemMetrics(Native.SM_CYDOUBLECLK);
-
     void TurnPillWheel(int delta)
     {
         if (!_pillWheelClosed && !_views.Quitting && !_renaming) _pillWheel?.Turn(delta);
@@ -856,6 +836,7 @@ public partial class ViewWindow : Window, IViewHost
     /// Built on each open so names, colours and counts are always current.
     void Pill_Click(object sender, RoutedEventArgs e)
     {
+        HideViewStripPeek();
         var menu = new ContextMenu { PlacementTarget = Pill, Placement = PlacementMode.Bottom };
         foreach (var v in _workspaces)
         {
@@ -907,23 +888,15 @@ public partial class ViewWindow : Window, IViewHost
             menu.IsOpen = false;
             Dispatcher.BeginInvoke(() => _views.CloseViewNow(v)); // after the menu has closed
         };
-        menu.PreviewMouseLeftButtonDown += (_, me) =>
-        {
-            var p = me.GetPosition(Pill);
-            var onPill = p.X >= 0 && p.Y >= 0 && p.X < Pill.ActualWidth && p.Y < Pill.ActualHeight;
-            if (!onPill || !IsSecondPress(Pill.PointToScreen(p))) return;
-            me.Handled = true;
-            menu.IsOpen = false;
-            BeginRename();
-        };
         menu.PreviewMouseWheel += (_, we) => { if (!IsInSubmenu(we.OriginalSource as DependencyObject, menu)) DismissMenuOnWheel(menu, we); };
         menu.Closed += (_, _) => ClearPillFocusRing();
-        menu.IsOpen = true;
+        OpenStripMenu(menu);
     }
 
     /// Right-click: Rename, Colour ▸ palette, Split right/down, [Park view,] Close view[, Close view and windows].
     void Pill_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
+        HideViewStripPeek();
         if (_ws is not { } ws) { e.Handled = true; return; }
         var menu = Pill.ContextMenu;
         menu.Items.Clear();
@@ -1149,10 +1122,11 @@ public partial class ViewWindow : Window, IViewHost
     void BeginRename(bool byKeyboard)
     {
         if (_ws == null || _renaming) return;
+        HideViewStripPeek();
         _renaming = true;
         _renameByKeyboard = byKeyboard;
         RenameBox.Text = _ws.Name;
-        Pill.Visibility = Visibility.Hidden;
+        ViewPillsBar.Visibility = Visibility.Hidden;
         RenameBox.Visibility = Visibility.Visible;
         Dispatcher.InvokeAsync(() => { RenameBox.Focus(); RenameBox.SelectAll(); }, DispatcherPriority.Input);
     }
@@ -1167,8 +1141,9 @@ public partial class ViewWindow : Window, IViewHost
             _ws.Name = name; // the pill, title, menus and drop strip all read it from here
             // TODO(item 4): rename the Outlook category
             _views.Save();
+            RefreshViewStrip();
         }
-        Pill.Visibility = Visibility.Visible;
+        ViewPillsBar.Visibility = Visibility.Visible;
         RenameBox.Visibility = Visibility.Collapsed;
         if (PillFocusRule.HandBackToPill(RenameBox.IsKeyboardFocusWithin)) FocusPillQuietly(PillFocusRule.ShowRing(_renameByKeyboard));
     }

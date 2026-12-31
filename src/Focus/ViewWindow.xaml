@@ -117,29 +117,16 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Row 0: compact always-visible view strip (ViewWindow.ViewStrip.cs); collapsed (zero height) when off or < 2 views. -->
-        <Border x:Name="ViewStripRow" Grid.Row="0" Background="{DynamicResource Surface}"
-                BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1"
-                Visibility="Collapsed" SnapsToDevicePixels="True"
-                PreviewMouseWheel="ViewStrip_PreviewMouseWheel"
-                MouseRightButtonUp="ViewStrip_MouseRightButtonUp">
-            <ScrollViewer x:Name="ViewStripScroller" VerticalScrollBarVisibility="Disabled"
-                          HorizontalScrollBarVisibility="Hidden" Focusable="False" PanningMode="HorizontalOnly">
-                <StackPanel x:Name="ViewStripPanel" Orientation="Horizontal" Margin="8,3,8,3"
-                            VerticalAlignment="Center"/>
-            </ScrollViewer>
-        </Border>
-
-        <!-- Row 1: focus view picker + top tab area + buttons -->
+        <!-- Row 0: inline compact view pills + top tab area + buttons -->
         <!-- Also the window's title bar (ViewWindow.Caption.cs): its empty space drags the window. -->
-        <DockPanel x:Name="TopRow" Grid.Row="1" Background="{DynamicResource Surface}" LastChildFill="True">
-            <!-- The view pill: click = view menu, double-click or F2 = rename, right-click = rename, colour, split, park, or close. -->
-            <!-- Tab order (KeyboardNavigation.TabIndex, one window-wide group, left-to-right across TopRow then Row 2):
+        <DockPanel x:Name="TopRow" Grid.Row="0" Background="{DynamicResource Surface}" LastChildFill="True">
+            <!-- Inline compact view pills + overflow/menu pill: click pill = switch, hover = peek tabs, double-click active = rename,
+                 middle-click = close, right-click = rename, colour, split, park, or close. -->
+            <!-- Tab order (KeyboardNavigation.TabIndex, one window-wide group, left-to-right across TopRow then Row 1):
                  pill 1 · back 2 · search 3 · tabs 4 (TabBar.xaml; top, then bottom area) · + 5 · launchpad 6 ·
                  email strip 7 · task actions 8 · update pill 9 · pop out 10 · overview 11 ·
                  minimise 12, maximise 13, close 14 · address bar 15 · reload 16 ·
@@ -147,53 +134,45 @@
                  The sidebar is an overlay window of its own: F6 moves into it and back. -->
             <!-- 4 + 28 + 4: no higher than the tab strip (37.3), so the row keeps its height. -->
             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-            <Grid Margin="8,4,4,4" VerticalAlignment="Center">
-                <Button x:Name="Pill" Width="168" HorizontalContentAlignment="Stretch"
-                        Foreground="{DynamicResource Fg}" Click="Pill_Click" PreviewMouseLeftButtonDown="Pill_PreviewMouseLeftButtonDown"
-                        ContextMenuOpening="Pill_ContextMenuOpening" PreviewGotKeyboardFocus="Pill_PreviewGotKeyboardFocus"
-                        LostKeyboardFocus="Pill_LostKeyboardFocus" KeyboardNavigation.TabIndex="1"
-                        FocusVisualStyle="{x:Null}"
-                        AutomationProperties.Name="{Binding Name, StringFormat='View: {0}', FallbackValue='No views'}"
-                        AutomationProperties.HelpText="Opens the view menu. Turn the mouse wheel over it to switch views. F2 renames; Shift+F10 to rename, colour, split, park, or close."
-                        ToolTip="Switch view · scroll to step · right-click to rename, colour, split, park, or close">
-                    <Button.ContextMenu>
-                        <ContextMenu Closed="PillContextMenu_Closed"/>
-                    </Button.ContextMenu>
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <!-- 28 high, fully round, hairline. -->
-                            <Border x:Name="Bd" Height="28" Background="{DynamicResource Subtle}" CornerRadius="14"
-                                    BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="10,0,8,0"
-                                    SnapsToDevicePixels="True">
-                                <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleDeep}"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Button.Template>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <Ellipse x:Name="PillDot" Grid.Column="0" Width="10" Height="10" Margin="0,0,8,0"
-                                 Fill="{Binding Colour}" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="PillName" Grid.Column="1" Text="{Binding Name, FallbackValue='No views'}" Margin="0,0,6,0" FontWeight="SemiBold"
-                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                        <!-- Show all windows (quick switcher, key 0): no view is focused until one is picked. -->
-                        <TextBlock x:Name="PillStepOut" Grid.Column="1" Text="Not focused" Margin="0,0,6,0" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"
-                                   VerticalAlignment="Center" Visibility="Collapsed"/>
-                        <TextBlock Grid.Column="2" Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="10"
-                                   Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
-                    </Grid>
-                </Button>
-                <!-- Inline rename; shown in place of the pill. -->
-                <TextBox x:Name="RenameBox" Style="{StaticResource Field}" Visibility="Collapsed" Width="168" MinWidth="168" KeyboardNavigation.TabIndex="1"
+            <Grid x:Name="ViewPillsArea" Margin="8,4,4,4" MinWidth="168" Background="Transparent" VerticalAlignment="Center">
+                <StackPanel x:Name="ViewPillsBar" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Inline compact [● Name] view pills (ViewWindow.ViewStrip.cs). -->
+                    <StackPanel x:Name="ViewStripPanel" Orientation="Horizontal" VerticalAlignment="Center"/>
+                    <Button x:Name="Pill" MinWidth="28" Foreground="{DynamicResource Fg}" Click="Pill_Click"
+                            ContextMenuOpening="Pill_ContextMenuOpening" PreviewGotKeyboardFocus="Pill_PreviewGotKeyboardFocus"
+                            LostKeyboardFocus="Pill_LostKeyboardFocus" KeyboardNavigation.TabIndex="1"
+                            FocusVisualStyle="{x:Null}"
+                            AutomationProperties.Name="{Binding Name, StringFormat='View: {0}', FallbackValue='No views'}"
+                            AutomationProperties.HelpText="Opens the view menu. Turn the mouse wheel over it to switch views. F2 renames; Shift+F10 to rename, colour, split, park, or close."
+                            ToolTip="All views · + New view · Settings">
+                        <Button.ContextMenu>
+                            <ContextMenu Closed="PillContextMenu_Closed"/>
+                        </Button.ContextMenu>
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <!-- 28 high, fully round, hairline. -->
+                                <Border x:Name="Bd" Height="28" MinWidth="28" Background="{DynamicResource Subtle}" CornerRadius="14"
+                                        BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="7,0,7,0"
+                                        SnapsToDevicePixels="True">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SubtleDeep}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="PillLabel" Margin="0,0,5,0" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Visibility="Collapsed"/>
+                            <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Glyphs}" FontSize="10"
+                                       Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <!-- Inline rename; shown in place of ViewPillsBar. -->
+                <TextBox x:Name="RenameBox" Style="{StaticResource Field}" Visibility="Collapsed" Width="168" MinWidth="168" Height="28" HorizontalAlignment="Left" KeyboardNavigation.TabIndex="1"
                          AutomationProperties.Name="View name" KeyDown="RenameBox_KeyDown"
                          LostKeyboardFocus="RenameBox_LostKeyboardFocus"/>
             </Grid>
@@ -362,10 +341,10 @@
             <ContentControl x:Name="TopSlot" Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
         </DockPanel>
 
-        <!-- Row 2: the left tab area's rail · content. The rail's space is empty here: the tab bar lives in an
+        <!-- Row 1: the left tab area's rail · content. The rail's space is empty here: the tab bar lives in an
              overlay window over it (ViewWindow.Sidebar.cs), so its open width can cover attached app windows and
              web pages without resizing them. -->
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="SideCol" Width="0"/>
                 <ColumnDefinition Width="*"/>
@@ -455,8 +434,8 @@
             </DockPanel>
         </Grid>
 
-        <!-- Row 3: the bottom tab area, hidden while it has no tabs; the content area shrinks while it shows. -->
-        <Border x:Name="BottomRow" Grid.Row="3" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Stroke}"
+        <!-- Row 2: the bottom tab area, hidden while it has no tabs; the content area shrinks while it shows. -->
+        <Border x:Name="BottomRow" Grid.Row="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Stroke}"
                 BorderThickness="0,1,0,0" Padding="8,0" Visibility="Collapsed">
             <ContentControl x:Name="BottomSlot" Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
         </Border>

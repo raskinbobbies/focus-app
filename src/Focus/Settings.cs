@@ -90,17 +90,8 @@ public sealed partial class Settings
     /// The view overlay (Decision 16): a small always-on-top pill to switch views from. On by default.
     public bool ShowViewOverlay { get => _showViewOverlay; set => Set(ref _showViewOverlay, value); }
     bool _showViewOverlay = true;
-    /// Compact always-visible view strip above TopRow when 2+ views exist. On by default.
-    public bool ShowViewStrip
-    {
-        get => _showViewStrip;
-        set
-        {
-            var changed = _showViewStrip != value;
-            Set(ref _showViewStrip, value);
-            if (changed && !ViewStripEvents.Parsing) ViewStripEvents.Changed?.Invoke();
-        }
-    }
+    /// Kept for settings.json backwards compatibility; inline view pills are always shown in TopRow.
+    public bool ShowViewStrip { get => _showViewStrip; set => Set(ref _showViewStrip, value); }
     bool _showViewStrip = true;
     /// Alt+Q opens the overview (fractal 9a; on by default, owner). Off: Alt+Q is left to every app (Office's Search box)
     /// and no background last-seen pictures (OverviewKeys.BackgroundCaptures). Merged on a late read like the rest.
@@ -173,12 +164,6 @@ public sealed partial class Settings
     // Kept in a nested static holder so Parse/SetLaunchpadApps/ShowLaunchpadBookmarks in unit tests
     // never trigger Settings's static constructor (FilePath/Current).
     static class LaunchpadEvents
-    {
-        [ThreadStatic] public static bool Parsing;
-        public static Action? Changed;
-    }
-
-    static class ViewStripEvents
     {
         [ThreadStatic] public static bool Parsing;
         public static Action? Changed;
@@ -407,7 +392,6 @@ public sealed partial class Settings
         Settings? s = null;
         var dropped = new List<string>();
         LaunchpadEvents.Parsing = true;
-        ViewStripEvents.Parsing = true;
         try
         {
             while (s == null)
@@ -416,7 +400,7 @@ public sealed partial class Settings
                 catch (JsonException ex) when (ex.Path?.Split('.', '[') is [_, var bad, ..] && root.Remove(bad)) { dropped.Add(bad); }
             }
         }
-        finally { LaunchpadEvents.Parsing = false; ViewStripEvents.Parsing = false; }
+        finally { LaunchpadEvents.Parsing = false; }
         s._dropped.AddRange(dropped);
         if (edge != null && edge.TryGetValue<string>(out var e) && !int.TryParse(e, out _)
             && Enum.TryParse<StripEdge>(e, ignoreCase: true, out var pos) && Enum.IsDefined(pos))
@@ -460,13 +444,6 @@ public sealed partial class Settings
     {
         add => LaunchpadEvents.Changed += value;
         remove => LaunchpadEvents.Changed -= value;
-    }
-
-    /// ShowViewStrip changed: keeps all open Focus windows and Settings in sync.
-    public static event Action? ViewStripChanged
-    {
-        add => ViewStripEvents.Changed += value;
-        remove => ViewStripEvents.Changed -= value;
     }
 
     /// Settings were saved (on the thread that saved them): for what copies a setting elsewhere (the admin

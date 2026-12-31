@@ -35,12 +35,16 @@ public static class GlobalPinRules
     }
 
     /// Shrinks EmailTabs.MaxWidth cleanly when tight widths (e.g. 980 DIPs with all optional chrome visible)
-    /// leave less than one pin slot (30 DIPs), keeping TopSlot usable while EmailStrip stays horizontally scrollable.
-    public static double EmailStripMaxWidth(double availablePinWidth, double baseMaxWidth = 180, double minWidth = 64)
+    /// leave less than the required reserve (30 DIPs with pins, 0 DIPs without pins), keeping TopSlot usable
+    /// while EmailStrip stays horizontally scrollable.
+    public static double EmailStripMaxWidth(double availablePinWidth, bool hasPins = true, double baseMaxWidth = 180, double minWidth = 64)
     {
-        if (double.IsNaN(availablePinWidth) || double.IsInfinity(availablePinWidth) || availablePinWidth >= PinSlotWidth)
-            return baseMaxWidth;
-        return Math.Clamp(baseMaxWidth - (PinSlotWidth - availablePinWidth), minWidth, baseMaxWidth);
+        var unconstrained = Math.Max(180, baseMaxWidth);
+        if (baseMaxWidth <= minWidth) return unconstrained;
+        var required = hasPins ? PinSlotWidth : 0.0;
+        if (double.IsNaN(availablePinWidth) || double.IsInfinity(availablePinWidth) || availablePinWidth >= required)
+            return unconstrained;
+        return Math.Clamp(baseMaxWidth - (required - availablePinWidth), minWidth, baseMaxWidth);
     }
 
     /// True only when a pinned tab is truly active/foreground right now (never a closed tab, never a docked tab

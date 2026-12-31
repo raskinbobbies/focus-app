@@ -20,7 +20,7 @@ namespace FocusApp;
 public partial class ViewWindow
 {
     const int WM_MOUSEACTIVATE = 0x0021, WM_NCCALCSIZE = 0x0083, WM_NCHITTEST = 0x0084, WM_NCACTIVATE = 0x0086, WM_NCMOUSEMOVE = 0x00A0,
-        WM_NCLBUTTONDOWN = 0x00A1, WM_NCLBUTTONUP = 0x00A2, WM_NCLBUTTONDBLCLK = 0x00A3, WM_NCRBUTTONUP = 0x00A5, WM_NCXBUTTONDOWN = 0x00AB, WM_NCXBUTTONDBLCLK = 0x00AD,
+        WM_NCLBUTTONDOWN = 0x00A1, WM_NCLBUTTONUP = 0x00A2, WM_NCLBUTTONDBLCLK = 0x00A3, WM_NCXBUTTONDOWN = 0x00AB, WM_NCXBUTTONDBLCLK = 0x00AD,
         WM_NCMOUSELEAVE = 0x02A2, WM_MOUSEMOVE = 0x0200, WM_LBUTTONDOWN = 0x0201, WM_LBUTTONDBLCLK = 0x0203, WM_XBUTTONDOWN = 0x020B, WM_XBUTTONDBLCLK = 0x020D,
         WM_DPICHANGED = 0x02E0, WM_DISPLAYCHANGE = 0x007E;
     const int XBUTTON1 = 1, XBUTTON2 = 2;
@@ -96,10 +96,6 @@ public partial class ViewWindow
                 MaxButton.Tag = _maxHot ? "Hot" : null;
                 if (pressed) ToggleMaximize();
                 return true;
-            case WM_NCRBUTTONUP when wParam.ToInt64() == HTCAPTION:
-                int rx = (short)(lParam.ToInt64() & 0xFFFF), ry = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
-                if (Contains(ViewStripRow, rx, ry)) { ShowViewStripBackgroundMenu(); return true; }
-                return false;
             case WM_MOUSEACTIVATE:
                 _wasForegroundBeforeClick = OwnsForeground() == true;
                 var mouseMsg = (int)((lParam.ToInt64() >> 16) & 0xFFFF);
@@ -222,20 +218,14 @@ public partial class ViewWindow
         return p.X >= 0 && p.Y >= 0 && p.X < e.ActualWidth && p.Y < e.ActualHeight;
     }
 
-    /// Empty space in the view strip or top row: nothing under the pointer that takes clicks or tooltips (view
-    /// pills, the pill, the active task timer badge, a tab, a button, the rename box).
+    /// Empty space in the top row: nothing under the pointer that takes clicks or tooltips (view
+    /// pills, the menu pill, the active task timer badge, a tab, a button, the rename box).
     bool IsCaption(int x, int y)
     {
-        if (Contains(ViewStripRow, x, y))
-        {
-            var stripHit = ViewStripRow.InputHitTest(ViewStripRow.PointFromScreen(new Point(x, y))) as DependencyObject;
-            for (var d = stripHit; d != null && d != ViewStripRow; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
-                if (d is ButtonBase or TextBoxBase or ListBoxItem or Thumb or ScrollBar) return false;
-            return true;
-        }
         if (!Contains(TopRow, x, y)) return false;
         // InputHitTest skips disabled controls; keep BackButton/SearchButton HTCLIENT so disabled tooltips & menus work.
         if (Contains(BackButton, x, y) || Contains(SearchButton, x, y)) return false;
+        if (Contains(ViewPillsArea, x, y)) return false;
         if (Contains(GlobalPinsStrip, x, y)) return false;
         var hit = TopRow.InputHitTest(TopRow.PointFromScreen(new Point(x, y))) as DependencyObject;
         for (var d = hit; d != null && d != TopRow; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))

@@ -176,10 +176,8 @@ public class TabHistoryTests
         Assert.Contains("_views.SwitcherJustClosed()", vwCs);
         Assert.Contains("_views.ToggleSwitcher();", vwCs);
         Assert.Contains("TopRow.PreviewMouseDown += Chrome_PreviewMouseDown;", vwCs);
-        Assert.Contains("ViewStripRow.PreviewMouseDown += Chrome_PreviewMouseDown;", vwCs);
         Assert.DoesNotContain("PreviewMouseDown += Chrome_PreviewMouseDown;", vwCs
-            .Replace("TopRow.PreviewMouseDown += Chrome_PreviewMouseDown;", "")
-            .Replace("ViewStripRow.PreviewMouseDown += Chrome_PreviewMouseDown;", ""));
+            .Replace("TopRow.PreviewMouseDown += Chrome_PreviewMouseDown;", ""));
 
         var tabBar = Read("TabBar.xaml.cs");
         Assert.Contains("MouseButton.XButton1", tabBar);

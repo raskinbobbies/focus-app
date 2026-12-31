@@ -116,9 +116,6 @@ public partial class SettingsWindow : Window
         void Merged() => Dispatcher.BeginInvoke(ShowSettings);
         Settings.ReadLateMerged += Merged;
         Closed += (_, _) => Settings.ReadLateMerged -= Merged;
-        void StripChanged() => Dispatcher.BeginInvoke(() => ViewStrip.IsChecked = Settings.Current.ShowViewStrip);
-        Settings.ViewStripChanged += StripChanged;
-        Closed += (_, _) => Settings.ViewStripChanged -= StripChanged;
 
         // Never taller than its monitor's work area, and all of it on screen (the page scrolls).
         SourceInitialized += (_, _) =>
@@ -159,7 +156,6 @@ public partial class SettingsWindow : Window
         ShowEmpty();
         ShowRules();
         NewWindowsJoin.IsChecked = s.NewWindowsJoin;
-        ViewStrip.IsChecked = s.ShowViewStrip;
         Overlay.IsChecked = s.ShowViewOverlay;
         OverlayFullScreen.IsEnabled = s.ShowViewOverlay;
         TaskOpenViews.IsChecked = s.AllowTaskOpenViews;
@@ -534,12 +530,6 @@ public partial class SettingsWindow : Window
     void NewWindowsJoin_Click(object sender, RoutedEventArgs e)
     {
         Settings.Current.NewWindowsJoin = NewWindowsJoin.IsChecked == true;
-        Persist();
-    }
-
-    void ViewStrip_Click(object sender, RoutedEventArgs e)
-    {
-        Settings.Current.ShowViewStrip = ViewStrip.IsChecked == true;
         Persist();
     }
 
